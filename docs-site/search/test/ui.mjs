@@ -141,6 +141,31 @@ try {
     await Promise.all([page.waitForURL(/\/docs\/reference\/batch\/?$/), page.press('.ws-input', 'Enter')]);
   });
 
+  await check('an answer that lands between the last keystroke and Enter is not opened', async (page) => {
+    await fakeHeadband(page, (q) => (q === 'batch' ? 'hang' : { delay: 500, hits: [hit('/docs/reference/untrack', 'stale-marker', 'Stale')] }));
+    await openBox(page);
+    await page.type('.ws-input', 'bat');
+    await sleep(150); // the "bat" search is on its way
+    await page.type('.ws-input', 'ch');
+    await sleep(700); // the "bat" answer has landed by now
+    assert.ok(!(await hrefs(page)).some((x) => x.includes('stale-marker')));
+    await Promise.all([page.waitForURL(/\/docs\/reference\/batch\/?$/), page.press('.ws-input', 'Enter')]);
+  });
+
+  await check('a reader who arrows through local results keeps them when Headband answers', async (page) => {
+    await fakeHeadband(page, () => ({ delay: 600, hits: [hit(BATCH, '', 'batch()')] }));
+    await openBox(page);
+    await page.fill('.ws-input', 'signal');
+    await page.waitForSelector('.ws-results[data-source="local"]');
+    const local = await hrefs(page);
+    await page.press('.ws-input', 'ArrowDown');
+    await sleep(900);
+    assert.equal(await source(page), 'local');
+    assert.deepEqual(await hrefs(page), local);
+    const second = local[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    await Promise.all([page.waitForURL(new RegExp(`${second}/?$`)), page.press('.ws-input', 'Enter')]);
+  });
+
   await check('an error falls back to the local index', async (page) => {
     const seen = await fakeHeadband(page, () => ({ status: 500 }));
     await openBox(page);
@@ -153,10 +178,11 @@ try {
   });
 
   await check('zero hits keep the local answer, including its empty state', async (page) => {
-    await fakeHeadband(page, () => ({ hits: [] }));
+    const seen = await fakeHeadband(page, () => ({ hits: [] }));
     await openBox(page);
     await page.fill('.ws-input', 'zzqxvbn');
     await sleep(600);
+    assert.deepEqual(seen.search, ['zzqxvbn']);
     assert.equal(await page.locator('.ws-empty').textContent(), 'No results for \u201czzqxvbn\u201d');
   });
 

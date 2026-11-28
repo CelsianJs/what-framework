@@ -23,7 +23,8 @@ export const DOCS_SEARCH_DEFAULT_HOST = 'https://api.headband.dev';
  */
 export const DOCS_SEARCH_SETTINGS = {
   searchableAttributes: ['title', 'headings', 'pageTitle', 'body', 'code'],
-  displayedAttributes: ['id', 'page', 'anchor', 'title', 'pageTitle', 'group', 'body'],
+  // `version` is displayed so the sync can read it back on every engine.
+  displayedAttributes: ['id', 'page', 'anchor', 'title', 'pageTitle', 'group', 'body', 'version'],
   rankingRules: ['words', 'typo', 'proximity', 'attribute', 'sort', 'exactness', 'order:asc'],
   typoTolerance: { enabled: true, minWordSizeForTypos: { oneTypo: 4, twoTypos: 8 } },
 };

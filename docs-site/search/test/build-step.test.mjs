@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { CONFIG_MARKER, renderSearchScript, runDocsSearch, searchKey } from '../build-step.mjs';
+import { buildVersion, CONFIG_MARKER, renderSearchScript, runDocsSearch, searchKey } from '../build-step.mjs';
 
 const KEY = 'hb_src_live_test';
 const ADMIN = 'hb_adm_live_test';
@@ -12,6 +12,18 @@ test('searchKey takes only a search key', () => {
   assert.equal(searchKey({}), '');
   assert.equal(searchKey({ WHAT_DOCS_SEARCH_KEY: ADMIN }), '');
   assert.equal(searchKey({ WHAT_DOCS_SEARCH_KEY: ` ${KEY}\n` }), KEY);
+});
+
+test('buildVersion is the commit time of Vercel\'s commit, else HEAD, else nothing', () => {
+  const seen = [];
+  const git = (cmd, args) => { seen.push(args.at(-1)); return '1795900000\n'; };
+  assert.deepEqual(buildVersion({ VERCEL_GIT_COMMIT_SHA: 'abcdef1234567890' }, git), { version: 1795900000, from: 'commit abcdef123456' });
+  assert.deepEqual(buildVersion({ VERCEL_GIT_COMMIT_SHA: '--evil' }, git), { version: 1795900000, from: 'HEAD' });
+  assert.deepEqual(seen, ['abcdef1234567890', 'HEAD']);
+  assert.equal(buildVersion({}, () => { throw new Error('no git'); }), null);
+  assert.equal(buildVersion({}, () => ''), null);
+  // This checkout has git.
+  assert.ok(buildVersion({}).version > 1_700_000_000);
 });
 
 test('renderSearchScript inlines the config at the marker, as data', () => {
@@ -74,12 +86,24 @@ test('a production build inlines the search key, never the admin key, and syncs'
     return { status: init.method === 'GET' ? 200 : 202, json: async () => body };
   };
   const env = { VERCEL_ENV: 'production', WHAT_DOCS_SEARCH_KEY: KEY, WHAT_DOCS_ADMIN_KEY: ADMIN };
-  const r = await runDocsSearch({ distDir: s.dir, entries: s.entries, env, fetch, ...out });
+  const r = await runDocsSearch({ distDir: s.dir, entries: s.entries, env, fetch, git: () => '1795900000', ...out });
   assert.equal(r.synced, true);
   assert.ok(s.script().includes(`"key":"${KEY}"`));
   assert.ok(!s.script().includes(ADMIN));
   assert.ok(paths.includes('GET /v1/tasks/7'));
-  assert.ok(out.lines.some((l) => /index what-docs at version \d+: 4 written, 0 stale removed/.test(l)));
+  assert.ok(out.lines.some((l) => /index what-docs at version 1795900000 \(HEAD\): 4 written, 0 stale removed/.test(l)));
+});
+
+test('a build whose commit time git cannot tell does not sync', async (t) => {
+  const s = site();
+  t.after(() => rmSync(s.dir, { recursive: true, force: true }));
+  const out = quiet();
+  let fetched = 0;
+  const env = { VERCEL_ENV: 'production', WHAT_DOCS_ADMIN_KEY: ADMIN };
+  const r = await runDocsSearch({ distDir: s.dir, entries: s.entries, env, fetch: async () => { fetched++; }, git: () => { throw new Error('no git'); }, ...out });
+  assert.equal(r.synced, false);
+  assert.equal(fetched, 0);
+  assert.ok(out.lines.some((l) => /git cannot say when this commit was made/.test(l)));
 });
 
 test('records that do not look whole leave the index alone, even on production', async (t) => {
@@ -110,7 +134,7 @@ test('a failed sync warns and resolves', async (t) => {
   t.after(() => rmSync(s.dir, { recursive: true, force: true }));
   const out = quiet();
   const env = { VERCEL_ENV: 'production', WHAT_DOCS_ADMIN_KEY: ADMIN };
-  const r = await runDocsSearch({ distDir: s.dir, entries: s.entries, env, fetch: async () => { throw new Error('offline'); }, ...out });
+  const r = await runDocsSearch({ distDir: s.dir, entries: s.entries, env, fetch: async () => { throw new Error('offline'); }, git: () => '1795900000', ...out });
   assert.equal(r.synced, false);
   assert.ok(out.lines.some((l) => /^warn the docs search index was not updated: POST \/v1\/indexes: offline/.test(l)));
 });

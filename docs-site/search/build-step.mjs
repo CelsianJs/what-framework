@@ -28,22 +28,26 @@ const OVERALL_TIMEOUT_MS = 120_000;
 
 /**
  * This build's version: its commit's time, so builds of later commits are newer
- * whatever order they finish in. The build's own clock when git cannot say.
+ * whatever order they finish in. The commit is Vercel's VERCEL_GIT_COMMIT_SHA,
+ * else HEAD. Null when git cannot say: then the build does not sync, because a
+ * clock time would let the build that finishes last win.
  */
-export function buildVersion() {
+export function buildVersion(env = process.env, run = execFileSync) {
+  const sha = env.VERCEL_GIT_COMMIT_SHA?.trim();
+  const rev = sha && /^[0-9a-f]{7,40}$/i.test(sha) ? sha : 'HEAD';
   try {
     const t = Number(
-      execFileSync('git', ['log', '-1', '--format=%ct', 'HEAD'], {
+      run('git', ['show', '-s', '--format=%ct', rev], {
         cwd: ROOT,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore'],
       })
     );
-    if (Number.isInteger(t) && t > 0) return t;
+    if (Number.isInteger(t) && t > 0) return { version: t, from: rev === 'HEAD' ? 'HEAD' : `commit ${rev.slice(0, 12)}` };
   } catch {
-    // No git in this build: fall back to the clock.
+    // No git, or not this commit, in this build.
   }
-  return Math.floor(Date.now() / 1000);
+  return null;
 }
 
 /** The browser's search key, or "" when this build has none (local, previews, CI). */
@@ -64,7 +68,7 @@ export function renderSearchScript(config, src = readFileSync(join(ROOT, 'docs',
 
 /**
  * @param {{ distDir: string, entries: { route: string, title: string, section: string }[],
- *           env?: Record<string, string | undefined>, fetch?: typeof fetch,
+ *           env?: Record<string, string | undefined>, fetch?: typeof fetch, git?: typeof execFileSync,
  *           log?: (msg: string) => void, warn?: (msg: string) => void }} opts
  */
 export async function runDocsSearch(opts) {
@@ -108,7 +112,12 @@ export async function runDocsSearch(opts) {
     return { records, problem, synced: false };
   }
 
-  const version = buildVersion();
+  const found = buildVersion(env, opts.git);
+  if (!found) {
+    warn('the docs search index was not updated: git cannot say when this commit was made, so the build has no version');
+    return { records, problem, synced: false };
+  }
+  const { version } = found;
   // Past the overall limit the sync is aborted, not just abandoned: no request
   // it has not sent yet goes out, so it cannot write or delete after the warning.
   const stop = new AbortController();
@@ -123,7 +132,7 @@ export async function runDocsSearch(opts) {
   try {
     const result = await Promise.race([
       syncDocsIndex(
-        { host: plan.host, adminKey: plan.adminKey, index: DOCS_SEARCH_INDEX, records, version, signal: stop.signal },
+        { host: plan.host, adminKey: plan.adminKey, index: DOCS_SEARCH_INDEX, records, version, allowMassDelete: plan.allowMassDelete, signal: stop.signal },
         { fetch: opts.fetch ?? fetch }
       ),
       timeout,
@@ -132,7 +141,7 @@ export async function runDocsSearch(opts) {
       log(`index ${DOCS_SEARCH_INDEX} left as it is: ${result.skipped}`);
       return { records, problem, synced: false };
     }
-    log(`index ${DOCS_SEARCH_INDEX} at version ${version}: ${result.written} written, ${result.deleted} stale removed`);
+    log(`index ${DOCS_SEARCH_INDEX} at version ${version} (${found.from}): ${result.written} written, ${result.deleted} stale removed`);
     return { records, problem, synced: true };
   } catch (err) {
     warn(`the docs search index was not updated: ${err instanceof Error ? err.message : String(err)}`);

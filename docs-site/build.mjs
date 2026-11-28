@@ -175,7 +175,8 @@ function indexPage({ route, title, section, layoutInner }) {
     : layoutInner;
   main = main.replace(/<aside class="toc">[\s\S]*?<\/aside>/, ' '); // skip the TOC
   const headings = [...main.matchAll(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/g)].map((m) => textify(m[2]));
-  SEARCH_INDEX.push({ route, title, section, headings, text: textify(main).slice(0, 6000) });
+  // The title is raw <title> text ("&lt;For&gt;"); the index holds plain text.
+  SEARCH_INDEX.push({ route, title: decodeEntities(title), section, headings, text: textify(main).slice(0, 6000) });
 }
 
 const HEAD = (title) => `<head>

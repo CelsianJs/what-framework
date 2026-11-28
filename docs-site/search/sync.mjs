@@ -4,9 +4,9 @@
 // it waits for the task of every write batch, not only the last one, so a
 // batch the engine refused fails the sync instead of passing unseen.
 //
-// Order: create the index if it is missing, apply its settings, read the ids it
-// holds, write every record (a write replaces a document whole), wait for every
-// write, then delete the ids the docs no longer have. A search between steps
+// Order: create the index if it is missing, read the ids it holds, apply its
+// settings, write every record (a write replaces a document whole), wait for
+// every write, then delete the ids the docs no longer have and wait for that. A search between steps
 // sees the old docs or the new ones, never an empty index. Every request has a
 // timeout; any failure throws and changes nothing further.
 //
@@ -22,6 +22,9 @@ import { DOCS_SEARCH_DEFAULT_HOST, DOCS_SEARCH_SETTINGS } from './config.mjs';
 const WRITE_BATCH_BYTES = 2 * 1024 * 1024;
 /** Ids per read when listing what the index holds. */
 const READ_PAGE = 1000;
+/** A sync deletes at most this share of the index, or this many ids, without DOCS_SEARCH_ALLOW_DELETE=1. */
+const MASS_DELETE_SHARE = 0.25;
+const MASS_DELETE_MIN = 20;
 
 export class DocsSyncError extends Error {
   constructor(message, status) {
@@ -47,7 +50,7 @@ export function syncPlan(env) {
     return { run: false, reason: 'WHAT_DOCS_ADMIN_KEY is not an admin key' };
   }
   const host = env.WHAT_DOCS_SEARCH_URL?.trim() || DOCS_SEARCH_DEFAULT_HOST;
-  return { run: true, adminKey, host };
+  return { run: true, adminKey, host, allowMassDelete: env.DOCS_SEARCH_ALLOW_DELETE === '1' };
 }
 
 /**
@@ -99,7 +102,8 @@ export function byteBatches(records, maxBytes = WRITE_BATCH_BYTES) {
 
 /**
  * @param {{ host: string, adminKey: string, index: string, records: object[], version: number,
- *           timeoutMs?: number, taskWaitMs?: number, batchBytes?: number, signal?: AbortSignal }} opts
+ *           timeoutMs?: number, taskWaitMs?: number, batchBytes?: number, allowMassDelete?: boolean,
+ *           signal?: AbortSignal }} opts
  * @param {{ fetch: typeof fetch, sleep?: (ms: number) => Promise<void> }} deps
  * @returns {Promise<{ written: number, deleted: number, skipped?: string }>}
  */
@@ -148,11 +152,7 @@ export async function syncDocsIndex(opts, deps) {
     throw fail('create index', created);
   }
 
-  // 2. Settings, every time: they are in code, so the code decides them.
-  const settings = await call('PATCH', `/v1/indexes/${index}/settings`, DOCS_SEARCH_SETTINGS);
-  if (settings.status >= 300) throw fail('apply settings', settings);
-
-  // 3. The ids the index holds now, with the version that wrote each. A
+  // 2. The ids the index holds now, with the version that wrote each. A
   // just-created index may not answer yet: it holds none.
   const existing = new Map();
   for (let offset = 0; ; offset += READ_PAGE) {
@@ -169,6 +169,11 @@ export async function syncDocsIndex(opts, deps) {
     }
     if (results.length < READ_PAGE) break;
   }
+  // Without the versions the guard below cannot work: an older build would
+  // overwrite a newer one and delete what it wrote. Stop instead.
+  if (existing.size > 0 && ![...existing.values()].some((v) => v > 0)) {
+    throw new DocsSyncError(`list documents: none of ${existing.size} documents came back with a version`);
+  }
   const newest = Math.max(0, ...existing.values());
   if (newest > opts.version) {
     return {
@@ -177,6 +182,12 @@ export async function syncDocsIndex(opts, deps) {
       skipped: `a newer build (version ${newest}) already synced; this one is ${opts.version}`,
     };
   }
+
+  // 3. Settings, on every build that is not older than the index: they are in
+  // code, so the newest code decides them.
+  const settings = await call('PATCH', `/v1/indexes/${index}/settings`, DOCS_SEARCH_SETTINGS);
+  if (settings.status >= 300) throw fail('apply settings', settings);
+  await waitForAnswerTask('apply settings', settings);
 
   // 4. Every record, then wait for the engine to take every write. A batch
   // whose task fails stops the sync before anything is deleted.
@@ -198,14 +209,29 @@ export async function syncDocsIndex(opts, deps) {
   const stale = [...existing]
     .filter(([id, version]) => !current.has(id) && version <= opts.version)
     .map(([id]) => id);
+  // A build that lost a whole part of the docs would delete it from the live
+  // search. Past a quarter of the index, it takes DOCS_SEARCH_ALLOW_DELETE=1.
+  const limit = Math.max(MASS_DELETE_MIN, Math.floor(existing.size * MASS_DELETE_SHARE));
+  if (stale.length > limit && !opts.allowMassDelete) {
+    throw new DocsSyncError(
+      `delete stale documents: refused to delete ${stale.length} of ${existing.size} documents (more than ${limit}); the new records are written. DOCS_SEARCH_ALLOW_DELETE=1 allows it`
+    );
+  }
   if (stale.length > 0) {
     const del = await call('DELETE', `/v1/documents?index=${index}`, { ids: stale });
     if (del.status >= 300) throw fail('delete stale documents', del);
+    await waitForAnswerTask('delete stale documents', del);
   }
 
   return { written: opts.records.length, deleted: stale.length };
 
-  async function waitForTask(taskUid) {
+  /** Waits for the task an answer names, when it names one. */
+  async function waitForAnswerTask(what, answer) {
+    const taskUid = answer.json.taskUid;
+    if (taskUid !== undefined && taskUid !== null) await waitForTask(String(taskUid), what);
+  }
+
+  async function waitForTask(taskUid, what = 'write documents') {
     const deadline = Date.now() + (opts.taskWaitMs ?? 30_000);
     for (;;) {
       const task = await call('GET', `/v1/tasks/${encodeURIComponent(taskUid)}?index=${index}`);
@@ -213,10 +239,10 @@ export async function syncDocsIndex(opts, deps) {
       const status = String(task.json.status ?? '');
       if (status === 'succeeded') return;
       if (status === 'failed' || status === 'canceled') {
-        throw new DocsSyncError(`write documents: task ${taskUid} ${status}: ${task.json.error?.message ?? ''}`);
+        throw new DocsSyncError(`${what}: task ${taskUid} ${status}: ${task.json.error?.message ?? ''}`);
       }
       if (Date.now() >= deadline) {
-        throw new DocsSyncError(`write documents: task ${taskUid} still ${status || 'pending'}`);
+        throw new DocsSyncError(`${what}: task ${taskUid} still ${status || 'pending'}`);
       }
       if (opts.signal?.aborted) throw new DocsSyncError(`read task ${taskUid}: the sync was stopped`);
       await sleep(500);

@@ -289,6 +289,8 @@
   /** Bumped on every keystroke, open and close. A Headband answer for an older one is dropped. */
   var seq = 0;
   var debounce = null;
+  /** The reader moved the selection since the last keystroke: the list then stays as it is. */
+  var moved = false;
 
   function ensureModal() {
     if (overlay) return;
@@ -327,6 +329,7 @@
     overlay.classList.add('open');
     seq++;
     clearTimeout(debounce);
+    moved = false;
     input.value = '';
     renderEmpty('', 'Type to search the docs…');
     // focus after the first paint too — a freshly-appended modal can reject
@@ -439,6 +442,7 @@
     var q = raw.trim();
     var mine = ++seq;
     clearTimeout(debounce);
+    moved = false;
     if (!q) { renderEmpty('', 'Type to search the docs…'); return; }
     // The local answer for this exact query, at once. Whatever was on screen
     // for an earlier query is gone now.
@@ -449,6 +453,8 @@
       headband.search(q).then(function (answer) {
         // Only an answer for exactly what the box holds now.
         if (mine !== seq || !isOpen() || answer.query !== q || input.value.trim() !== q) return;
+        // A reader who arrowed to a local result keeps it: Enter opens what they picked.
+        if (moved && results.length) return;
         if (answer.results.length) render(q, 'headband', answer.results);
         else if (!index) loadIndex().then(localArrived);
         // Otherwise the local results already on screen stay.
@@ -481,6 +487,7 @@
 
   function move(delta) {
     if (!results.length) return;
+    moved = true;
     selected = (selected + delta + results.length) % results.length;
     var items = list.querySelectorAll('.ws-item');
     for (var i = 0; i < items.length; i++) items[i].classList.toggle('selected', i === selected);
