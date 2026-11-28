@@ -70,7 +70,7 @@ A `key` outside a list works as React's does: the component (or element) is buil
 {editing() ? <EditIssue key={editing().id} issue={editing()} /> : null}
 ```
 
-A key that cannot change (`key="a"`) costs nothing.
+A key that cannot change (`key="a"`) costs nothing. An island takes one too (`<Editor client:load key={doc().id} />`). With `h()` or the automatic JSX runtime, where the vnode is made once the key that changes is a signal (`h(EditIssue, { key: id })`); in a reactive child, `() => h(EditIssue, { key: editing().id })`, the same key keeps the instance while the vnode renders the same thing.
 
 | Pattern | Key required? | Item passed as | Best for |
 |---|---|---|---|
@@ -132,7 +132,7 @@ Each page load that connects is a session (`s1`, `s2`, …) with its own ids, ev
 
 ### Act, then read what happened
 
-`what_events` never blocks. `what_set_signal`, `what_navigate` and `what_invalidate_cache` answer with the events they caused (the write, each effect it re-ran with `← signal` as the cause) and `since`, the cursor just before they ran; `what_events({ after: since })` lists everything from the action on, including later async work. For a user action (a click, an HMR edit), note `seq` from any answer, ask the user to act, then call `what_events({ after: seq })`. `types` narrows it (`diagnostic`, `error`, `write`, `run`, `mount`, `lifecycle`, `page`, `async`, `transition`, `optimistic`, `suspense`, `hydration`), `runs` ranks the effects that ran, `more: true` means call again with `after: next` (reading from `next` never repeats or skips), and `lostThrough` says the bounded log evicted events you had not read.
+`what_events` never blocks. `what_set_signal`, `what_navigate` and `what_invalidate_cache` answer with the events they caused (the write, each effect it re-ran with `← signal` as the cause) and `since`, the cursor just before they ran; `what_events({ after: since })` lists everything from the action on, including later async work. For a user action (a click, an HMR edit), note `seq` from any answer, ask the user to act, then call `what_events({ after: seq })`. `types` narrows it (`diagnostic`, `error`, `write`, `run`, `mount`, `lifecycle`, `page`, `async`, `transition`, `optimistic`, `suspense`, `hydration`, `hmr`), `runs` ranks the effects that ran, `more: true` means call again with `after: next` (reading from `next` never repeats or skips), and `lostThrough` says the bounded log evicted events you had not read.
 
 ### Workflows
 
@@ -179,6 +179,8 @@ Each page load that connects is a session (`s1`, `s2`, …) with its own ids, ev
 
 **`<!--fn-->` in DOM output**: markers around reactive function children, whose effects take part in the dependency graph.
 
+**`<!--hot-->` in DOM output (dev server)**: markers around each instance of a component the dev server can replace when its file is saved. A saved edit rebuilds the instances between them in place; their component ids change.
+
 **`what_signal_trace`**: each write shows `by` (the effect running when it wrote; absent for a write from an event handler or `what_set_signal`) and `ran` (the effects it re-ran).
 
 **`what_eval` without `--unsafe-eval`**: answers only fixed reads such as `document.title`, `location.href` and `innerWidth` (the tool description lists them), using the browser's own accessors; no code runs and no page getter is called. Anything else needs the server flag and `window.__WHAT_UNSAFE_EVAL__` in the page.
@@ -222,7 +224,7 @@ Read-only, safe to call in parallel: `what_connection_status`, `what_errors`, `w
 5. **`what_look` before `what_screenshot`**: 10x cheaper, usually sufficient
 6. **`what_signals` with `filter` and `named_only: true`**: never dump all signals unfiltered
 7. **`what_lint` before saving**: the project's own lint rules plus a real compile, offline
-8. **Re-fetch ids after state changes**: component ids change on remount, all ids on reload
+8. **Re-fetch ids after state changes**: component ids change on remount (a hot update rebuilds the components it changed: `what_events {types: ["hmr"]}` lists them), all ids on reload
 9. **`what_set_signal` can cascade**: its `events`, `what_snapshot` diff or `what_events` shows the full impact
 
 ### Troubleshooting

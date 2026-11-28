@@ -80,7 +80,7 @@ export const SVG_TAG = /^(?:svg|animate(?:motion|transform)?|circle|clippath|def
 // renderer's prop writer (dom.js _setVNodeProp) and the attribute rules it
 // refuses values by (dom.js _isUnsafeAttr). A bundle whose only JSX is
 // compiled carries none of them.
-/** @type {((value: any, rows: any, isSvg: boolean, scope: any, end?: any, adopted?: any) => any) | null} */
+/** @type {(((value: any, rows: any, isSvg: boolean, scope: any, end?: any, adopted?: any) => any) & { adopt?: (value: any, scope: any, open: Comment, close: Comment) => any }) | null} */
 export let vnodeRows = null;
 /** @type {((el: any, key: string, value: any, isSvg: boolean) => void) | null} */
 export let vnodeProp = null;
@@ -96,4 +96,17 @@ export function _installVNodeRuntime(render, keyedRows, setProp, refuses) {
   vnodeRows = keyedRows;
   vnodeProp = setProp;
   vnodeRefuses = refuses;
+}
+
+/**
+ * @internal what-react/mixed: the rows a region renders its value through are
+ * `wrap(rows)` from now on, around the ones installed now (null when none
+ * are): what-react renders a value that holds one of its elements through
+ * rows of its own (an element's props changing, a row moving, an unkeyed
+ * list) and leaves any other to `rows`, and its `adopt(value, scope, open,
+ * close)` gives the rows that take a hydrating region's server nodes for
+ * such a value, or null.
+ */
+export function _installForeignRows(wrap) {
+  vnodeRows = wrap(vnodeRows);
 }

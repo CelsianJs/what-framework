@@ -226,10 +226,17 @@ export function createFactory(
 export function isValidElement(object: unknown): object is ReactElement;
 
 export function StrictMode(props: { children?: ReactNode }): ReactElement | null;
-// Renders its children; nothing is measured, onRender is never called.
+// Reports measured subtree render work at commit.
 export function Profiler(props: {
   id: string;
-  onRender?: (...args: any[]) => void;
+  onRender?: (
+    id: string,
+    phase: 'mount' | 'update',
+    actualDuration: number,
+    baseDuration: number,
+    startTime: number,
+    commitTime: number,
+  ) => void;
   children?: ReactNode;
 }): ReactElement | null;
 // mode="hidden" renders nothing here (React keeps the hidden tree's state).

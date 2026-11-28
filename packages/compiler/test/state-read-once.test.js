@@ -23,13 +23,25 @@ function warnings(source, options = {}) {
 
 const HOOKS = `import { useState, useSignal, useMemo, computed, signal, untrack, useEffect, Show } from 'what-framework';\n`;
 
-describe('ERR_STATE_READ_ONCE: a return decided by the component\'s state', () => {
+describe('a return decided by the component\'s state follows it (live-returns.test.js)', () => {
+  for (const [shape, body] of [
+    ['an early return', `const [loading, setLoading] = useState(true); if (loading()) return <p>Loading</p>; return <ul />;`],
+    ['a returned ternary', `const open = useSignal(false); return open() ? <dialog /> : null;`],
+    ['a returned logical', `const [items] = useState([]); return items().length > 0 && <ul />;`],
+    ['a negated read', `const [ready] = useState(false); if (!ready()) return null; return <b />;`],
+    ['a computed', `const n = signal(0); const big = computed(() => n() > 5); if (!big()) return null; return <b />;`],
+  ]) {
+    it(`lowers ${shape} to a branch, with no warning`, () => {
+      assert.deepEqual(warnings(`${HOOKS}export function Panel() { ${body} }`), []);
+      assert.match(compileJSX(`${HOOKS}export function Panel() { ${body} }`), /_\$(lazyM|m)emo\(/);
+    });
+  }
+});
+
+describe('ERR_STATE_READ_ONCE: a return decided by the component\'s state that is not lowered', () => {
   for (const [shape, body, read] of [
-    ['an early return', `const [loading, setLoading] = useState(true); if (loading()) return <p>Loading</p>; return <ul />;`, 'loading()'],
-    ['a returned ternary', `const open = useSignal(false); return open() ? <dialog /> : null;`, 'open()'],
-    ['a returned logical', `const [items] = useState([]); return items().length > 0 && <ul />;`, 'items()'],
-    ['a negated read', `const [ready] = useState(false); if (!ready()) return null; return <b />;`, 'ready()'],
-    ['a computed', `const n = signal(0); const big = computed(() => n() > 5); if (!big()) return null; return <b />;`, 'big()'],
+    ['a return in a loop', `const [rows] = useState([]); for (const row of rows()) { if (row.on) return <b />; } return null;`, 'rows()'],
+    ['a var after the return', `const [loading] = useState(true); if (loading()) return <p>Loading</p>; var n = 1; return <ul>{n}</ul>;`, 'loading()'],
   ]) {
     it(`reports ${shape}`, () => {
       const found = warnings(`${HOOKS}export function Panel() { ${body} }`);
@@ -42,7 +54,7 @@ describe('ERR_STATE_READ_ONCE: a return decided by the component\'s state', () =
 
 describe('ERR_STATE_READ_ONCE: the fix quotes the condition', () => {
   it('writes the whole test in the suggested branch', () => {
-    const [found] = warnings(`${HOOKS}export function Panel() { const [items] = useState([]); if (items().length === 0) return <p>None</p>; return <ul />; }`);
+    const [found] = warnings(`${HOOKS}export function Panel() { const [items] = useState([]); if (items().length === 0) return <p>None</p>; var shown = items(); return <ul>{shown}</ul>; }`);
     assert.ok(found.includes('`<>{() => (items().length === 0 ? <A /> : <B />)}</>`'), found);
   });
 });
@@ -93,8 +105,9 @@ describe('ERR_STATE_READ_ONCE: what is not reported', () => {
 });
 
 describe('the page hears what the compiler found (development builds)', () => {
-  const SOURCE = `${HOOKS}export function Users() { const [loading] = useState(true); if (loading()) return <p>Loading</p>; return <ul />; }
-export function Dialog({ open }) { if (!open) return null; return <dialog />; }
+  // Shapes the compiler does not lower: a `var` after the return.
+  const SOURCE = `${HOOKS}export function Users() { const [loading] = useState(true); if (loading()) return <p>Loading</p>; var n = 0; return <ul>{n}</ul>; }
+export function Dialog({ open }) { if (!open) return null; var n = 0; return <dialog>{n}</dialog>; }
 `;
   const dev = { filename: '/proj/src/Users.jsx', pluginOptions: { devMetadata: true, projectRoot: '/proj' } };
 

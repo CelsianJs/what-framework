@@ -6,6 +6,7 @@
  * imports it, so the islands adopt the server's HTML even when that module
  * calls hydrate() itself, at its top level. A call added to the module would
  * run after such a hydrate(), which had then replaced every island.
+ * Standalone bundles using ReactIsland can rely on its on-demand install.
  */
 import { _hydrateIslands } from './mixed.js';
 

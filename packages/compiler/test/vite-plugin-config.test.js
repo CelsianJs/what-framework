@@ -105,7 +105,8 @@ describe('config() hook output', () => {
     // "(!) Failed to run dependency scan ... react/jsx-dev-runtime ... Are they installed?".
     const plugin = whatVitePlugin();
     const cfg = await plugin.config.call({ meta: { rolldownVersion: '1.0.0' } }, {}, env);
-    assert.deepEqual(cfg.optimizeDeps.rolldownOptions, { transform: { jsx: 'preserve' } });
+    assert.deepEqual(cfg.optimizeDeps.rolldownOptions.transform, { jsx: 'preserve' });
+    assert.deepEqual(cfg.optimizeDeps.rolldownOptions.plugins.map((plugin) => plugin.name), ['what-dependency-jsx']);
     const classic = jsxPreserveConfig({ viteVersion: '7.3.5' });
     assert.equal(classic.optimizeDeps, undefined, 'Vite 7 has no rolldownOptions');
   });

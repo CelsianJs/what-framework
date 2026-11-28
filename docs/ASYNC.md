@@ -189,6 +189,15 @@ rejected with the same object. (`async-computed.test.js`, "a rejection reaches
 the nearest ErrorBoundary; reset() fetches again"; `async-reads.test.js`,
 "ErrorBoundary reset() fetches again the run whose error it caught")
 
+### Retrying a Vite chunk in WebKit
+
+After a failed download, a boundary reset or a later visit asks `lazy()` for
+the chunk again. WebKit can reuse a failed modulepreload without making a new
+request. With `build: { modulePreload: false }`, a failed download of the
+entry chunk can be retried, but a failed static import of that chunk can
+still leave its module graph failed. Disabling preloading also makes the
+chunk's static imports download after the entry rather than alongside it.
+
 ## Transitions
 
 ```jsx

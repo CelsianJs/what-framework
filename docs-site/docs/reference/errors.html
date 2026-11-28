@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Error codes · What Framework</title>
-  <meta name="description" content="Every code in the What Framework error catalogue, with the suggestion and worked example for each of the 80 codes.">
+  <meta name="description" content="Every code in the What Framework error catalogue, with the suggestion and worked example for each of the 83 codes.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -64,7 +64,7 @@
       <div class="content-wrapper">
         <div class="content-inner">
           <h1>Error codes</h1>
-          <p class="subtitle">Every code in What's error catalogue, all 80 of them: 44 errors and 36 warnings.</p>
+          <p class="subtitle">Every code in What's error catalogue, all 83 of them: 46 errors and 37 warnings.</p>
 
           <p>Each code carries a suggestion and a worked example. The same catalogue backs
           the <code>what_errors</code> MCP tool, so an agent debugging your app reads exactly
@@ -87,6 +87,7 @@
             <li><a href="#ERR_COMPILER_RUNTIME_MISMATCH">ERR_COMPILER_RUNTIME_MISMATCH</a></li>
             <li><a href="#ERR_COMPUTED_CYCLE">ERR_COMPUTED_CYCLE</a></li>
             <li><a href="#ERR_CONTEXT_NOT_PROVIDED">ERR_CONTEXT_NOT_PROVIDED</a></li>
+            <li><a href="#ERR_DEPENDENCY_JSX">ERR_DEPENDENCY_JSX</a></li>
             <li><a href="#ERR_DERIVED_WITHOUT_STATE">ERR_DERIVED_WITHOUT_STATE</a></li>
             <li><a href="#ERR_DUPLICATE_ACTION_ID">ERR_DUPLICATE_ACTION_ID</a></li>
             <li><a href="#ERR_DUPLICATE_KEY">ERR_DUPLICATE_KEY</a></li>
@@ -99,6 +100,7 @@
             <li><a href="#ERR_FORM_RADIO_WITHOUT_VALUE">ERR_FORM_RADIO_WITHOUT_VALUE</a></li>
             <li><a href="#ERR_HOOK_OUTSIDE_COMPONENT">ERR_HOOK_OUTSIDE_COMPONENT</a></li>
             <li><a href="#ERR_HOOK_OUTSIDE_RENDER">ERR_HOOK_OUTSIDE_RENDER</a></li>
+            <li><a href="#ERR_HOT_UPDATE_FAILED">ERR_HOT_UPDATE_FAILED</a></li>
             <li><a href="#ERR_HYDRATION_MISMATCH">ERR_HYDRATION_MISMATCH</a></li>
             <li><a href="#ERR_HYDRATION_OWNER_MISMATCH">ERR_HYDRATION_OWNER_MISMATCH</a></li>
             <li><a href="#ERR_INFINITE_EFFECT">ERR_INFINITE_EFFECT</a></li>
@@ -132,6 +134,7 @@
             <li><a href="#ERR_REDIRECT_CYCLE">ERR_REDIRECT_CYCLE</a></li>
             <li><a href="#ERR_REDIRECT_NOT_CAUGHT">ERR_REDIRECT_NOT_CAUGHT</a></li>
             <li><a href="#ERR_RUNTIME">ERR_RUNTIME</a></li>
+            <li><a href="#ERR_SECOND_CORE_COPY">ERR_SECOND_CORE_COPY</a></li>
             <li><a href="#ERR_SIGNAL_WRITE_IN_COMPUTED">ERR_SIGNAL_WRITE_IN_COMPUTED</a></li>
             <li><a href="#ERR_SIGNAL_WRITE_IN_RENDER">ERR_SIGNAL_WRITE_IN_RENDER</a></li>
             <li><a href="#ERR_SSR_INVALID_ID_PREFIX">ERR_SSR_INVALID_ID_PREFIX</a></li>
@@ -272,24 +275,24 @@ createRoot(document.getElementById('app')).render(&lt;App /&gt;);</code></pre>
           <h2 id="ERR_CLEANUP_READS_LIVE">ERR_CLEANUP_READS_LIVE</h2>
           <p class="subtitle">The hook cleanup in &lt;component&gt; reads `name` when it runs, not the value its run used.</p>
           <p><span class="badge badge-warning">warning</span> Raised by <code>eslint-plugin-what</code>, <code>what-compiler</code>.</p>
-          <p>A component runs once, so a prop or a state accessor read in an effect's cleanup is read when the cleanup runs: after the change that makes the effect run again. React's cleanup closes over the render that made it and sees the old value, so a cleanup that undoes what its run did with a prop (`join(roomId)`, then `leave(roomId)`) undoes it for the new value here, and the old one is never undone. Keep the value the run used in a local and use the local in the run and in the cleanup. On unmount, when nothing changed, both forms do the same. what-compiler reports it at build time (development builds) when the cleanup reads a prop or calls a state accessor that its run also reads, and the effect can run again (it has no `[]` dependency array); eslint-plugin-what's no-cleanup-reads-live reports the same where the compiler does not build (the islands template, h() code).</p>
+          <p>React's cleanup closes over the render that made it, so a cleanup that undoes what its run did with a prop (`join(roomId)`, then `leave(roomId)`) undoes it for the old value when the value changes. A component runs once, so what-compiler keeps, for a cleanup the effect's callback returns (`return () =&gt; leave(roomId)`), each prop and state accessor it reads as the run that returned it read them, in a local of that run: it leaves the old room, as React's does. A cleanup the component made once, outside the effect, and the effect returns (`const stop = () =&gt; leave(roomId)` in the body, then `return stop`) is not one: it reads the values of when it runs, after the change that makes the effect run again, and undoes the new value, so the old one is never undone. Write the cleanup in the effect and return it there, or keep the value the run used in a local of the run and hand it to the function. what-compiler reports it at build time (development builds) when that function reads a prop or calls a state accessor that the run also reads, and the effect can run again (it has no `[]` dependency array). Where the compiler does not build (the islands template, h() code) no value is kept, and eslint-plugin-what's no-cleanup-reads-live reports a cleanup that reads what its run reads.</p>
 <pre><code>import { useEffect } from 'what-framework';
 
-// Bad - when roomId changes, the cleanup leaves the new room:
+// Bad - stop is made once: when roomId changes, it leaves the new room:
 function ChatRoom({ roomId }) {
+  const stop = () =&gt; leave(roomId);
   useEffect(() =&gt; {
     join(roomId);
-    return () =&gt; leave(roomId);
+    return stop;
   });
   return &lt;h2&gt;{roomId}&lt;/h2&gt;;
 }
 
-// Good - the cleanup undoes what its run did:
+// Good - a cleanup the effect returns sees the values of its run:
 function ChatRoom({ roomId }) {
   useEffect(() =&gt; {
-    const room = roomId;
-    join(room);
-    return () =&gt; leave(room);
+    join(roomId);
+    return () =&gt; leave(roomId);
   });
   return &lt;h2&gt;{roomId}&lt;/h2&gt;;
 }</code></pre>
@@ -371,6 +374,16 @@ mount(&lt;Theme value=&quot;dark&quot;&gt;&lt;Toolbar /&gt;&lt;/Theme&gt;, '#app
 
 // Good - or give the context a default:
 const Theme = createContext('light');</code></pre>
+
+          <h2 id="ERR_DEPENDENCY_JSX">ERR_DEPENDENCY_JSX</h2>
+          <p class="subtitle">[what-compiler] package ships JSX in file without declaring What.</p>
+          <p><span class="badge badge-error">error</span> Raised by <code>what-compiler</code>.</p>
+          <p>Declare what-framework or what-core in dependencies or peerDependencies, or opt into compiling the source files with what({ compileDependencies: /my-ui-kit/ }).</p>
+<pre><code>// Bad - my-ui-kit ships JSX without declaring its runtime:
+what()
+
+// Good - opt in when the package expects What semantics:
+what({ compileDependencies: /my-ui-kit/ })</code></pre>
 
           <h2 id="ERR_DERIVED_WITHOUT_STATE">ERR_DERIVED_WITHOUT_STATE</h2>
           <p class="subtitle">derived() for &quot;key&quot; takes no parameter, so it cannot read the store state.</p>
@@ -526,6 +539,23 @@ function Profile() {
 <pre><code>// vite.config.js
 import { reactCompat } from 'what-react/vite';
 export default { plugins: [reactCompat()] };</code></pre>
+
+          <h2 id="ERR_HOT_UPDATE_FAILED">ERR_HOT_UPDATE_FAILED</h2>
+          <p class="subtitle">The edit to file was not applied: phase threw &quot;message&quot;. The page keeps running the code it had before the edit.</p>
+          <p><span class="badge badge-error">error</span> Raised by <code>what-core</code>.</p>
+          <p>Fix what the error says (Vite's overlay shows it, with its stack) and save again: the next save that compiles and runs replaces the changed components in place, without a reload. A compile error stops the edit before any of it runs; a throw while the new module runs, or while a changed component renders its new code, leaves every instance on the page as it was, with its state.</p>
+<pre><code>// Bad — saved with a typo: &lt;Counter&gt;'s new code throws when it renders,
+// and the page keeps the &lt;Counter&gt; it had:
+export function Counter() {
+  const count = signal(0);
+  return &lt;button onClick={() =&gt; count((c) =&gt; c + 1)}&gt;{cuont()}&lt;/button&gt;;
+}
+
+// Good — the next save renders, and replaces &lt;Counter&gt; where it stands:
+export function Counter() {
+  const count = signal(0);
+  return &lt;button onClick={() =&gt; count((c) =&gt; c + 1)}&gt;{count()}&lt;/button&gt;;
+}</code></pre>
 
           <h2 id="ERR_HYDRATION_MISMATCH">ERR_HYDRATION_MISMATCH</h2>
           <p class="subtitle">Hydration mismatch (kind) in &lt;component&gt; at path: the server rendered found where the client renders expected. Recovery: recovery.</p>
@@ -901,16 +931,19 @@ await ensurePretext();</code></pre>
           <h2 id="ERR_PROP_READ_ONCE">ERR_PROP_READ_ONCE</h2>
           <p class="subtitle">Prop `name` is read once, when &lt;component&gt; runs: reason.</p>
           <p><span class="badge badge-warning">warning</span> Raised by <code>eslint-plugin-what</code>, <code>what-compiler</code>, <code>what-router</code>.</p>
-          <p>what-compiler reads a destructured prop where it is used (`({ label }) =&gt; &lt;b&gt;{label}&lt;/b&gt;` reads `props.label` in the binding), so it follows the parent's state as React re-renders with it, and a rest element keeps the props' live values (`({ as: Tag, ...rest }) =&gt; &lt;Tag {...rest} /&gt;`). It cannot when the binding is assigned again, its key is computed, it is destructured twice, its default reads a name of the component or calls something, its nested pattern holds a rest element or an array, or the pattern is declared with `var`. Three more shapes read a prop once: a component that decides what it returns from a prop (`return on ? &lt;A /&gt; : &lt;B /&gt;`, `if (!open) return null`) decides once, so branch where it renders (`&lt;&gt;{() =&gt; (on ? &lt;A /&gt; : &lt;B /&gt;)}&lt;/&gt;` or `&lt;Show when={…}&gt;`; with h(), `() =&gt; (on ? h(A) : null)`); a value computed from a prop in the body and shown in JSX (`const label = name.toUpperCase()` with `{label}`) keeps its first value, so write the expression in the JSX (`{name.toUpperCase()}`) or make it a function and call it there (`const label = () =&gt; name.toUpperCase()` with `{label()}`); and props handed to a function that renders JSX as a value (`return mk({ value })`) are the values they had, so hand the props on (`mk(props)`) or render it as a component (`&lt;Mk value={value} /&gt;`). A route page's `params` and `route` are not reported: the router builds a page again for other params. Its `query` is: a change of query alone (`?page=2`) keeps the page mounted, as React Router keeps the route's element, so a read in the body of a component under the page keeps its first value, and in development what-router reports one (a static `queryKey: ['items', query.page]`, `useSearch().q`) the first time the query changes under it, unless that change disposes the component (a `key` that changes with it builds a new one, as in React; a branch it closes removes it); a read that seeds state meant to keep its first value (`useState(query.q)`) is reported too, and keeps it as meant. Neither is a value derived from a field of a keyed row's item (`item.title` in `&lt;Row key={item.id} item={item} /&gt;`): the row is built again when that field changes. The compiler reports each at build time (development builds), and a value derived only from fields of props on the page, where the component renders outside such a row; where it does not build (the islands template, h() code), eslint-plugin-what's no-prop-read-once reports the return decided by a prop. Read the prop where you use it (`props.size ?? 'md'`), give the result a name of its own instead of assigning the prop, make a default a constant at module scope, or keep a value that must change in a signal.</p>
+          <p>what-compiler reads a destructured prop where it is used (`({ label }) =&gt; &lt;b&gt;{label}&lt;/b&gt;` reads `props.label` in the binding), so it follows the parent's state as React re-renders with it, and a rest element keeps the props' live values (`({ as: Tag, ...rest }) =&gt; &lt;Tag {...rest} /&gt;`). It cannot when the binding is assigned again, its key is computed, it is destructured twice, its default reads a name of the component or calls something, its nested pattern holds a rest element or an array, or the pattern is declared with `var`. A component that decides what it returns from a prop the React way (`if (!open) return null`, `return on ? &lt;A /&gt; : &lt;B /&gt;`, a `switch` whose cases return) follows it: the compiler lowers the body from that statement on to the branch it means, as `&lt;&gt;{on ? &lt;A /&gt; : &lt;B /&gt;}&lt;/&gt;` is, built when it is shown, while the code before it runs once. It does not lower a return inside a loop or a `try`, a `var` after the branch, an `if` neither arm of which ends the component with code after it, a `switch` with a `break`, or h() code, which it does not compile: those decide once, so branch where it renders (`&lt;&gt;{() =&gt; (on ? &lt;A /&gt; : &lt;B /&gt;)}&lt;/&gt;` or `&lt;Show when={…}&gt;`; with h(), `() =&gt; (on ? h(A) : null)`). Two more shapes read a prop once: a value computed from a prop in the body and shown in JSX (`const label = name.toUpperCase()` with `{label}`) keeps its first value, so write the expression in the JSX (`{name.toUpperCase()}`) or make it a function and call it there (`const label = () =&gt; name.toUpperCase()` with `{label()}`); and a prop handed as a value to the JSX helper a component returns (`return mk(value)`) is the value it had. Handed in an object literal (`return mk({ value })`) it follows, wherever `mk` is declared: the compiler makes the object's props getters, as compiled JSX hands a component its props; or hand the props on (`mk(props)`). A route page's `params` and `route` are not reported: the router builds a page again for other params. Its `query` is: a change of query alone (`?page=2`) keeps the page mounted, as React Router keeps the route's element, so a read in the body of a component under the page keeps its first value, and in development what-router reports one (a static `queryKey: ['items', query.page]`, `useSearch().q`) the first time the query changes under it, unless that change disposes the component (a `key` that changes with it builds a new one, as in React; a branch it closes removes it); a read that seeds state meant to keep its first value (`useState(query.q)`) is reported too, and keeps it as meant. Neither is a value derived from a field of a keyed row's item (`item.title` in `&lt;Row key={item.id} item={item} /&gt;`): the row is built again when that field changes. The compiler reports each at build time (development builds), and a value derived only from fields of props on the page, where the component renders outside such a row; where it does not build (the islands template, h() code), eslint-plugin-what's no-prop-read-once reports the return decided by a prop. Read the prop where you use it (`props.size ?? 'md'`), give the result a name of its own instead of assigning the prop, make a default a constant at module scope, or keep a value that must change in a signal.</p>
 <pre><code>// Bad - size is assigned again, so it is read once:
 function Button({ size, ...rest }) {
   size = size ?? 'md';
   return &lt;button class={'btn-' + size} {...rest} /&gt;;
 }
 
-// Bad - which element it returns is decided once:
-function Status({ online }) {
-  return online ? &lt;b&gt;online&lt;/b&gt; : &lt;i&gt;offline&lt;/i&gt;;
+// Bad - a return inside a loop is decided once:
+function FirstOn({ items = [] }) {
+  for (const item of items) {
+    if (item.on) return &lt;b&gt;{item.name}&lt;/b&gt;;
+  }
+  return null;
 }
 
 // Bad - label is computed once, from the first name:
@@ -929,9 +962,18 @@ function IconButton(props) {
   return &lt;button class={'btn-' + (props.size ?? defaultSize())} /&gt;;
 }
 
-// Good - the branch is a reactive child, decided where it renders:
+// Good - a branch returned the React way follows the prop:
 function Status({ online }) {
-  return &lt;&gt;{() =&gt; (online ? &lt;b&gt;online&lt;/b&gt; : &lt;i&gt;offline&lt;/i&gt;)}&lt;/&gt;;
+  if (!online) return &lt;i&gt;offline&lt;/i&gt;;
+  return &lt;b&gt;online&lt;/b&gt;;
+}
+
+// Good - the loop in a reactive child, run where it renders:
+function FirstOn({ items = [] }) {
+  return &lt;&gt;{() =&gt; {
+    const item = items.find((i) =&gt; i.on);
+    return item ? &lt;b&gt;{item.name}&lt;/b&gt; : null;
+  }}&lt;/&gt;;
 }
 
 // Good - label is a function, called where it is shown:
@@ -1010,6 +1052,23 @@ if (response.location) res.writeHead(response.status, { location: response.locat
           <p>An error surfaced that the framework could not classify, so the message is the original one verbatim. The stack, file and line on the error narrow it; if the same shape shows up repeatedly it is worth its own code here.</p>
 <pre><code>// Inspect the structured form rather than the string:
 try { render(); } catch (e) { console.log(classifyError(e).toJSON()); }</code></pre>
+
+          <h2 id="ERR_SECOND_CORE_COPY">ERR_SECOND_CORE_COPY</h2>
+          <p class="subtitle">A second copy of what-core is running on this page.</p>
+          <p><span class="badge badge-warning">warning</span> Raised by <code>what-core</code>.</p>
+          <p>Two copies of what-core loaded into one page, usually a component library that bundled what-framework into its own build beside the app's. Their delegated events share one listener, so each handler runs once, but nothing else is shared: a context one copy provides is not found by components of the other, flushSync() and batch() of one do not reach the other's effects, and the page downloads the framework twice. Keep one copy: the library marks what-framework (and what-core) external in its build and lists it under peerDependencies, and the app dedupes the install (Vite's resolve.dedupe: ['what-framework', 'what-core'], or npm ls what-core to find each copy). Reported once by each copy after the first, when it first delegates an event, in development.</p>
+<pre><code>// Bad — a library's vite.config.js bundles what-framework into dist/index.js:
+export default defineConfig({ build: { lib: { entry: 'src/index.js' } } });
+
+// Good — the library leaves the framework to the app (and lists it in
+// peerDependencies); the app keeps one copy with
+// resolve: { dedupe: ['what-framework', 'what-core'] } in its own config:
+export default defineConfig({
+  build: {
+    lib: { entry: 'src/index.js' },
+    rollupOptions: { external: [/^what-framework/, /^what-core/] },
+  },
+});</code></pre>
 
           <h2 id="ERR_SIGNAL_WRITE_IN_COMPUTED">ERR_SIGNAL_WRITE_IN_COMPUTED</h2>
           <p class="subtitle">Computed &quot;computedName&quot; wrote signal &quot;signalName&quot;. A computed only derives a value; a write from it runs again on every recomputation and can loop.</p>
@@ -1099,15 +1158,17 @@ export function loader({ query, response }) {
           <h2 id="ERR_STATE_READ_ONCE">ERR_STATE_READ_ONCE</h2>
           <p class="subtitle">State `name` is read once in &lt;component&gt;: reason.</p>
           <p><span class="badge badge-warning">warning</span> Raised by <code>eslint-plugin-what</code>, <code>what-compiler</code>.</p>
-          <p>A component runs once, so state it reads in its body, outside JSX and outside a function, is read once, where React reads it again on every render. Two shapes ported from React do something else, with no error: a component that decides what it returns from its state (`if (loading()) return &lt;Spinner /&gt;`, `return open() ? &lt;Dialog /&gt; : null`) keeps the branch it took first, so branch where it renders (`&lt;&gt;{() =&gt; (loading() ? &lt;Spinner /&gt; : &lt;List /&gt;)}&lt;/&gt;` or `&lt;Show when={…}&gt;`); and a value derived from state in the body and shown in JSX (`const valid = name().length &gt; 0` with `disabled={!valid}`) keeps its first value, so write the expression in the JSX (`disabled={name().length === 0}`) or derive it with `computed()` or `useMemo()` and call it there (`valid()`). State is the accessor a What hook or primitive returns (`useState`, `useReducer`, `useSignal`, `signal`, `computed`, `useMemo`, …). what-compiler reports both at build time (development builds), and eslint-plugin-what's no-state-read-once where the compiler does not build (the islands template, h() code). A read inside a function is not reported: `untrack(() =&gt; count())` keeps the first value on purpose.</p>
+          <p>A component runs once, so state it reads in its body, outside JSX and outside a function, is read once, where React reads it again on every render. A component that decides what it returns from its state the React way (`if (loading()) return &lt;Spinner /&gt;`, `return open() ? &lt;Dialog /&gt; : null`) follows it: the compiler lowers the body from that statement on to the branch it means, built when it is shown. Where it cannot (a return inside a loop or a `try`, a `var` after the branch, a `switch` with a `break`, h() code), the branch is decided once, so branch where it renders (`&lt;&gt;{() =&gt; (loading() ? &lt;Spinner /&gt; : &lt;List /&gt;)}&lt;/&gt;` or `&lt;Show when={…}&gt;`). A value derived from state in the body and shown in JSX (`const valid = name().length &gt; 0` with `disabled={!valid}`) keeps its first value, so write the expression in the JSX (`disabled={name().length === 0}`) or derive it with `computed()` or `useMemo()` and call it there (`valid()`). State is the accessor a What hook or primitive returns (`useState`, `useReducer`, `useSignal`, `signal`, `computed`, `useMemo`, …). what-compiler reports both at build time (development builds), and eslint-plugin-what's no-state-read-once where the compiler does not build (the islands template, h() code). A read inside a function is not reported: `untrack(() =&gt; count())` keeps the first value on purpose.</p>
 <pre><code>import { useState, useEffect, useMemo } from 'what-framework';
 
-// Bad - &quot;Loading…&quot; forever: the branch is decided once:
-function Users() {
-  const [loading, setLoading] = useState(true);
-  useEffect(() =&gt; { load().then(() =&gt; setLoading(false)); }, []);
-  if (loading()) return &lt;p&gt;Loading…&lt;/p&gt;;
-  return &lt;ul&gt;…&lt;/ul&gt;;
+// Bad - a return inside a loop is decided once:
+function FirstDone() {
+  const [tasks, setTasks] = useState([]);
+  useEffect(() =&gt; { load().then(setTasks); }, []);
+  for (const task of tasks()) {
+    if (task.done) return &lt;p&gt;{task.title}&lt;/p&gt;;
+  }
+  return &lt;p&gt;None done&lt;/p&gt;;
 }
 
 // Bad - the button never enables: valid is computed once:
@@ -1117,11 +1178,12 @@ function Signup() {
   return &lt;button disabled={!valid}&gt;Sign up&lt;/button&gt;;
 }
 
-// Good - the branch is a reactive child:
+// Good - an early return on state follows it:
 function Users() {
   const [loading, setLoading] = useState(true);
   useEffect(() =&gt; { load().then(() =&gt; setLoading(false)); }, []);
-  return &lt;&gt;{() =&gt; (loading() ? &lt;p&gt;Loading…&lt;/p&gt; : &lt;ul&gt;…&lt;/ul&gt;)}&lt;/&gt;;
+  if (loading()) return &lt;p&gt;Loading…&lt;/p&gt;;
+  return &lt;ul&gt;…&lt;/ul&gt;;
 }
 
 // Good - derived with useMemo, read where it is shown:

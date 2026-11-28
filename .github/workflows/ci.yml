@@ -344,6 +344,9 @@ jobs:
       - name: Server round trips in Chromium
         if: success() || failure()
         run: npm run -s test:browser:roundtrip
+      - name: Hot replacement in Chromium
+        if: success() || failure()
+        run: npm run -s test:browser:hmr -- --browser=chromium
       - name: Workspace examples and templates in production
         if: success() || failure()
         run: npm run -s smoke:workspace-apps
@@ -688,6 +691,9 @@ jobs:
         env:
           WHAT_SMOKE_BROWSER: webkit
         run: npm run -s smoke:apps
+      - name: Hot replacement in WebKit
+        if: success() || failure()
+        run: npm run -s test:browser:hmr -- --browser=webkit
   # The same native slice and app smoke suite in Firefox, as a job of its own
   # so a Firefox failure shows apart from WebKit's. The heap checks skip here
   # as in WebKit (no devtools protocol to force a GC).
@@ -718,3 +724,6 @@ jobs:
         env:
           WHAT_SMOKE_BROWSER: firefox
         run: npm run -s smoke:apps
+      - name: Hot replacement in Firefox
+        if: success() || failure()
+        run: npm run -s test:browser:hmr -- --browser=firefox

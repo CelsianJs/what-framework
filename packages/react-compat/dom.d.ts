@@ -9,16 +9,16 @@ export interface Root {
 }
 
 export function createRoot(container: Element | DocumentFragment): Root;
-/** React's hydrateRoot options that what-react honours (it renders the root in the browser, replacing the server's HTML). */
+/** Options for adopting server-rendered markup in the first commit. */
 export interface HydrationOptions {
-  /** useId gives `_<identifierPrefix>r_<n>_`, as React's client ids. */
+  /** Must match the identifierPrefix passed to the server renderer. */
   identifierPrefix?: string;
-  /** Called once when what the client rendered is not the server's HTML. */
+  /** Called when hydration recovers by rendering on the client. */
   onRecoverableError?: (error: unknown, errorInfo?: { componentStack?: string }) => void;
 }
 
 export function hydrateRoot(
-  container: Element | DocumentFragment,
+  container: Document | Element | DocumentFragment,
   initialChildren: ReactNode,
   options?: HydrationOptions,
 ): Root;
@@ -65,7 +65,7 @@ export function useFormState<S, P>(
   permalink?: string,
 ): [state: Awaited<S>, dispatch: (payload: P) => void, isPending: boolean];
 export function requestFormReset(form: HTMLFormElement): void;
-// Resource hints. React writes <link> tags for these; here they do nothing.
+// Resource hints for the browser head or current server render.
 export function preload(href: string, options?: object): void;
 export function preloadModule(href: string, options?: object): void;
 export function preinit(href: string, options?: object): void;

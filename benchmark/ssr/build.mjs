@@ -65,6 +65,12 @@ const FRAMEWORKS = {
     define: { __HYDRATABLE__: String(hydratable) },
   }),
   react: (hydratable) => ({ jsx: 'automatic', jsxImportSource: 'react', define: { __HYDRATABLE__: String(hydratable) } }),
+  'what-react': (hydratable) => ({
+    jsx: 'automatic',
+    jsxImportSource: 'what-react',
+    alias: { react: 'what-react', 'react-dom/server': 'what-react/dom/server' },
+    define: { __HYDRATABLE__: String(hydratable) },
+  }),
   solid1: (hydratable) => ({ plugins: [babelJsx({ presets: [[solidPresetV1, { generate: 'ssr', hydratable }]] })] }),
   solid2: (hydratable) => ({ plugins: [babelJsx({ plugins: [[solidPluginV2.default ?? solidPluginV2, { generate: 'ssr', hydratable }]] })] }),
 };
@@ -102,7 +108,7 @@ for (const [framework, options] of Object.entries(FRAMEWORKS)) {
     const outfile = path.join(distDir, `${framework}.${mode}.mjs`);
     const extra = options(mode === 'hydratable');
     const result = await build({
-      entryPoints: [path.join(here, 'frameworks', framework, 'entry.jsx')],
+      entryPoints: [path.join(here, 'frameworks', framework === 'what-react' ? 'react' : framework, 'entry.jsx')],
       outfile,
       bundle: true,
       platform: 'node',
@@ -118,7 +124,7 @@ for (const [framework, options] of Object.entries(FRAMEWORKS)) {
       define: { 'process.env.NODE_ENV': '"production"', ...extra.define },
     });
     const entry = { file: path.relative(here, outfile), packages: await packagesIn(result.metafile) };
-    if (framework === 'what' || framework === 'whatc') {
+    if (framework === 'what' || framework === 'whatc' || framework === 'what-react') {
       const sources = repoSources(result.metafile);
       const dirty = git(`status --porcelain -- ${sources.map((s) => `'${s}'`).join(' ')}`);
       entry.repoSources = sources.length;

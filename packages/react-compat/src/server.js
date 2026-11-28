@@ -28,8 +28,12 @@ import { h, getOwner } from 'what-core';
 import { isVNode, _provide, _currentOwnerPath, getServerContext } from 'what-core/internal';
 import { Suspense } from './index.js';
 import { _islandIds } from './hooks.js';
-import { HOST, _serverInstance, _renderOnServer, _hostInstance } from './runtime.js';
-import { idsOf, islandId, boundaryIds, apart, attrOf, styleText } from './markup.js';
+import { HOST, _serverInstance, _renderOnServer, _hostInstance, _childPlaces } from './runtime.js';
+import { attrOf, styleText } from './markup.js';
+import { resourceKey, resourceProps } from './host-resources.js';
+import { collectResource, withResources, imagePreload } from './resources.js';
+import { resourceMarkup } from './server-markup.js';
+import { tree, idRoot, idChild, withTree, treeId, afterComponent, slotTree } from './tree-id.js';
 
 /**
  * The vnodes what-server renders for an island's elements `element` (what-react
@@ -37,22 +41,26 @@ import { idsOf, islandId, boundaryIds, apart, attrOf, styleText } from './markup
  * separated from the next.
  */
 function serverTree(element, parent) {
-  if (!namesIds) {
-    namesIds = true;
-    _islandIds(islandId);
-  }
-  // The island's own instance names its components' ids (islandId), from
+  _islandIds(treeId);
+  // The island's own instance names its components' ids from
   // its owner path, which a hydratable render gives it. It stands where the
   // island does in native code, so React's useContext of a What context
   // reads the What providers around it, as in the browser.
   const root = _serverInstance(serverTree, null, parent);
   /** @type {any} */ (root)._nativeOwner = getOwner();
   const path = _currentOwnerPath();
-  if (path !== undefined) root._ids = idsOf(path);
-  return childList(expand(element, root, false));
+  const head = getServerContext()?.head;
+  if (head === undefined) return withTree(path === undefined ? null : idRoot('', path.replace(/~/g, '')), () => childList(expand(element, root, false)));
+  const resources = new Map();
+  const nodes = withResources(resources, () => withTree(path === undefined ? null : idRoot('', path.replace(/~/g, '')), () => childList(expand(element, root, false))));
+  if (resources.size !== 0) {
+    const hoisted = head.hoisted ??= new Map();
+    for (const [key, { tag, props }] of resources) {
+      if (!hoisted.has(key)) hoisted.set(key, resourceMarkup(tag, props));
+    }
+  }
+  return nodes;
 }
-
-let namesIds = false;
 
 /**
  * An island's HTML when it renders on the server (mixed.js ReactIsland), as
@@ -99,7 +107,7 @@ function expand(v, parent, svg) {
   if (type === 'string' || type === 'number' || type === 'bigint') return String(v);
   // A native accessor placed in React elements: what-server reads it.
   if (type === 'function') return v;
-  if (Array.isArray(v)) return v.map((child) => expand(child, parent, svg));
+  if (Array.isArray(v)) return v.map((child, i) => withTree(idChild(tree, v.length, i), () => expand(child, parent, svg)));
   if (type !== 'object' || !isVNode(v)) return typeof v?.nodeType === 'number' ? null : String(v);
   const tag = v.tag;
   if (typeof tag === 'string') {
@@ -121,9 +129,7 @@ function reactComponent(type, props, parent, svg) {
   const inst = _serverInstance(type, props, parent);
   if (type === Suspense) {
     // React's server rules: a <Suspense> whose children suspend shows its
-    // fallback. Each is marked, so the browser knows which it hydrates. It
-    // names its ids first, whatever its content does (useId above).
-    boundaryIds(inst);
+    // fallback. Each is marked, so the browser knows which it hydrates.
     let content;
     try {
       content = childList(expand(props.children, inst, svg));
@@ -134,7 +140,8 @@ function reactComponent(type, props, parent, svg) {
     }
     return h(Native, { children: content });
   }
-  return expand(_renderOnServer(inst), inst, svg);
+  const children = _renderOnServer(inst);
+  return withTree(afterComponent(tree, inst), () => expand(children, inst, svg));
 }
 
 // A native component a React tree renders: what-server renders it, under a
@@ -144,20 +151,34 @@ function nativeComponent(type, props, parent, svg) {
   const Comp = type._whatNative === true ? type._getNative() : type._whatNative;
   const inst = _serverInstance(type, props, parent);
   const plain = {};
-  let children = [];
+  const at = tree;
+  let slots = 0;
+  // React elements a native component is handed, as the browser hands them
+  // over (mixed.js createLeaf): one placeholder, or an array of one per
+  // child. Each is a reactive child, which what-server writes between region
+  // markers (<!--$-->…<!--/$-->), around what its elements render: the
+  // browser's placeholder takes that region for its own as the native
+  // component hydrates (mixed.js CompatSlot), and no list around it reads
+  // its markers as its own (an array's are <!--[]-->). Each numbers its ids
+  // behind a path of its own (slotTree), in the order the browser's
+  // placeholders take theirs.
+  const slot = (child) => {
+    const content = withTree(slotTree(at, slots++), () => childList(expand(child, inst, svg)));
+    return () => content;
+  };
   for (const key in props) {
     const value = props[key];
-    if (key === 'children') children = [expand(value, inst, svg)];
-    else if (key !== 'key' && key !== 'ref') plain[key] = isElementLike(value) ? expand(value, inst, svg) : value;
+    if (key === 'key' || key === 'ref') continue;
+    plain[key] = !isElementLike(value) ? value : Array.isArray(value) ? _childPlaces(value).map((place) => slot(place.child)) : slot(value);
   }
-  return h(NativeHost, { host: inst, Comp, props: plain, children });
+  return h(NativeHost, { host: inst, Comp, props: plain });
 }
 
 // Its output is an array: what-server brackets it, and the browser finds
 // where the native component's nodes end.
 function NativeHost(props) {
   _provide(HOST, props.host);
-  return [h(props.Comp, props.props, ...props.children)];
+  return [h(props.Comp, props.props)];
 }
 
 // What native What renders inside an island (a native vnode, a <Suspense>'s
@@ -212,6 +233,14 @@ function element(v, parent, svg) {
   const tag = v.tag;
   const inSvg = (svg || tag === 'svg') && tag !== 'foreignObject';
   const props = v.props || {};
+  if (!svg && tag !== 'svg' && tag !== 'math') {
+    const head = getServerContext()?.head;
+    if (head !== undefined) {
+      const key = resourceKey(tag, props);
+      if (key !== null && collectResource(key, tag, resourceProps(tag, props))) return null;
+      if (tag === 'img') imagePreload(props);
+    }
+  }
   const attrs = {};
   for (const key in props) {
     const value = props[key];
@@ -244,7 +273,7 @@ function element(v, parent, svg) {
   // An uncontrolled field's initial value is its value in the HTML.
   if (props.value === undefined && props.defaultValue !== undefined && (tag === 'input' || tag === 'select')) attrs.value = props.defaultValue;
   if (props.checked === undefined && props.defaultChecked !== undefined && tag === 'input') attrs.checked = props.defaultChecked;
-  let kids = v.children !== undefined ? v.children : props.children;
+  let kids = v._compat ? props.children : v.children !== undefined ? v.children : props.children;
   if (tag === 'textarea') {
     const text = props.value ?? props.defaultValue;
     delete attrs.value;
@@ -256,12 +285,12 @@ function element(v, parent, svg) {
     const out = childList(expand(kids, parent, inSvg));
     // The capture script, once a page: its last child, which hydration
     // leaves where it is (a form keeps nodes the client does not render).
-    if ((actions || attrs.action === FORM_GUARD) && captureScript()) out.push(h('script', { innerHTML: { __html: CAPTURE } }));
+    if ((actions || attrs.action === FORM_GUARD) && captureScript()) out.push(h('script', captureProps()));
     actions = outer;
     return h(tag, attrs, ...out);
   }
   // What a <noscript> holds renders on the server only: its ids are apart.
-  const out = tag === 'noscript' ? apart(parent, 'N', () => expand(kids, parent, inSvg)) : expand(kids, parent, inSvg);
+  const out = tag === 'noscript' ? withTree(tree === null ? null : { ...tree, prefix: tree.prefix + 'N-' }, () => expand(kids, parent, inSvg)) : expand(kids, parent, inSvg);
   return h(tag, attrs, ...childList(out, RAW_TEXT.has(tag)));
 }
 
@@ -287,6 +316,15 @@ function captureScript() {
   if (captured.has(context)) return false;
   captured.add(context);
   return true;
+}
+
+// The capture script carries the render's nonce (what-server's `nonce`
+// option), so a Content Security Policy that allows the page's scripts by
+// their nonce runs it.
+function captureProps() {
+  const context = getServerContext();
+  const nonce = context != null && typeof context === 'object' ? context.nonce : undefined;
+  return nonce ? { nonce, innerHTML: { __html: CAPTURE } } : { innerHTML: { __html: CAPTURE } };
 }
 
 const FIELDS = new Set(['input', 'select', 'textarea', 'option']);

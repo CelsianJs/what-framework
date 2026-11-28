@@ -401,6 +401,9 @@ export const ErrorBoundary = /* @__PURE__ */ deferChildren(function ErrorBoundar
     _retryErrors(caught.splice(0));
     errorState.set(null);
   };
+  // Development: a hot update resets a boundary that took an error thrown in
+  // code it can replace (render.js hotSlot), so the save that fixes it shows.
+  if (__DEV__) /** @type {any} */ (handleError)._reset = reset;
 
   return _vnode('__errorBoundary', {
     errorState, handleError, reset, mount: createErrorBoundary,

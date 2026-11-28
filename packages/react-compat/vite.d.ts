@@ -36,6 +36,13 @@ export interface ReactCompatOptions {
    * and replaces the server's HTML.
    */
   hydrateIslands?: boolean;
+  /**
+   * Fast Refresh in the dev server (MIXED.md, "Fast Refresh"): an edit to a
+   * React file renders its components again with the new code and keeps their
+   * state, or mounts them fresh where their hooks changed. Defaults to true;
+   * with false, the edit reloads the page.
+   */
+  refresh?: boolean;
 }
 
 // Structural Vite plugin shape — assignable to Vite's `PluginOption` without

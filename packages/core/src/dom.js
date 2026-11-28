@@ -4,7 +4,7 @@ import { report, setNextBinding, _thrownMessage } from './diagnostics.js';
 // No VDOM reconciler, no diffing — direct DOM manipulation driven by signals.
 
 import { _symbolChild, effect, untrack, createRoot, getOwner, onCleanup, _currentComponent, _serverComponentOwner, _enterFrame, _exitFrame, _isDisposed, _tracking, runWithOwner, _runOwned, __DEV__ } from './reactive.js';
-import { _renderComponent, _region, _listFragment, _valuesToNodes, _toFunctionComponent, _adoptDetached, _isDomNode, _afterWalk, _installOptionsChanged, applyRef, setClassList, setStyle, _writeClass } from './render.js';
+import { _renderComponent, _region, _signalKeyed, _listFragment, _valuesToNodes, _toFunctionComponent, _adoptDetached, _isDomNode, _afterWalk, _installOptionsChanged, applyRef, setClassList, setStyle, _writeClass } from './render.js';
 import { REFUSED_ATTRS, URL_ATTRS, ATTRIBUTE_VALUE_TYPES, isAriaAttr, isEnumeratedAttr, isUnsafeUrl, selectedOptions } from './markup-rules.js';
 import { isVNode, SVG_TAG } from './vnode-renderer.js';
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -210,6 +210,10 @@ export function createDOM(vnode, parent, isSvg) {
   // Anything that is not a vnode (by its brand, vnode-renderer.js) is text,
   // whatever properties it carries.
   if (!isVNode(vnode)) return document.createTextNode(String(vnode));
+
+  // A key that is a signal builds the vnode again, in place, whenever its
+  // value changes (render.js _signalKeyed).
+  if (typeof vnode.key === 'function') return _region(_signalKeyed(vnode), isSvg);
 
   // VNode with component tag — component runs ONCE
   if (typeof vnode.tag === 'function') {
@@ -432,14 +436,21 @@ export function _ownProps(props) {
 
 /** Whether the object `x` is a props object What built whose getters are What's (live props, lazy children): marked, or with no prototype. */
 export function _isOwnProps(x) {
-  return x[PROPS] === true || Object.getPrototypeOf(x) === null;
+  return x[PROPS] > 0 || Object.getPrototypeOf(x) === null;
 }
+
+// A props object marked 2 is one whose keys can arrive after its component
+// ran: what-react's props for a native component a React parent renders
+// (react-compat mixed.js), which the parent passes a prop on a later render.
+// A key it does not hold yet is a live prop all the same, so the place that
+// reads it shows it once it comes. It refuses writes itself: development
+// does not freeze it (render.js _renderComponent).
 
 /** Whether `props[key]` is a live prop: a getter, not a lazy JSX one, of a props object What built. */
 export function _isLiveProp(props, key) {
   if (props == null || typeof props !== 'object' || !_isOwnProps(props)) return false;
   const d = Object.getOwnPropertyDescriptor(props, key);
-  return d !== undefined && d.get !== undefined && /** @type {any} */ (d.get)._lazy !== true;
+  return d === undefined ? props[PROPS] === 2 : d.get !== undefined && /** @type {any} */ (d.get)._lazy !== true;
 }
 
 /**
@@ -529,7 +540,12 @@ export function _installLazyChildren(Component, target, lazyChildren, slots) {
     else define('children', lazyChildren);
   }
   if (slots) for (const key in slots) define(key, slots[key]);
-  return cache.length === 1 ? null : (owner) => { cache[0] = owner; };
+  return cache.length === 1 ? null : (owner) => {
+    // Development: null before a hot update runs the component's new code
+    // (render.js rebuild), whose reads of these props are a first run's.
+    if (__DEV__ && owner === null) for (let at = 1; at < cache.length; at += 4) cache.splice(at + 1, 3, undefined, 0, null);
+    cache[0] = owner;
+  };
 }
 
 // What a prop's reads got once its JSX is placed: its nodes are not kept.

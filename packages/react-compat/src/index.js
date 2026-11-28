@@ -16,9 +16,14 @@
  * in native What trees render through a run-once bridge component.
  */
 
+import { profile } from './profiler.js';
 import { Fragment as WhatFragment } from 'what-core';
-import { isVNode } from 'what-core/internal';
-import { getBridge, _getCurrentInstance, flushUpdates, _drainAll, _setRangeHidden, _componentStack, _isStuck, _vnodeOf } from './runtime.js';
+import { isVNode, __DEV__ } from 'what-core/internal';
+import {
+  getBridge, _getCurrentInstance, _getHookSlot, flushUpdates, _drainAll, _setHidden, _setRangeHidden, _strictMode, _componentStack, _isStuck, _vnodeOf,
+  _installBoundaries, _installHidden, rendering, OFF_LAYOUT, OFF_PASSIVE,
+} from './runtime.js';
+import { _installConcurrent, _beforeMutation, _snapshotClass } from './concurrent.js';
 import {
   useState,
   useReducer,
@@ -41,6 +46,8 @@ import {
   useId,
   useDebugValue,
   use,
+  _classQueue,
+  _applyQueue,
 } from './hooks.js';
 
 // ---- Re-export hooks ----
@@ -101,6 +108,8 @@ let classWrapper = null;
 /** @internal Install class components (Component's definition, src/class.js). */
 export function _installClasses() {
   classWrapper = getClassWrapper;
+  // An error boundary renders its error UI in the commit that caught.
+  _installBoundaries();
 }
 
 // The render function of class component `type`.
@@ -130,10 +139,21 @@ function getClassWrapper(ClassComp) {
   const pure = ClassComp.prototype.isPureReactComponent === true;
   const derives = typeof ClassComp.getDerivedStateFromProps === 'function';
   const defaults = ClassComp.defaultProps;
+  // getSnapshotBeforeUpdate reads the page before the commit changes it:
+  // where such a class is mounted, a render runs before its commit does
+  // (concurrent.js).
+  const snapshots = typeof ClassComp.prototype.getSnapshotBeforeUpdate === 'function';
+  if (snapshots) _installConcurrent();
 
   wrapper = function ClassComponentWrapper(props) {
+    const inst = /** @type {any} */ (_getCurrentInstance());
+    const strict = __DEV__ && inst._strict === true;
     const instanceRef = useRef(null);
-    const [, forceRender] = useReducer((c) => c + 1, 0);
+    // The class's own slot: its state and the queue of its updates (lanes as
+    // a hook's, hooks.js), and what its last render used. A background render
+    // writes a copy of it (concurrent.js), so a render that does not commit
+    // changes none of it.
+    const cell = _getHookSlot(inst);
 
     let instance = instanceRef.current;
     const mounting = instance === null;
@@ -141,9 +161,9 @@ function getClassWrapper(ClassComp) {
     // A ref on a class component is the instance, never a prop of it.
     const ref = props.ref ?? null;
     let mergedProps = props;
-    if (!mounting && instance._rawProps === props) {
+    if (!mounting && cell.raw === props) {
       // Its own re-render (setState): the props object it already has.
-      mergedProps = instance.props;
+      mergedProps = cell.merged;
     } else if ('ref' in props || defaults) {
       mergedProps = {};
       for (const name in props) if (name !== 'ref') mergedProps[name] = props[name];
@@ -155,92 +175,104 @@ function getClassWrapper(ClassComp) {
     const context = ClassComp.contextType ? useContext(ClassComp.contextType) : undefined;
 
     if (mounting) {
-      instance = instanceRef.current = new ClassComp(mergedProps, context);
+      instance = new ClassComp(mergedProps, context);
+      // StrictMode constructs it twice, in development, and keeps the second.
+      if (strict) instance = new ClassComp(mergedProps, context);
+      instanceRef.current = instance;
       if (instance.state === undefined) instance.state = {};
       instance.props = mergedProps;
       instance.context = context;
-      instance._enqueue = forceRender;
-      instance._compatInst = _getCurrentInstance();
+      instance._enqueue = _classQueue(inst, cell, instance.state);
+      instance._compatInst = inst;
       // The legacy mount lifecycle, which React skips for a class with the new ones.
-      if (!derives && typeof instance.getSnapshotBeforeUpdate !== 'function') {
+      if (!derives && !snapshots) {
         if (typeof instance.componentWillMount === 'function') instance.componentWillMount();
         if (typeof instance.UNSAFE_componentWillMount === 'function') instance.UNSAFE_componentWillMount();
       }
-    } else if (!derives && typeof instance.getSnapshotBeforeUpdate !== 'function' && (instance.props !== mergedProps || instance.context !== context)) {
+    } else if (!derives && !snapshots && (instance.props !== mergedProps || instance.context !== context)) {
       if (typeof instance.componentWillReceiveProps === 'function') instance.componentWillReceiveProps(mergedProps, context);
       if (typeof instance.UNSAFE_componentWillReceiveProps === 'function') instance.UNSAFE_componentWillReceiveProps(mergedProps, context);
     }
 
-    // The state for this render: what setState queued, applied in order (an
-    // updater sees the result of the one before it and the new props). Until
-    // the render, this.state is still the last one, which is what
+    // The state for this render: the updates it applies, in order (an
+    // updater sees the result of the one before it and the new props).
+    // Until the render, this.state is still the last one, which is what
     // shouldComponentUpdate compares its nextState with.
-    let state = instance.state;
-    const queued = instance._pendingState;
-    if (queued !== undefined && queued.length > 0) {
-      instance._pendingState = [];
-      for (const update of queued) {
-        const partial = typeof update === 'function' ? update.call(instance, state, mergedProps) : update;
-        if (partial != null) state = { ...state, ...partial };
-      }
-    }
-    // getDerivedStateFromProps runs before every render (React semantics)
+    let forced = false;
+    /** @type {any[]} The updates applied with a callback, called once this render has committed. */
+    const callbacks = [];
+    _applyQueue(cell, (state, update) => {
+      if (update.force) forced = true;
+      if (update.callback !== null && !callbacks.includes(update)) callbacks.push(update);
+      const partial = typeof update.partial === 'function' ? update.partial.call(instance, state, mergedProps) : update.partial;
+      return partial != null ? { ...state, ...partial } : state;
+    });
+    let state = cell.value;
+    // getDerivedStateFromProps runs before every render (React semantics),
+    // and what it derives is the component's state from then on.
     if (derives) {
+      if (strict) ClassComp.getDerivedStateFromProps(mergedProps, state);
       const derived = ClassComp.getDerivedStateFromProps(mergedProps, state);
-      if (derived != null) state = { ...state, ...derived };
+      if (derived != null) {
+        state = { ...state, ...derived };
+        cell.value = state;
+        if (cell.queue.length === 0) cell.base = state;
+      }
     }
 
     // What the last render used: componentDidUpdate's arguments, and what
     // shouldComponentUpdate and PureComponent compare against.
-    const last = instance._last;
-    const forced = instance._forced === true;
-    instance._forced = false;
+    const last = cell.last;
     let update = true;
     if (!mounting && !forced && last !== undefined) {
-      if (typeof instance.shouldComponentUpdate === 'function') update = instance.shouldComponentUpdate(mergedProps, state, context) !== false;
-      else if (pure) update = !shallowEqual(last.props, mergedProps) || !shallowEqual(last.state, state);
+      if (typeof instance.shouldComponentUpdate === 'function') {
+        if (strict) instance.shouldComponentUpdate(mergedProps, state, context);
+        update = instance.shouldComponentUpdate(mergedProps, state, context) !== false;
+      } else if (pure) update = !shallowEqual(last.props, mergedProps) || !shallowEqual(last.state, state);
     }
-    if (update && !mounting && !derives && typeof instance.getSnapshotBeforeUpdate !== 'function') {
+    if (update && !mounting && !derives && !snapshots) {
       if (typeof instance.componentWillUpdate === 'function') instance.componentWillUpdate(mergedProps, state, context);
       if (typeof instance.UNSAFE_componentWillUpdate === 'function') instance.UNSAFE_componentWillUpdate(mergedProps, state, context);
     }
-    // React hands the instance its new props and state also when it skips the render.
+    // React hands the instance its new props and state also when it skips
+    // the render; a background render that does not commit hands back the
+    // ones it had.
+    if (rendering !== null && rendering.restore === null) {
+      const had = [instance.props, instance.state, instance.context];
+      rendering.restore = () => { [instance.props, instance.state, instance.context] = had; };
+    }
     instance.props = mergedProps;
     instance.state = state;
     instance.context = context;
-    instance._rawProps = props;
+    cell.raw = props;
+    cell.merged = mergedProps;
 
     // Error boundary registration (componentDidCatch / getDerivedStateFromError)
-    if (isErrorBoundary) {
-      const inst = _getCurrentInstance();
-      if (inst && !inst._errorHandler) {
-        // `origin`: the instance whose render or effect threw (the runtime
-        // passes it; the instance type in types/internal.d.ts declares one
-        // argument, hence the cast).
-        inst._errorHandler = /** @type {(error: any) => void} */ (/** @type {unknown} */ ((error, origin) => {
-          if (ClassComp.getDerivedStateFromError) {
-            const derived = ClassComp.getDerivedStateFromError(error);
-            if (derived != null) instance.state = { ...instance.state, ...derived };
-          }
-          if (instance.componentDidCatch) {
-            // The components from the one that threw up to the root, one
-            // "at Name" line each (React's production format, without host
-            // elements and source locations).
-            try { instance.componentDidCatch(error, { componentStack: origin ? _componentStack(origin) : '' }); } catch { /* boundary error */ }
-          }
-          instance._forced = true;
-          forceRender();
-        }));
-      }
+    if (isErrorBoundary && !inst._errorHandler) {
+      // `origin`: the instance whose render or effect threw (the runtime
+      // passes it; the instance type in types/internal.d.ts declares one
+      // argument, hence the cast).
+      inst._errorHandler = /** @type {(error: any) => void} */ (/** @type {unknown} */ ((error, origin) => {
+        const derived = ClassComp.getDerivedStateFromError ? ClassComp.getDerivedStateFromError(error) : null;
+        if (instance.componentDidCatch) {
+          // The components from the one that threw up to the root, one
+          // "at Name" line each (React's production format, without host
+          // elements and source locations).
+          try { instance.componentDidCatch(error, { componentStack: origin ? _componentStack(origin) : '' }); } catch { /* boundary error */ }
+        }
+        instance._enqueue({ partial: derived, callback: null, force: true });
+      }));
     }
 
     // componentDidMount / componentWillUnmount, in the commit like React's:
     // after the DOM is in place and before the browser paints.
     useLayoutEffect(() => {
       instance._mounted = true;
+      if (snapshots) _snapshotClass(1);
       if (instance.componentDidMount) instance.componentDidMount();
       return () => {
         instance._mounted = false;
+        if (snapshots) _snapshotClass(-1);
         if (instance.componentWillUnmount) instance.componentWillUnmount();
       };
     }, []);
@@ -256,16 +288,17 @@ function getClassWrapper(ClassComp) {
       return () => { ref.current = null; };
     }, [ref]);
 
-    // componentDidUpdate with the snapshot (taken below, after render()),
-    // then the callbacks setState and forceUpdate were given.
+    // componentDidUpdate with the snapshot (taken before the commit changed
+    // the page), then the callbacks of the updates this render applied.
     const updated = update && !mounting && last !== undefined;
     let snapshot;
     useLayoutEffect(() => {
       if (updated && instance.componentDidUpdate) instance.componentDidUpdate(last.props, last.state, snapshot);
-      const callbacks = instance._callbacks;
-      if (callbacks !== undefined && callbacks.length > 0) {
-        instance._callbacks = [];
-        for (const callback of callbacks) callback.call(instance);
+      for (const done of callbacks) {
+        const callback = done.callback;
+        if (callback === null) continue;
+        done.callback = null;
+        callback.call(instance);
       }
     });
 
@@ -273,15 +306,17 @@ function getClassWrapper(ClassComp) {
     // are shallowly equal): the last output again, which the reconciler
     // recognises and leaves alone, children included.
     if (!update) return last.output;
+    // StrictMode calls render() twice, in development.
+    if (strict) instance.render();
     const output = instance.render();
-    // getSnapshotBeforeUpdate: after render() and before this component's
-    // DOM changes (the reconciler patches it once this function returns).
-    if (updated && instance.getSnapshotBeforeUpdate) snapshot = instance.getSnapshotBeforeUpdate(last.props, last.state);
-    instance._last = { props: mergedProps, state, output };
+    if (updated && snapshots) _beforeMutation(() => { snapshot = instance.getSnapshotBeforeUpdate(last.props, last.state); });
+    cell.last = { props: mergedProps, state, output };
     return output;
   };
 
   wrapper.displayName = ClassComp.displayName || ClassComp.name || 'ClassComponent';
+  // It calls the class's methods twice itself in StrictMode (runtime.js).
+  wrapper._strictSelf = true;
   // Copy static properties (defaultProps, contextType, custom statics)
   for (const key of Object.getOwnPropertyNames(ClassComp)) {
     if (key !== 'prototype' && key !== 'length' && key !== 'name' && key !== 'caller' && key !== 'arguments' && key !== '_compatBridge') {
@@ -498,32 +533,48 @@ export function lazy(loader) {
 // fallback stands alone, and the content mounts when the promise settles.
 // Content that suspends after it was shown stays mounted, hidden, with the
 // fallback after it, so its state and DOM are the same when it comes back
-// (the runtime decides which, in handleRenderError).
+// (the runtime decides which, in handleRenderError); while hidden its refs
+// and layout effects are detached (Offscreen below).
 //
 // The components below carry their statics from where they are made (a
 // marked-pure Object.assign), not from assignments at module scope, which a
 // bundler keeps whether or not the component is used.
-export const Suspense = /* @__PURE__ */ Object.assign(function Suspense(props) {
-  const inst = _getCurrentInstance();
-  if (inst) inst._isSuspense = true;
-  const suspended = inst != null && (inst._suspendCount ?? 0) > 0;
-  const fallback = props.fallback !== undefined ? props.fallback : null;
-  if (suspended && inst._keepPrimary !== true) return [null, fallback];
-  return [createElement(SuspenseContent, { hidden: suspended }, props.children), suspended ? fallback : null];
-}, { displayName: 'Suspense', $$typeof: REACT_SUSPENSE_TYPE });
+export const Suspense = /* @__PURE__ */ (() => {
+  // Its fallback renders in the commit that suspended.
+  _installBoundaries();
+  return Object.assign(function Suspense(props) {
+    const inst = _getCurrentInstance();
+    if (inst) inst._isSuspense = true;
+    const suspended = inst != null && (inst._suspendCount ?? 0) > 0;
+    const fallback = props.fallback !== undefined ? props.fallback : null;
+    if (suspended && inst._keepPrimary !== true) return [null, fallback];
+    return [createElement(Offscreen, { hidden: suspended, mask: OFF_LAYOUT }, props.children), suspended ? fallback : null];
+  }, { displayName: 'Suspense', $$typeof: REACT_SUSPENSE_TYPE });
+})();
 
-const SuspenseContent = /* @__PURE__ */ Object.assign(function SuspenseContent(props) {
-  const inst = /** @type {any} */ (_getCurrentInstance());
-  const hidden = props.hidden === true;
-  useLayoutEffect(() => {
-    if (!hidden && inst.parent) inst.parent._primaryShown = true;
-    _setRangeHidden(inst, hidden);
-  });
-  useLayoutEffect(() => () => {
-    if (inst.parent) inst.parent._primaryShown = false;
-  }, []);
-  return props.children;
-}, { displayName: 'SuspenseContent', _hidden: true });
+// Content that can be hidden and kept (React's Offscreen): a Suspense's,
+// which while hidden detaches its refs and layout effects (`mask`
+// OFF_LAYOUT), and an Activity's, which detaches its passive effects too.
+// Hidden or shown in the commit's mutation phase (runtime.js _setHidden).
+const Offscreen = /* @__PURE__ */ (() => {
+  // Effects wait while what they belong to is hidden (runtime.js).
+  _installHidden();
+  return Object.assign(function Offscreen(props) {
+    const inst = /** @type {any} */ (_getCurrentInstance());
+    const hidden = props.hidden === true;
+    const mask = props.mask;
+    useInsertionEffect(() => _setHidden(inst, hidden ? mask : 0), [hidden]);
+    useLayoutEffect(() => {
+      if (!hidden && inst.parent) inst.parent._primaryShown = true;
+      // What it renders while hidden is hidden too.
+      if (hidden) _setRangeHidden(inst, true);
+    });
+    useLayoutEffect(() => () => {
+      if (inst.parent) inst.parent._primaryShown = false;
+    }, []);
+    return props.children;
+  }, { displayName: 'Offscreen', _hidden: true });
+})();
 
 // ---- Children utilities ----
 
@@ -688,19 +739,24 @@ export function isValidElement(object) {
 
 // ---- StrictMode / Profiler / Activity ----
 
+// In development, what it renders is checked as React checks it: each
+// component renders twice, its initializers and updaters run twice, and
+// when it mounts its effects and refs set up, clean up and set up again
+// (runtime.js). In production it renders its children and nothing more.
 export const StrictMode = /* @__PURE__ */ Object.assign(function StrictMode(props) {
+  if (__DEV__) _strictMode(_getCurrentInstance());
   return props.children;
 }, { displayName: 'StrictMode' });
 
-// Renders its children; nothing is measured (onRender is never called).
 export const Profiler = /* @__PURE__ */ Object.assign(function Profiler(props) {
+  profile(_getCurrentInstance(), props);
   return props.children;
 }, { displayName: 'Profiler' });
 
-// React 19.2. `hidden` renders nothing here: React keeps the hidden tree's
-// state and DOM, this unmounts it (see REACT-COMPAT.md, known limitations).
+// React 19.2. A hidden Activity keeps its tree mounted, with its state and
+// DOM (hidden), and its effects cleaned up until it shows again (Offscreen).
 export const Activity = /* @__PURE__ */ Object.assign(function Activity(props) {
-  return props.mode === 'hidden' ? null : props.children;
+  return createElement(Offscreen, { hidden: props.mode === 'hidden', mask: OFF_LAYOUT | OFF_PASSIVE }, props.children);
 }, { displayName: 'Activity' });
 
 // ---- cache / captureOwnerStack ----
@@ -737,7 +793,7 @@ export function act(callback) {
 // which Component's definition installs.
 
 /**
- * @typedef {{ props: any, state: any, context: any, _mounted: boolean, _enqueue: (() => void) | null, [key: string]: any }} ClassInstance
+ * @typedef {{ props: any, state: any, context: any, _mounted: boolean, _enqueue: ((update: { partial: any, callback: any, force: boolean }) => void) | null, [key: string]: any }} ClassInstance
  */
 
 export const Component = /* @__PURE__ */ (() => {
@@ -760,11 +816,10 @@ export const Component = /* @__PURE__ */ (() => {
   Component.prototype.setState = function (update, callback) {
     // Refused while the update-loop guard holds this component (runtime.js).
     if (this._compatInst != null && _isStuck(this._compatInst)) return;
-    if (callback) (this._callbacks || (this._callbacks = [])).push(callback);
     if (this._enqueue) {
-      // Queued: this.state changes when the component renders, as in React.
-      (this._pendingState || (this._pendingState = [])).push(update);
-      this._enqueue();
+      // Queued: this.state changes when the component renders, as in React,
+      // and the callback runs once that render has committed.
+      this._enqueue({ partial: update, callback: callback || null, force: false });
       return;
     }
     // Not rendered by the runtime (yet): the state is set directly.
@@ -775,9 +830,7 @@ export const Component = /* @__PURE__ */ (() => {
   /** @this {ClassInstance} */
   Component.prototype.forceUpdate = function (callback) {
     // Skips shouldComponentUpdate, as in React.
-    this._forced = true;
-    if (callback) (this._callbacks || (this._callbacks = [])).push(callback);
-    if (this._enqueue) this._enqueue();
+    if (this._enqueue) this._enqueue({ partial: null, callback: callback || null, force: true });
   };
 
   Component.prototype.render = function () {

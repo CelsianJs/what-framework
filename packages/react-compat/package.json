@@ -1,7 +1,7 @@
 {
   "name": "what-react",
   "version": "0.15.0",
-  "description": "React compatibility layer for What Framework — real React semantics (value hooks, re-renders, context) on a dedicated compat runtime",
+  "description": "React compatibility layer for What Framework \u2014 real React semantics (value hooks, re-renders, context) on a dedicated compat runtime",
   "type": "module",
   "sideEffects": [
     "./src/hydrate-islands.js",
@@ -26,8 +26,8 @@
     },
     "./mixed": {
       "types": "./mixed.d.ts",
-      "import": "./src/mixed.js",
-      "default": "./src/mixed.js"
+      "import": "./src/mixed-entry.js",
+      "default": "./src/mixed-entry.js"
     },
     "./hydrate-islands": {
       "types": "./hydrate-islands.d.ts",
@@ -63,6 +63,16 @@
       "types": "./vite.d.ts",
       "import": "./src/vite-plugin.js",
       "default": "./src/vite-plugin.js"
+    },
+    "./dom/server": {
+      "types": "./dom-server.d.ts",
+      "import": "./src/dom-server.js",
+      "default": "./src/dom-server.js"
+    },
+    "./dom/static": {
+      "types": "./dom-static.d.ts",
+      "import": "./src/dom-static.js",
+      "default": "./src/dom-static.js"
     }
   },
   "files": [
@@ -77,7 +87,9 @@
     "hydrate-islands.d.ts",
     "claim-islands.d.ts",
     "class.d.ts",
-    "MIXED.md"
+    "MIXED.md",
+    "dom-server.d.ts",
+    "dom-static.d.ts"
   ],
   "keywords": [
     "react",

@@ -16,6 +16,7 @@ import {
   _assignOwnerPath,
   _runComponentSync,
   _loadedQueries,
+  _signalKeyed,
   isVNode,
 } from 'what-core/internal';
 import { childNamespace } from 'what-core/internal/markup-rules';
@@ -175,8 +176,10 @@ function renderArray(rows, keys) {
 }
 
 // What a reactive child returned: an array is the region's rows, written with
-// their keys when they are keyed (arrayKeys).
+// their keys when they are keyed (arrayKeys), and a vnode with a key the one
+// row of such a list, as the client keeps it (what-core render.js _vnodeRows).
 function renderRegionValue(value) {
+  if (isVNode(value) && value.key != null) value = [value];
   return Array.isArray(value) ? renderArray(value, arrayKeys(value)) : _renderHydratable(value);
 }
 
@@ -246,6 +249,10 @@ function _renderHydratable(vnode, notHtml) {
     if (sink.text !== null) sink.text += String(vnode);
     return out(text);
   }
+
+  // A key that is a signal: the reactive child the client builds the vnode
+  // in (what-core render.js _signalKeyed).
+  if (typeof vnode.key === 'function') return _renderHydratable(_signalKeyed(vnode));
 
   // Component — its owner path is its hydration key, placed on the first
   // element of its output (compiled.js has the rule) as the output is written.
@@ -341,17 +348,16 @@ function optionContent(props, children, render) {
 function renderChildren(children, render) {
   if (!children) return '';
   const keys = children._keys;
-  const slots = _tracksRows();
   let out = '';
+  if (!_tracksRows()) {
+    for (let i = 0; i < children.length; i++) out += render(children[i]);
+    return out;
+  }
   /** @type {object | null} */
   let list = null;
-  if (slots && keys !== undefined && keys.length === 0) _enterRow(undefined, /** @type {object} */ (getServerContext()), { slot: children._slot }, undefined);
+  if (keys !== undefined && keys.length === 0) _enterRow(undefined, /** @type {object} */ (getServerContext()), { slot: children._slot }, undefined);
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
-    if (!slots) {
-      out += render(child);
-      continue;
-    }
     const key = keys !== undefined ? keys[i] : isVNode(child) ? child.key : null;
     const keyed = key != null || keys !== undefined;
     if (!keyed && !takesSlot(child)) {

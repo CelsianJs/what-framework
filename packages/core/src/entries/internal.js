@@ -48,7 +48,11 @@ export { escapeHtml as _escapeHtml } from '../markup-rules.js';
 export { _isAriaAttr, _beginComponentSSR, _endComponentSSR, _runInComponentSSR, _resetForm, _formMember } from '../dom.js';
 // The client renderer a '__portal' vnode carries (react-compat's createPortal).
 export { createPortalDOM as _mountPortal } from '../dom.js';
-export { _mapArrayToArray, _rowKeyDigest, isHydrating, _claimRegion, _afterWalk } from '../render.js';
+export { _mapArrayToArray, _rowKeyDigest, isHydrating, _claimRegion, _afterWalk, _signalKeyed } from '../render.js';
+// What a React tree native code places is created in (react-compat): the
+// namespace compiled JSX placed the code in, and the tags only SVG has.
+export { _placedNamespace } from '../render.js';
+export { SVG_TAG as _svgOnlyTag } from '../vnode-renderer.js';
 // The vnode brand: what-server's renderers and its compiled-markup runtime,
 // islands and react-compat recognise vnodes by it.
 export { isVNode } from '../vnode-renderer.js';

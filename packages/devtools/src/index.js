@@ -126,7 +126,7 @@ function asyncState(node) {
 }
 
 function trackRecord(type, subject, state) {
-  if (type === 'action') {
+  if (type === 'action' || type === 'hmr:update') {
     emit(type, state);
     return;
   }

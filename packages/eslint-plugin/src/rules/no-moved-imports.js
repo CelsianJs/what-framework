@@ -29,7 +29,7 @@ const ROOT_ENTRIES = new Set(['what-framework', 'what-core']);
 
 // The kits what-core exports as subpaths of its own (packages/core/package.json
 // "exports"; eslint-plugin's tests keep the two equal).
-export const CORE_KITS = new Set(['a11y', 'ui', 'motion', 'dom', 'form', 'data', 'testing', 'render', 'internal']);
+export const CORE_KITS = new Set(['a11y', 'ui', 'motion', 'dom', 'form', 'data', 'testing', 'render', 'internal', 'hot']);
 
 const nameOf = (node) => (node.type === 'Identifier' ? node.name : node.value);
 const textOf = (node) => (node.type === 'Identifier' ? node.name : node.raw);

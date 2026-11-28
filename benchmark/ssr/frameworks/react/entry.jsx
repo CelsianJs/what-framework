@@ -31,3 +31,7 @@ export function streamAsync(selected, load, out) {
 export function renderCards(cards) {
   return toString(<Cards cards={cards} />);
 }
+
+export function streamCards(cards, out) {
+  pipe(<Cards cards={cards} />, out);
+}

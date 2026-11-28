@@ -42,7 +42,7 @@ export interface StreamOptions {
   response?: RenderResponse;
   /** Aborting it stops the render, its fetchers' signals, and ends the stream. */
   signal?: AbortSignal;
-  /** Set on every <script> the stream writes, for a nonce-based CSP. */
+  /** Set on every <script> the stream writes, and on what-react's form capture script, for a nonce-based CSP. */
   nonce?: string;
   /**
    * Write no inline scripts. Streamed boundaries still arrive as templates; the
@@ -308,7 +308,11 @@ export interface RenderInit {
 export function renderToStringAsync(
   vnode: VNode<any>,
   init?: RenderInit | null,
-  options?: { onError?: (error: unknown, info: StreamErrorInfo) => void },
+  options?: {
+    onError?: (error: unknown, info: StreamErrorInfo) => void;
+    /** Set on the scripts the render writes (what-react's form capture script), for a nonce-based CSP. */
+    nonce?: string;
+  },
 ): Promise<{
   body: string;
   head: string;
@@ -335,7 +339,7 @@ export interface DocumentOptions {
   clientEntry?: string;
   /** Per-request CSRF token, inlined as <meta name="what-csrf-token">. The deploy adapter supplies this. */
   csrfToken?: string;
-  /** Set on the document's scripts, for a nonce-based CSP. */
+  /** Set on the document's scripts, what-react's form capture script included, for a nonce-based CSP. */
   nonce?: string;
   /** Called for every error the render contains or fails on. Default: console.error. */
   onError?: (error: unknown, info: StreamErrorInfo) => void;

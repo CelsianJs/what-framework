@@ -32,7 +32,7 @@ export default defineConfig({
 });
 ```
 
-The plugin aliases `react`, `react-dom`, `react-dom/client`,
+The plugin aliases `react`, `react-dom`, `react-dom/client`, `react-dom/server` (including its platform variants), `react-dom/static`,
 `react/jsx-runtime`, `react/compiler-runtime` and `use-sync-external-store` to
 the package `what-react`, sets the automatic JSX runtime, and keeps one
 what-react in the page and in a server render:
@@ -44,6 +44,12 @@ what-react in the page and in a server render:
   framework packages), so `react` stays an import inside each bundle and
   resolves to the page's what-react. No list of library names is kept: a
   package the plugin has never heard of is handled like every other.
+- **Fast Refresh (`vite`).** An edit to a React file renders its components
+  again with the new code, keeping their state where their hooks are the same
+  (the rules are in MIXED.md, "Fast Refresh", and are the same in full
+  compat). In full compat the plugin needs `@babel/core` for it (mixed mode
+  has it through what-compiler); without it the dev server says so, and an
+  edit reloads the page. `reactCompat({ refresh: false })` turns it off.
 - **Production build (`vite build`).** One bundle, one what-react.
 - **Server render (`vite build --ssr`, a dev server's `ssrLoadModule`).**
   what-react and the React packages are bundled into the server's modules
@@ -72,6 +78,15 @@ next to What's run-once renderer. what-core is not modified.
   own state while it renders renders again before its commit (React's state
   from the previous render), at most 25 times; then it throws React's "Too
   many re-renders" error, which its error boundary catches.
+- **Transitions render in the background** (`src/concurrent.js`, which
+  `startTransition`, `useTransition` and `useDeferredValue` install): an
+  update carries its lane, an urgent render applies only urgent updates,
+  and a transition's updates render in a pass that calls components against
+  copies of their hook slots, changes nothing in the page, yields to the
+  browser every 5 ms, starts again after an urgent update, and commits once
+  done. Content already shown that suspends in it keeps the old screen,
+  with `isPending` true, until it has loaded. An app that uses none of the
+  three does not carry it.
 - **Children are matched as React matches them**: by key, or by index inside
   their own list, where a nested array (a `.map()`) is a list of its own, and
   a lone child by its key too (`return <Form key={user} />` mounts a new
@@ -113,25 +128,30 @@ next to What's run-once renderer. what-core is not modified.
   parents first: its layout cleanups while its refs and its DOM are still
   there, its passive cleanups with the commit's other passive effects. Where
   the order still differs from React's is listed under Known limitations.
-- **Events** are native listeners on the elements, and a handler receives a
-  synthetic event object (the native event's fields as own properties, React's
-  methods, `nativeEvent`), one per native event and React event type, with
-  `currentTarget` set while the handler runs. `offsetX`, `offsetY`, `layerX`
-  and `layerY` are read from the native event when a handler asks for them
-  (the browser lays the page out to answer), so an event forces no layout by
-  itself; a copy of the event (`{ ...event }`) leaves those four out, as it
-  leaves out React's methods. `onChange` fires when the
-  field's value changed, on the field and on the elements above it, for a
-  field what-react rendered: one that native What code rendered inside a
-  React `<form>` fires none there, as React fires none for a field it did
-  not render. An event
-  inside a portal goes on to the portal's React parents.
+- **Events** use capture and bubble listeners on the root and on each portal
+  container. A portal's events follow its React ancestors, including mouse
+  and pointer enter and leave. Stopping propagation in a React bubble handler
+  leaves native listeners below its delegation container free to run first.
+  Wheel, touchstart and touchmove listeners are passive. A handler receives a
+  synthetic event with `nativeEvent`, React's methods and a `currentTarget`
+  for that call. `offsetX`, `offsetY`, `layerX` and `layerY` are read lazily
+  from the native event and left out of a spread. `onChange` observes what
+  React fields show, using `click` for checkboxes and radios and `input`
+  for text edits. A form's React handler hears edits from its own React fields.
+  Handler errors go to the browser's global error reporting and dispatch
+  continues.
 - **Controlled fields** show their props: when no handler takes an edit, the
   field (a text field, a checkbox, a radio group, a select, single or
   multiple) is put back at the end of the event's dispatch, after what the
   handlers set has rendered.
 - **Context, Suspense and error boundaries** work across the tree. Suspense
-  keeps content that was already shown mounted and hidden while it waits.
+  keeps content that was already shown mounted and hidden while it waits,
+  its refs and layout effects detached; `<Activity mode="hidden">` keeps its
+  tree too, its effects all cleaned up until it shows. A boundary renders
+  its fallback in the commit that caught the error or the suspension.
+- **`StrictMode`** checks what it renders in development as React 19's
+  does: everything renders twice, and what mounts sets up, cleans up and
+  sets up again. A production build carries none of it.
 - **Class components** get their lifecycles, `shouldComponentUpdate`,
   `PureComponent`, context in the constructor and refs to the instance.
 - Compat rules apply only to elements made by what-react's `createElement` or
@@ -244,7 +264,11 @@ for it.
   a bundled package (`test/vite-plugin.test.js`) and not per package.
 - **Streaming.** The `ssr` run renders to a string
   (`renderToHydratableString`).
-- **Hot replacement.** Every edit reloads the page (MIXED.md, Limits).
+- **Hot replacement.** The matrix edits no file. Fast Refresh of React files
+  is covered by `npm run test:browser:refresh` (a mixed app and a
+  full-compat app), and native-file hot replacement by
+  `npm run test:browser:hmr` (it edits native files of a mixed app too),
+  both in Chromium, WebKit and Firefox.
 - **Other browsers.** Chromium only.
 - **Performance.** Nothing here measures speed or bundle size.
 - **Each package's whole API.** A row says the listed interactions work.
@@ -285,7 +309,8 @@ React bindings, and everything else not in the tables above.
 |---|---|
 | react-three-fiber, react-konva, ink, @react-pdf/renderer, anything built on `react-reconciler` | They bring their own renderer and drive it through React's reconciler package, which what-react does not implement. |
 | React Server Components and packages that need them (`server-only`, the Next.js app router) | what-react is a client runtime. |
-| `react-dom/server` (`renderToString` and friends) | Not provided. A package that calls it in the browser gets real React's, which cannot render what-react elements. |
+| `react-dom/server` | String and stream rendering from `what-react/dom/server`. The aliases include `server.browser`, `server.node` and `server.edge`. |
+| `react-dom/static` | `prerender` from `what-react/dom/static` waits for Suspense and returns a `prelude` stream. |
 | Packages that read React's internals (`__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE`, fibers on DOM nodes, React DevTools hooks) | There are no fibers. The React 18 internals object exists with empty dispatchers only. |
 
 ## What the matrix found, by cause
@@ -305,7 +330,7 @@ all 28 tests of that file fail on the old runtime.
 | Unmounting removed what stood between a component's markers | cmdk (it sorts its items in the DOM; filtered items stayed on screen) | A component's nodes are found through its rendered tree |
 | A re-render could start before the last commit's passive effects ran | Radix DropdownMenu, Select (a layer read a registry before registering; its content stayed `pointer-events: none`) | Pending passive effects run before every render |
 | A parent's layout effect ran before its descendant's when both re-rendered on their own in one commit | cmdk (no item selected after clearing the search) | Descendants' effects are queued first |
-| Events inside a portal did not reach the portal's React parents | Radix (a Popover inside a Dialog). MUI was listed here too; its fixture passes with these listeners switched off, so it is not evidence for this row | Two document listeners per event type carry the event along the React path |
+| Events inside a portal did not reach the portal's React parents | Radix (a Popover inside a Dialog). MUI was listed here too; its fixture passes with these listeners switched off, so it is not evidence for this row | Listeners on the portal container carry the event along the React path |
 | Handlers received the native event: no `isPropagationStopped()`, and `{ ...event }` copied nothing | Ant Design Table (sorting threw), Radix Select, react-aria-components (keyboard navigation dead) | A synthetic event object with own fields and React's methods |
 | `onInput` and `onChange` on one field shared a listener slot; `onInput={undefined}` removed the `onChange` handler | react-aria-components | Handlers are kept per React prop |
 | A prop that was `undefined` was written as `''` (`maxLength` became 0, `href` a link to the page, `tabIndex` focusable) | react-aria-components (the text field accepted no text) | Null and undefined props are left out, and taken back when they become undefined |
@@ -446,14 +471,11 @@ What an app does not use, it does not carry:
   and no `Component` base still renders as a class.
 - **`Suspense`, `StrictMode`, `Profiler`, `Activity`** carry their statics
   from where they are made, so an app that renders none drops them.
-- **Island hydration.** How an island claims the server's region is installed
-  by the hydrating entry (`what-react/claim-islands`, which
-  `what-react/hydrate-islands` includes; the plugin adds the import to every
-  module what-compiler compiles for hydration, MIXED.md). A client build
-  carries neither that nor island
-  adoption (`hydrate.js`) nor the island server renderer (`server.js`, which a
-  stand-in replaces in every client build; an island's server branch lives in
-  it now).
+- **Island hydration.** Vite installs the selected hydration tier in the
+  modules what-compiler compiles for hydration. A mount-only Vite client
+  omits both island adoption (`hydrate.js`) and the island server renderer
+  (`server.js`). Outside Vite, the `ReactIsland` export from
+  `what-react/mixed` includes adoption.
 - **The island's component call.** The mixed plugin's island tag is an arrow
   the native module defines, which what-compiler calls as a plain function.
   An imported component could be a class component or a tag held in a
@@ -480,36 +502,50 @@ one React component per row is 1.29 times an all-native one (1.27 before;
 
 ## Known limitations
 
-- **Rendering is synchronous.** There is no time slicing. A transition's
-  updates render in the next flush like any other; `isPending` is true only
-  while an async action is running. `useDeferredValue` defers nothing after
-  its initial value: it returns the value it was given. A transition does
-  not keep the old screen while new content suspends: the Suspense fallback
-  shows. No package in the matrix was affected.
-- **Render and commit are one pass.** React renders a whole tree, then
-  commits it; here each component is rendered and its DOM patched in turn.
-  What follows from it:
+- **Transitions.** A transition's updates (`startTransition`,
+  `useTransition`, `useDeferredValue`'s background render) render in the
+  background, as React's do: urgent updates render first, the render yields
+  to the browser every 5 ms and starts again after an urgent update, content
+  already shown that suspends keeps the old screen (with `isPending` true)
+  until it has loaded, and the transition's updates commit together. What
+  differs:
+  - `root.render()` inside `startTransition` is urgent.
+  - A native component in a React tree (mixed mode), and the React elements
+    it places, render when the transition commits, not in the background, so
+    content that suspends there shows its fallback.
+  - The background render is one for the page, not one per root: an urgent
+    update in any root starts it again.
+  - A form action's updates are a transition's only in an app that also
+    uses one of the three APIs above (they install the background
+    renderer); otherwise they are urgent, as before.
+- **An urgent update renders and commits in one pass.** React renders a
+  whole tree, then commits it; here each component is rendered and its DOM
+  patched in turn (a transition renders first, then commits). What follows
+  from it:
   - A removed component's layout cleanups, `componentWillUnmount`, ref
-    detach and DOM removal wait until the commit's render is done, a list's
-    leavers first, as React's mutation phase runs them. But the rows that
-    stay or arrive are patched and placed as they render, so those cleanups
-    already see their siblings' new props and newly placed nodes, which
-    React shows only after its deletions.
-  - `getSnapshotBeforeUpdate` is called after its component's `render()` and
-    before that component's own DOM changes. A sibling the commit removes is
-    still in the page, as in React, but DOM that an earlier part of the same
-    commit patched (a parent's attributes, an earlier sibling) is already
-    new.
+    detach and DOM removal run once the commit's render is done, a list's
+    leavers first, as React's mutation phase runs them, or as soon as the
+    commit is to put a node into the page, before it does: a custom
+    element's `connectedCallback` never sees a row the commit removes. But
+    rows rendered before them already have their new props, which React
+    shows only after its deletions.
+  - Where a class with `getSnapshotBeforeUpdate` is mounted, an urgent
+    update renders every component first, then takes every snapshot, then
+    commits, as React does: the snapshot sees none of the commit's changes.
+    Such an update walks what rendered twice.
   - A ref whose callback changed is detached with the commit's mutations,
     once its render is done; the new one attaches in the layout phase, as
     in React.
   - Every insertion effect of a commit runs before any layout cleanup.
     React runs a component's insertion effects and layout cleanups
     together, component by component.
-  - When a boundary catches an error or content suspends, what the failed
-    render built is torn down and never set up, but siblings in the same
-    commit can set up their refs and effects before the fallback replaces
-    them, and are cleaned up then; React sets none of them up.
+  - When a boundary catches an error or content suspends, the boundary
+    renders its fallback in the same commit, before its removals and
+    effects, so the siblings it replaces set up no ref or effect, as in
+    React; their nodes go into the page and out again. When content
+    already shown suspends in an urgent update, it stays mounted and
+    hidden, and its siblings keep what they rendered in that update (React
+    throws that render away): their new passive effects run.
 - **State updates.**
   - `useReducer` runs an action at the `dispatch` call when nothing is
     queued, with the reducer of the last render (React 17's behaviour), and
@@ -520,29 +556,42 @@ one React component per row is 1.29 times an all-native one (1.27 before;
     React discards it.
   - Setting another component's state while a component renders works, with
     no warning.
-- **`StrictMode` does nothing.** No double render, no second run of effects
-  in development.
+- **`StrictMode`** renders twice, calls initializers, updaters and
+  reducers twice, and sets up, cleans up and sets up again what a commit
+  mounts (effects, refs, a class's lifecycle), in development, as React 19
+  does; it does nothing in production. It does not warn about legacy APIs
+  (`findDOMNode`, string refs, legacy context, unsafe lifecycles).
 - **`useActionState`.** `isPending` is true while an action runs that was
   dispatched outside a transition; React reports false there, with a
   warning.
 - **Suspense.** Content that suspends on its first mount is not mounted
   until the promise settles (React also shows only the fallback). Content
-  that suspends after it was shown stays mounted and hidden, and keeps its
-  state. Unlike React, its layout effects are not cleaned up while it is
-  hidden and run again when it returns.
-- **`<Activity mode="hidden">` renders nothing.** React keeps the hidden
-  tree's state; here it unmounts.
-- **Server rendering.** Full compat has none: `renderToString` of a compat
-  element is unsupported, and `hydrateRoot` renders the root in the browser
-  in place of the server's HTML. Of its options it honours
-  `identifierPrefix` (`useId` gives `_<prefix>r_<n>_`, React's client ids)
-  and `onRecoverableError` (called once, with React's "Hydration failed
-  because the server rendered HTML didn't match the client" error, when what
-  the client rendered is not the server's HTML, comments aside). In mixed
-  mode React islands render on the server and hydrate by adopting the
-  server's elements and text (MIXED.md, Server rendering): focus, typed text
-  and anything else attached to those nodes stay, as with React. Where they
-  differ from React (react-dom 19.3.0 unless named):
+  that suspends after it was shown stays mounted and hidden, keeps its
+  state, and detaches its refs and layout effects until it shows again, as
+  in React. A React island inside hidden content (native code between)
+  keeps its effects running.
+- **`<Activity mode="hidden">`** keeps its tree, its state and its DOM
+  (hidden), and cleans up its effects until it shows again, as React 19.2
+  does; but a hidden tree's updates render as soon as the rest's (React
+  renders them last, in the background).
+- **Server rendering.** In full compat, use `renderToString` or
+  `renderToStaticMarkup` for synchronous output. `renderToReadableStream`
+  returns a web stream with `allReady`. `renderToPipeableStream` returns
+  `{ pipe, abort }` for a Node destination. A pending Suspense boundary
+  sends its fallback in the shell and swaps in the content as soon as it
+  resolves. Stream options include `signal`, `nonce`, `bootstrapScripts`,
+  `bootstrapModules`, `onShellReady`, `onAllReady` and `onError`.
+  `prerender` waits for those boundaries before returning a prelude. Aborting
+  it rejects the render. Resuming a postponed prerender is unsupported.
+- **Full-compat hydration.** `hydrateRoot` returns the root before its first
+  commit. The commit adopts matching nodes, including focused fields and
+  text entered before hydration. Supply the same `identifierPrefix` to the
+  server renderer and `hydrateRoot`. Text and structural mismatches
+  trigger client recovery through `onRecoverableError`. Attribute
+  differences are reported in development and the server values remain in
+  the DOM until a subsequent prop change.
+- **Island hydration.** Mixed-mode React islands adopt the server's elements
+  and text. The following differences apply to mixed mode.
   - Where an element's children differ from the server's in structure (a
     node the client does not render, one the server did not, another tag),
     the client renders that element's children again, all of them; React
@@ -568,30 +617,26 @@ one React component per row is 1.29 times an all-native one (1.27 before;
     `error`); the rest of the page and its other islands hydrate as if it
     were not there.
   - A native component a React tree renders hydrates in place, an island
-    inside it included (what-core's `_hydrateRange` walks its bracket). Still
-    built again in place of the server's nodes: React elements a native
-    component places (its `children`, a slot prop), and a What accessor or
-    boundary placed in React elements. Focus and typed text inside those are
-    lost.
-  - `useId` numbers ids in render order behind the island's owner path, and
-    behind each `<Suspense>`'s own id inside it; React's ids name a
-    component's place in the tree. They agree wherever both sides render the
-    same components: also when the server gave up on a boundary's content or
-    it suspends while it hydrates, beside a portal's content and a
-    `<noscript>`'s. Different on the two sides (where React's would not be):
-    a component that renders on one side only, with no node and a `useId`,
-    before another that uses one; a component that calls `useId` a different
-    number of times on each side; what follows a part whose structure
-    differs (reported).
+    inside it included (what-core's `_hydrateRange` walks its bracket), and
+    so do the React elements it places (its `children`, a slot prop) and the
+    React elements native code places in a hole. Still built again in place
+    of the server's nodes: a What accessor or boundary placed in React
+    elements. Focus and typed text inside those are lost.
+  - `useId` uses React's positional tree IDs within each island's native
+    owner path. A browser-only component that returns nothing leaves the
+    IDs of its siblings unchanged.
   - A form whose `action` (or a button whose `formAction`) is a function is
     written with React's guard, `action="javascript:throw new Error('React
     form unexpectedly submitted.')"`, and a small capture script as the
     form's last child, once a page: a submit before the island has hydrated
     neither navigates nor puts the fields in the URL, and runs the action
     with its data once it has (a `useActionState` action included), as React
-    replays it. With a Content Security Policy that refuses inline scripts
-    the guard still holds (the javascript: URL is refused too); the
-    submission is then lost. what-react writes no nonce on the script.
+    replays it. The script carries the nonce given to what-server's renderer
+    (`nonce` in `renderDocument`, `renderDocumentStream`, `renderToStream`
+    or `renderToStringAsync` options), so a Content Security Policy that
+    allows scripts by nonce runs it. Where the policy refuses it (no nonce
+    given) the guard still holds (the javascript: URL is refused too); the
+    submission is then lost.
   - The server's markup follows React's rules where the browser can tell
     them apart (attributes, their values, `style`; `test/island-server.test.js`).
     In the HTML text it differs: booleans are bare (`disabled`) where React
@@ -601,12 +646,7 @@ one React component per row is 1.29 times an all-native one (1.27 before;
     (hydration needs the pair to find each text). React's `<!--$-->`
     markers around a `<Suspense>` are `<!--[]-->…<!--/[]-->` (its fallback,
     `<!--$-->` around another pair). They stay in the page after
-    hydration, as React's do. React 19's resource handling is not done:
-    `<link rel="stylesheet" precedence>`, `<style precedence>`, an async
-    `<script>`, `<title>` and `<meta>` stay where the island renders them
-    (React moves them to the start of the document, `precedence` becoming
-    `data-precedence`), and no `<link rel="preload">` is written for an
-    image.
+    hydration, as React's do.
   - A portal renders nothing on the server, where React's server renderer
     throws ("Portals are not currently supported by the server renderer"):
     an island with an ungated `createPortal` renders on the server here.
@@ -624,26 +664,7 @@ one React component per row is 1.29 times an all-native one (1.27 before;
 - **Class components.** Legacy context (`contextTypes`, `childContextTypes`)
   and string refs are not supported. `componentDidCatch`'s `componentStack`
   names components only: no host elements, no source locations.
-- **Events are not delegated to the root.** Handlers are native listeners on
-  their elements. What follows from it:
-  - A handler runs in DOM order with any native listener on the same path.
-  - `stopPropagation()` in a React handler also stops native listeners
-    further up, which React does only from the root on. Inside a portal that
-    includes native listeners on the portal's container (a click-away
-    listener a library put on the element it portals into): React lets them
-    run, here they do not.
-  - `onMouseEnter` and `onMouseLeave` do not cross portals.
-  - A form's function `action` does not run when a listener that is not
-    React's stops the `submit` event before it reaches the document.
-  - `onWheel`, `onTouchStart` and `onTouchMove` listeners are not passive
-    (React's are on the root, passive): `preventDefault()` takes effect in
-    them, where React ignores it. What that costs while scrolling was not
-    measured.
 - **`onChange`.**
-  - A checkbox or a radio fires it on the native `change` event; React fires
-    it during the `click` before that event. A click gives the same result
-    either way. A script that sets `checked` and dispatches only `change`
-    fires `onChange` here and not in React.
   - A value a script assigned (`input.value = 'x'`) counts as a change at
     the next event. React counts the assignment as seen and fires nothing,
     which is why tests written for React use the prototype's setter; both
@@ -689,8 +710,15 @@ one React component per row is 1.29 times an all-native one (1.27 before;
     nearest provider's value there while it renders.
   - A `memo`'s inner component's `defaultProps` apply (React 18.3.1; React 19
     dropped them).
-- **`Profiler` measures nothing**, and the resource hints of `react-dom`
-  (`preload`, `preinit`, …) do nothing.
+- **Resources.** React hoistable title, meta, precedence styles and async
+  scripts share a document head registry. Use `preload`, `preinit`,
+  `preconnect`, `prefetchDNS`, `preloadModule` and `preinitModule` from
+  `react-dom` or `what-react/dom` for explicit hints. Mixed SSR exposes them
+  with the other collected head markup. Full-compat streaming uses a
+  nonce-bearing swap script. It does not wait for stylesheet loads before
+  revealing a boundary.
+- **`Profiler`** measures mount and update work in its subtree and reports
+  durations and timestamps through `onRender`.
 - **A portal into a library's own document** (react-aria-components) is
   compared with its mirror after each commit that changed it, in time
   proportional to the collection's size.
@@ -711,6 +739,12 @@ one React component per row is 1.29 times an all-native one (1.27 before;
   on, with an error in the console and no update lost, so the page stays
   responsive (React's scheduler yields the same way). Updates made in
   separate tasks are never counted, however fast they come.
+- **What Fast Refresh does not do.** A tree that an error no boundary caught
+  emptied outside an edit (a click) stays empty after the next save: reload.
+  A component exported as `export default () => …` has no name, so its file
+  is not a refresh boundary and the files that import it take the update
+  (React's rule too). A `lazy()` in an edited file keeps the component it
+  loaded. A class component always mounts fresh, as in React.
 - **Bridge-mounted compat components** (a compat component rendered by
   what-core outside mixed mode) attach refs and layout effects before the
   surrounding What fragment is in the document, so layout read there on first

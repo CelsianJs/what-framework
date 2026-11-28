@@ -81,7 +81,7 @@ const next = batch(() => {
 ${ON_CLEANUP}
 
 ## Common Bugs
-- **A value read once is a snapshot**: \`const n = count()\` in a component body never changes, because the body runs once. Read the signal where the value is used: in JSX, an effect or a computed.
+- **A value read once is a snapshot**: \`const n = count()\` in a component body never changes, because the body runs once. Read the signal where the value is used: in JSX, an effect or a computed. What a component returns is the exception: in compiled JSX an early return or a returned ternary on a prop or on state (\`if (loading()) return <Spinner />\`) follows it, and the code above it runs once.
 - **Effect writes to a signal it reads**: a loop (\`ERR_INFINITE_EFFECT\`). Read it with \`untrack()\`, or derive the value with \`computed()\`.
 - **Reading in an event handler subscribes nothing**: a handler reads the current value when it runs, which is what you want; it does not make anything re-run.
 `;
@@ -335,7 +335,7 @@ mount(<Counter />, '#app');
 3. \`what_fix { error: "ERR_INFINITE_EFFECT" }\`: the worked example for one code
 4. \`what_lint { code: "..." }\`: the project's ESLint config plus a compile check, offline
 5. \`what_snapshot { mode: "save" }\`, act, \`what_snapshot { mode: "diff" }\`: what changed
-6. \`what_events { after: seq }\`: what happened since an answer's \`seq\` (or an action's \`since\`), without waiting
+6. \`what_events { after: seq }\`: what happened since an answer's \`seq\` (or an action's \`since\`), without waiting; \`types: ["hmr"]\` for the hot updates of saved edits
 
 ## Common Patterns
 
@@ -621,6 +621,14 @@ const ssrSsg = () => `# What Framework SSR / SSG
 | \`'server'\` | Rendered on each request (SSR) |
 | \`'client'\` | Client-only rendering (SPA) |
 | \`'hybrid'\` | Static shell + client hydration |
+
+## React compatibility SSR
+
+Full-compat React apps use \`what-react/dom/server\` and hydrate with
+\`hydrateRoot\` from \`what-react/dom\`. The \`reactCompat()\` Vite plugin
+aliases the corresponding React DOM imports. Use the same
+\`identifierPrefix\` on both sides. Mixed-mode islands use the native
+document renderer and collect resources into the document head.
 
 ## Render to String (SSR)
 

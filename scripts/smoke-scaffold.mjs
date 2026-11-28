@@ -385,6 +385,10 @@ async function checkReactCompatPage(browser, url, label) {
 // CommonJS-only dependency (react-router), an ordinary React component in
 // TypeScript, a native TypeScript file that uses it, and a server entry.
 function addReactSmokeFiles(appDir) {
+  const mixedGuide = readFileSync(join(REPO, 'packages/react-compat/MIXED.md'), 'utf8');
+  const field = /^```tsx\n(\/\/ src\/react\/Field\.tsx\n[\s\S]*?)^```/m.exec(mixedGuide)?.[1];
+  if (field === undefined) fail('missing the React TypeScript example in MIXED.md');
+  writeFileSync(join(appDir, 'src/react/Field.tsx'), field);
   writeFileSync(join(appDir, 'src/Routed.jsx'), `import { MemoryRouter, Routes, Route, Link } from 'react-router';
 
 export function Routed() {
@@ -401,8 +405,7 @@ export function Routed() {
 `);
   // React + TypeScript as it is usually written: a forwardRef, CSSProperties,
   // a ChangeEvent handler, ReactNode children.
-  writeFileSync(join(appDir, 'src/Card.tsx'), `/** @jsxImportSource react */
-import { forwardRef, useRef, useState } from 'react';
+  writeFileSync(join(appDir, 'src/react/Card.tsx'), `import { forwardRef, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties, ReactNode } from 'react';
 
 type CardProps = { title: string; children?: ReactNode; onPick?: (id: number) => void };
@@ -429,10 +432,13 @@ export function Card({ title, children, onPick }: CardProps) {
 }
 `);
   writeFileSync(join(appDir, 'src/Extras.tsx'), `import { signal } from 'what-framework';
-import { Card } from './Card';
+import { Card } from './react/Card';
 import { Routed } from './Routed.jsx';
 
 const picked = signal(0);
+
+// @ts-expect-error The native JSX project requires checked to be boolean.
+export const InvalidNative = () => <input checked="yes" />;
 
 export function Extras() {
   return (
@@ -446,7 +452,7 @@ export function Extras() {
 `);
   writeFileSync(join(appDir, 'src/entry-server.jsx'), `import { h } from 'what-framework';
 import { renderToHydratableString } from 'what-framework/server';
-import { BearCounter } from './BearCounter.jsx';
+import { BearCounter } from './react/BearCounter';
 import { Extras } from './Extras.tsx';
 
 function Page() {
@@ -460,7 +466,7 @@ export function render() {
   const mainFile = join(appDir, 'src/main.jsx');
   const main = readFileSync(mainFile, 'utf8');
   const patched = main
-    .replace("import { BearCounter } from './BearCounter.jsx';", "import { BearCounter } from './BearCounter.jsx';\nimport { Extras } from './Extras.tsx';")
+    .replace("import { BearCounter } from './react/BearCounter';", "import { BearCounter } from './react/BearCounter';\nimport { Extras } from './Extras.tsx';")
     .replace('<BearCounter />', '<BearCounter />\n      <Extras />');
   if (patched === main || !patched.includes('<Extras />')) fail('smoke: could not add <Extras /> to the React scaffold\'s src/main.jsx');
   writeFileSync(mainFile, patched);

@@ -142,6 +142,7 @@ export interface HeadSink {
   title: string | null;
   metas: Map<string, Record<string, string>>;
   links: Map<string, Record<string, string>>;
+  hoisted?: Map<string, string>;
 }
 
 export function beginHeadCollection(): HeadSink;
@@ -168,6 +169,8 @@ export interface ServerContext {
   response?: ServerResponse;
   /** The path the render's app is served below ('/app'), or '': what-router renders below it when the app set no base of its own. */
   base?: string;
+  /** The nonce of a Content Security Policy the render's scripts carry (the renderer's `nonce` option), which what-react writes on its form capture script. */
+  nonce?: string;
   /** The reactive root that owns every effect and computed this render's components create. */
   owner?: unknown;
   [key: string]: any;
@@ -225,6 +228,10 @@ export function isHydrating(): boolean;
 export function _claimRegion(): [Comment, Comment] | null;
 /** Run `fn` once the hydration walking now is done; false when none is. */
 export function _afterWalk(fn: () => void): boolean;
+/** @internal Used by what-react. The namespace compiled JSX placed the code running now in (an <svg> or <math> around a component call), or null. */
+export function _placedNamespace(): string | null;
+/** @internal Used by what-react. The tags only SVG has (`g`, `path`, `clipPath`, in any case). */
+export const _svgOnlyTag: RegExp;
 /** Development: the component running now holds state outside What's signals (what-react's islands), for ERR_REBUILT_COMPONENT. */
 export function _devHoldsState(): void;
 /** Development: the region running now shows something else than its last run did (what-router's next route), for ERR_REBUILT_COMPONENT. */
@@ -239,6 +246,8 @@ export function isVNode(value: unknown): value is VNode<any>;
 export function _symbolChild(value: symbol, path: 'client' | 'server' | 'hydration'): void;
 /** @internal Used by what-server. The keyed-array mapping `<For>` compiles down to. */
 export function _mapArrayToArray(...args: unknown[]): unknown;
+/** @internal Used by what-server. A vnode whose key is a signal, as the reactive child every renderer renders it as: the vnode keyed by the key's value, which a region keeps as the one row of a keyed list, built again whenever the value changes. */
+export function _signalKeyed(vnode: unknown): () => unknown;
 /** @internal Used by what-server. A keyed list row key's digest under a render's salt, as the server writes it and hydrate() compares it; null for a key that is not a string or a finite number. */
 export function _rowKeyDigest(key: unknown, salt: string): string | null;
 /** @internal Used by what-server's <Form>. Resets a form as React 19 does after a successful action: uncontrolled fields to their defaults, controlled ones to what their props hold. */

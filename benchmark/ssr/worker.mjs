@@ -99,7 +99,15 @@ async function streamOnce(keep) {
 async function measureStream() {
   const first = await streamOnce(true);
   if (job.op === 'stream') verifyPage(first.html, rows, SELECTED_ID, expectedPageHtml(rows, SELECTED_ID));
-  else verifyAsyncPage(first.html, rows, SELECTED_ID, SHELL_END_TEXT);
+  else {
+    let html = first.html;
+    if (job.fw === 'what-react') {
+      // what-react encodes late payload HTML as JSON to parse at the swap site.
+      const patches = html.matchAll(/\)\("(?:[^"\\]|\\.)*",("(?:[^"\\]|\\.)*"),"(?:[^"\\]|\\.)*"\);document\.currentScript\.remove\(\)/g);
+      html += Array.from(patches, ([, payload]) => JSON.parse(payload)).join('');
+    }
+    verifyAsyncPage(html, rows, SELECTED_ID, SHELL_END_TEXT);
+  }
   for (let i = 0; i < job.warmup; i++) await streamOnce(false);
   const samples = [];
   for (let i = 0; i < job.samples; i++) {

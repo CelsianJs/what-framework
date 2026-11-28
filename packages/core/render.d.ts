@@ -265,10 +265,17 @@ export function _$outside<T>(build: () => T): T;
 export function _valuesToNodes(value: unknown, parent: Node | null, out: Node[], isSvg?: boolean): Node[];
 /** @internal The children of `parent` changed: a select among them, or the one it is, writes its value again (what-react's keyed rows). */
 export function _$childrenChanged(parent: Node): void;
+/** @internal what-react's mixed mode: `wrap(toFunction)` answers, from now on, which function runs a component native code renders (what-react's own components run as islands; any other is `toFunction`'s answer). */
+export function _setForeignComponent(wrap: (toFunction: (component: any) => any) => (component: any) => any): void;
+/** @internal what-react's mixed mode: `wrap(keyedRows)` is the rows a region renders its value through, around the vnode rows (null when none are installed), with an `adopt(value, scope, open, close)` for a hydrating region. */
+export function _installForeignRows(
+  wrap: (keyedRows: ((value: any, rows: any, isSvg: boolean, scope: any, end?: any, adopted?: any) => any) | null) =>
+    ((value: any, rows: any, isSvg: boolean, scope: any, end?: any, adopted?: any) => any) & { adopt?: (value: any, scope: any, open: Comment, close: Comment) => any },
+): void;
 /** @internal Install the vnode renderer and its keyed rows, in a program that has none of what-core's (what-react's mixed mode). */
 export function _installVNodeRuntime(
   render: (vnode: any, parent?: any, isSvg?: boolean, inParent?: 1) => any,
-  keyedRows: (value: any, rows: any, isSvg: boolean, scope: any, end?: any, adopted?: any) => any,
+  keyedRows: ((value: any, rows: any, isSvg: boolean, scope: any, end?: any, adopted?: any) => any) | null,
   setProp: ((el: any, key: string, value: any, isSvg: boolean) => void) | undefined,
   refuses: ((key: string, value: any) => boolean) | undefined,
 ): void;
@@ -292,5 +299,7 @@ export function _$inNs<T>(ns: 0 | 1 | 2, build: () => T): T;
 export function _$place(props: object, key: string, inPlace?: 1): unknown;
 /** @internal The onHydrationError hook of the hydrate() walking now, or null (what-react's islands report to it after the walk). */
 export function _hydrationErrorHook(): ((info: object) => void) | null;
+/** @internal what-react: while hydrating, the owner path the next component adopted here would take, its step taken (a hole's React rows take one each). */
+export function _takeOwnerStep(): string | undefined;
 /** @internal A hydration walk of the server's nodes between `open` and `close` (exclusive): what `fn` builds claims them (what-react: a native component inside a React island). */
 export function _hydrateRange<T>(open: Comment, close: Comment, fn: () => T, onError?: ((info: object) => void) | null): T;

@@ -21,15 +21,17 @@
  */
 
 import { h, signal, batch, untrack, getOwner, runWithOwner, createRoot, onCleanup } from 'what-core';
-import { isVNode, _provide, __DEV__ } from 'what-core/internal';
-import { _$createComponent, _installVNodeRuntime, _$childrenChanged } from 'what-core/render';
+import { isVNode, _provide, isHydrating, _claimRegion, _placedNamespace, _svgOnlyTag, __DEV__ } from 'what-core/internal';
+import { _$createComponent, _installVNodeRuntime, _installForeignRows, _$childrenChanged, _setForeignComponent } from 'what-core/render';
 import { createElement as element, Fragment } from './index.js';
 import {
-  HOST, _island, _claimIsland, _setIslandClaim, _getCurrentInstance, _outsideRender, runInCommit, patchChildren, normalizeChildren, unmountRNode, _flushUnmounted, _nativeBuilder,
+  HOST, _island, _claimIsland, _setIslandClaim, _getCurrentInstance, _outsideRender, runInCommit, _flushUnmounted, _nativeBuilder,
   _vnodeIsland, renderInstance, _flushPendingPassive, _mountMarked, _flushWithin, unmountIsland, _hostInstance, _commitPlaced, _whenCommitted,
+  _adoptIsland, _childPlaces, _setPlaces, SVG_NS, MATH_NS, MATH,
 } from './runtime.js';
 import { serverIsland } from './server.js';
-import { installIslandHydration } from './hydrate.js';
+import { installIslandHydration, unwrapRows, unwrapSlot } from './hydrate.js';
+import { tree, slotTree } from './tree-id.js';
 
 // A binding of this module's own, not a re-export: a React file imports it
 // (what-react's plugin lowers its JSX to it), and with it keeps this module's
@@ -50,6 +52,32 @@ export { Fragment };
  */
 export function _hydrateIslands() {
   installIslandHydration();
+  // A hole's React elements take the server's nodes too (holeRows), and so do
+  // the ones a native component places (CompatSlot).
+  adoptHole = (value, scope, open, close) => {
+    const rowIds = unwrapRows(value, open, close);
+    if (rowIds === null) return null;
+    // Markers of its own around the server's nodes, which it takes once the
+    // walk is done.
+    const host = /** @type {Node} */ (close.parentNode);
+    const start = host.insertBefore(document.createComment('w$'), open.nextSibling);
+    const end = host.insertBefore(document.createComment('/w$'), close);
+    return holeRows(false, scope, (view) => {
+      const inst = _adoptIsland(view, start, end, _hostInstance(), scope, placeMode(host));
+      // Each row is the island it was on the server (hydrate.js claimNode).
+      inst._rowIds = rowIds;
+      return inst;
+    }, value);
+  };
+  adoptSlot = (view, region, parent, owner, path) => {
+    unwrapSlot(region[0], region[1]);
+    const inst = _adoptIsland(view, region[0], region[1], parent, owner, placeMode(region[1].parentNode));
+    // Its tree ids start where the server's for what the slot holds did
+    // (hydrate.js adopt).
+    inst._tree = path;
+    return inst;
+  };
+  slotPath = (index) => slotTree(tree, index);
   _claimIslands();
 }
 
@@ -60,8 +88,35 @@ export function _hydrateIslands() {
  * includes it. A page that only mounts does not carry the code.
  */
 export function _claimIslands() {
-  _setIslandClaim(_claimIsland);
+  hydrating = _claimIsland;
 }
+
+/**
+ * The standalone entry's (mixed-entry.js) half: where no hydration was
+ * installed, the first island a hydrating page reaches installs `install`.
+ * @internal
+ */
+export function _installIslandHydration(install) {
+  if (hydrating === null && isHydrating()) install();
+}
+
+// How an island is placed before it mounts (runtime.js _island): on the
+// server, as its HTML (server.js; a client build does not carry the server
+// renderer: what-react's Vite plugin puts a stand-in for server.js there,
+// whose serverIsland renders nothing), and while a page hydrates, as the
+// hydrating entry installed (_claimIslands). A React element native code
+// places (a value a React file made) is an island the same way.
+/** @type {((view: any, svg: any, parent: any, owner: any) => any) | null} */
+let hydrating = null;
+_setIslandClaim((view, svg, parent, owner) => {
+  const html = serverIsland(view);
+  if (html !== undefined) return html;
+  if (hydrating !== null) return hydrating(view, svg, parent, owner);
+  if (__DEV__ && isHydrating()) {
+    console.warn('[what-react] A React island is hydrating without its hydration installed, so it is built again instead of claiming the server\'s HTML. what-react\'s Vite plugin installs it; a build without the plugin imports what-react/hydrate-islands (or what-react/claim-islands, to hydrate without adopting the server\'s HTML) before hydrate().');
+  }
+  return undefined;
+});
 
 // A hydrating page has what-core's vnode renderer: its walk claims with it a
 // React element that native code placed in a hole (a value a React file
@@ -80,11 +135,47 @@ export function _claimIslands() {
  * `svg` says the island stands inside an <svg> element.
  */
 export function ReactIsland(props) {
-  // On the server: the island's HTML (server.js). A client build does not
-  // carry the server renderer (what-react's Vite plugin puts a stand-in for
-  // server.js there, whose serverIsland renders nothing).
-  const html = serverIsland(props.view);
-  return html !== undefined ? html : _island(props.view, props.svg === true);
+  // On the server: the island's HTML (the island claim above).
+  return _island(props.view, props.svg === true || placeMode(null));
+}
+
+/**
+ * The host mode of a React tree native code places in `parent` (runtime.js
+ * mountElement): the namespace of that element; where it is not one yet (a
+ * fragment the tree is built in, null), the namespace compiled JSX placed the
+ * native code in (what-core _$inNs: a component called inside an <svg> or a
+ * <math>, and what it builds), else null: there an element only SVG has
+ * (`g`, `path`, `circle`: what-core's SVG_TAG) is SVG, and so is what it
+ * holds, and anything else HTML, as what-core's vnode renderer creates an
+ * element it places with no parent.
+ */
+function placeMode(parent) {
+  if (parent != null && parent.nodeType === 1) {
+    const ns = parent.namespaceURI;
+    return ns === SVG_NS ? parent.localName !== 'foreignObject' : ns === MATH_NS && MATH;
+  }
+  const ns = _placedNamespace();
+  return ns === null ? null : ns === SVG_NS ? true : ns === MATH_NS ? MATH : false;
+}
+_setPlaces((tag) => (_svgOnlyTag.test(tag) ? SVG_NS : tag === 'math' ? MATH_NS : null), placeMode);
+
+// A React component object that native code renders where the plugin could
+// not tell it is React's (a tag held in a binding, `<props.as />`, a
+// component a store hands over): a memo(), forwardRef(), lazy(), a context
+// or its provider (React's `$$typeof`), a class marked `isReactComponent`.
+// what-core runs it through its bridge (render.js _toFunctionComponent),
+// the island an element of it renders as in native code.
+{
+  const bridges = new WeakMap();
+  _setForeignComponent((toFunction) => (type) => {
+    if (type == null || (type.$$typeof === undefined && !type.prototype?.isReactComponent)) return toFunction(type);
+    let bridge = bridges.get(type);
+    if (bridge === undefined) {
+      bridge = element(type, {}).tag;
+      bridges.set(type, bridge);
+    }
+    return bridge;
+  });
 }
 
 // React elements that native code places in a hole itself (a What component
@@ -95,14 +186,14 @@ export function ReactIsland(props) {
 // namespace, refs, the commit's order, error boundaries and Suspense follow
 // React's rules as they do anywhere else in what-react.
 //
-// what-core's regions hand a value to the keyed rows of its vnode renderer
-// on every run (render.js region, `vnodeRows`). In a program with no renderer
-// of what-core's (a client build whose native code makes no vnode), this
-// module installs what-react's: a vnode renders as an island (runtime.js
-// _vnodeIsland), and a hole whose value holds a React element is rendered by
-// holeRows below. Where what-core's renderer is in the program (a page that
-// hydrates, native code that makes a vnode) its own keyed rows keep such a
-// list while the elements' props stay the same.
+// what-core's regions hand a value that holds a React element to these rows
+// (vnode-renderer.js _installForeignRows), in every program: with what-core's
+// own vnode renderer or without it (a client build whose native code makes
+// no vnode, where this module installs what-react's: a vnode renders as an
+// island, runtime.js _vnodeIsland), and whichever installed first. A value
+// with none (native vnodes, text) is what-core's again. While a page
+// hydrates, the rows take the server's nodes for the hole's elements
+// (_hydrateIslands installs that: unwrapRows), as an island takes its own.
 //
 // Each run of the hole is a commit of its own, run untracked (a signal a
 // React callback reads is not the hole's). What the commit queued inside the
@@ -114,12 +205,32 @@ export function ReactIsland(props) {
 // nodes out of the page as it goes, so a commit running then sets nothing
 // more up on them, and a ref or effect that stopped it has its cleanup run
 // as it returns. (React finishes such a commit on nodes in the page.)
-{
-  const proto = Object.getPrototypeOf(element('i', null));
-  if (proto._$r === _vnodeIsland) {
-    _installVNodeRuntime(_vnodeIsland, (value, rows, svg, scope) => (rows !== null || hasElement(value) ? rows || holeRows(svg, scope) : null), undefined, undefined);
-  }
-}
+// With no vnode renderer of what-core's in the program, what-react's: a vnode
+// renders as an island of its own. First, so the rows below wrap the ones
+// installed with it.
+if (Object.getPrototypeOf(element('i', null))._$r === _vnodeIsland) _installVNodeRuntime(_vnodeIsland, null, undefined, undefined);
+/** @type {(value: any, scope: any, open: Comment, close: Comment) => any} */
+let adoptHole = () => null;
+_installForeignRows((keyedRows) => {
+  const rows = (/** @type {any} */ value, /** @type {any} */ last, /** @type {boolean} */ svg, /** @type {any} */ scope, /** @type {any} */ end, /** @type {any} */ adopted) => {
+    if (end === undefined) {
+      // The rows this module made, which a region hands back on its next run.
+      const ours = last !== null && last.hole === true;
+      if (hasElement(value)) {
+        if (ours) return last;
+        if (last !== null) last.remove();
+        return holeRows(svg, scope);
+      }
+      if (ours) {
+        last.remove();
+        last = null;
+      }
+    }
+    return keyedRows === null ? null : keyedRows(value, last, svg, scope, end, adopted);
+  };
+  rows.adopt = (/** @type {any} */ value, /** @type {any} */ scope, /** @type {Comment} */ open, /** @type {Comment} */ close) => (hasElement(value) ? adoptHole(value, scope, open, close) : null);
+  return rows;
+});
 
 // Whether `value` (a hole's value) holds a what-react element.
 function hasElement(value) {
@@ -129,7 +240,10 @@ function hasElement(value) {
 
 // The container of one hole. `update` renders `value` before `marker`;
 // `remove` unmounts it (the hole's value holds no React element any more).
-function holeRows(svg, scope) {
+// With `adopt` (a hydrating region's, _hydrateIslands), the container is
+// `adopt(view)`, which takes the server's nodes for the region's first value
+// `first` once the walk is done, as an island does.
+function holeRows(svg, scope, adopt, first) {
   /** @type {any} */
   let inst = null;
   let value;
@@ -150,27 +264,38 @@ function holeRows(svg, scope) {
     });
     _flushUnmounted();
   };
+  // Unmounting is a commit: the last one's passive effects run first.
+  const remove = () => {
+    _flushPendingPassive();
+    unmount();
+  };
   // The native owner went, and what-core took its nodes out of the page with
   // it: in a commit (a row's cleanup stopped it), what the commit has not set
   // up yet is never set up on nodes out of the page, and what it did is
-  // cleaned up now. Outside one, the last commit's passive effects run first.
-  if (scope != null) runWithOwner(scope, () => onCleanup(() => {
-    _flushPendingPassive();
-    unmount();
-  }));
+  // cleaned up now.
+  if (scope != null) runWithOwner(scope, () => onCleanup(remove));
+  const reports = (i) => {
+    i._errorHandler = (error) => {
+      if (typeof reportError === 'function') reportError(error);
+      else console.error(error);
+      _whenCommitted(unmount);
+    };
+    return i;
+  };
+  const mount = (host, marker) => {
+    inst = reports(_mountMarked(view, host, marker, _hostInstance(), scope, svg ? true : placeMode(host)));
+  };
+  if (adopt !== undefined) {
+    value = first;
+    inst = reports(adopt(view));
+  }
   return {
+    hole: true,
     update(host, marker, next) {
       value = next;
       untrack(() => {
         _flushPendingPassive();
-        if (inst === null) {
-          inst = _mountMarked(view, host, marker, _hostInstance(), scope, svg || (host instanceof SVGElement && host.localName !== 'foreignObject'));
-          inst._errorHandler = (error) => {
-            if (typeof reportError === 'function') reportError(error);
-            else console.error(error);
-            _whenCommitted(unmount);
-          };
-        }
+        if (inst === null) mount(host, marker);
         const at = inst;
         _commitPlaced(at.end, () => renderInstance(at));
         _flushWithin(at);
@@ -178,7 +303,7 @@ function holeRows(svg, scope) {
       // A select whose options these are writes its value again.
       _$childrenChanged(host);
     },
-    remove: unmount,
+    remove,
   };
 }
 
@@ -190,19 +315,55 @@ const nativeWrappers = new WeakMap();
 
 /**
  * The React component that renders the native What component `Comp`. The
- * same function for the same component, so React keeps its instance.
+ * same function for the same component, so React keeps its instance. Called
+ * as a plain function (a library that calls what it was handed), it is
+ * `Comp`.
  */
 export function native(Comp) {
   let wrapper = nativeWrappers.get(Comp);
   if (wrapper === undefined) {
-    wrapper = function NativeComponent(props) {
-      return renderNative(_getCurrentInstance(), Comp, props);
+    /** @this {unknown} */
+    const w = function NativeComponent(props) {
+      const inst = _getCurrentInstance();
+      if (inst !== null && rendersAs(inst.type, w)) return renderNative(inst, Comp, props);
+      return new.target !== undefined ? Reflect.construct(Comp, arguments) : Comp.apply(this, arguments);
     };
+    wrapper = w;
     wrapper.displayName = Comp.displayName || Comp.name || 'NativeComponent';
     wrapper._whatNative = Comp;
     nativeWrappers.set(Comp, wrapper);
   }
   return wrapper;
+}
+
+// Whether the compat component `type` renders `fn` as itself: `fn`, or a
+// memo() or forwardRef() of it.
+function rendersAs(type, fn) {
+  return type === fn || type._memoType === fn || (type._forwardRef === true && type.render === fn);
+}
+
+// Functions nativeValue() hands on as they are.
+const asTheyAre = new WeakSet();
+
+/**
+ * A native component of the app that native code (or a React file) hands
+ * React code as a value, `components={{ a: Link }}` or `rowComponent={Row}`
+ * (what-react's plugin wraps it): React renders it as native() renders it,
+ * once, keeping its state. A React component, a class and anything that is
+ * not a function are given as they are.
+ */
+export function nativeValue(value) {
+  if (typeof value !== 'function' || asTheyAre.has(value)) return value;
+  const known = nativeWrappers.get(value);
+  if (known !== undefined) return known;
+  const proto = value.prototype;
+  if (value._compatType !== undefined || value.$$typeof !== undefined || value._whatNative !== undefined
+    || (proto != null && (proto.isReactComponent || typeof proto.render === 'function'))
+    || /^class\b/.test(Function.prototype.toString.call(value))) {
+    asTheyAre.add(value);
+    return value;
+  }
+  return native(value);
 }
 
 /**
@@ -222,14 +383,12 @@ export function nativeRef(get, name) {
 
 function renderNative(inst, Comp, props) {
   let leaf = inst._leaf;
-  if (leaf !== undefined && leaf.Comp === Comp && leaf.update(props)) return leaf.node;
-  if (leaf !== undefined) {
-    // Another component (a hot update), or a prop it never had: build it again.
-    if (__DEV__ && leaf.Comp === Comp) {
-      console.warn(`[what-react] <${Comp.displayName || Comp.name || 'Component'}> was rebuilt: a React parent passed it a prop it did not have when it mounted. Pass every prop from the first render (undefined is fine) to keep its state.`);
-    }
-    leaf.dispose();
+  if (leaf !== undefined && leaf.Comp === Comp) {
+    leaf.update(props);
+    return leaf.node;
   }
+  // Another component (a hot update): build it again.
+  if (leaf !== undefined) leaf.dispose();
   leaf = inst._leaf = createLeaf(inst, Comp, props);
   inst._dispose = () => leaf.dispose();
   return leaf.node;
@@ -261,12 +420,27 @@ function nativeOwnerOf(inst) {
   return null;
 }
 
+// What what-core marks a props object of its own with (what-core dom.js
+// PROPS): 2 for one whose keys can arrive after its component ran.
+const PROPS_MARK = Symbol.for('what-core.props.v1');
+const readOnly = (_target, key) => {
+  throw new TypeError(`Cannot assign to read only property '${String(key)}' of props`);
+};
+
 /**
  * A native component mounted once for a compat instance. Its props object has
  * a getter per prop: a plain value reads a signal the next React render
  * writes; a callback is a stable function that calls the latest one; a React
  * element (children, a slot prop) is a placeholder the native component
  * places, filled by React's reconciler with the latest elements.
+ *
+ * A prop the React parent passes on a later render, and not on the first,
+ * reaches the component where it reads it, in place: a read of a key the
+ * props do not hold yet reads a signal of its own (undefined until the key
+ * comes), what-core takes such a key for a live prop (the props are marked
+ * 2: dom.js _isLiveProp), and the key's getter is defined once it comes. A
+ * copy or spread of the props made before then (`{...props}`, a rest
+ * element) holds the keys it saw.
  *
  * Several children (an array holding an element) are an array with one
  * placeholder per child, so the native component can count them, index them
@@ -279,7 +453,8 @@ function nativeOwnerOf(inst) {
 function createLeaf(inst, Comp, first) {
   /** @type {Record<string, any>} */
   let current = first;
-  const keys = new Set(Object.keys(first));
+  /** @type {Set<string>} The keys the React parent passed, on any render. */
+  const keys = new Set();
   /** @type {Map<string, any>} */
   const cells = new Map();
   /** @type {Map<string, any>} */
@@ -288,10 +463,35 @@ function createLeaf(inst, Comp, first) {
   const lists = new Map();
   /** @type {Map<string, Function>} */
   const callbacks = new Map();
+  // How many slots it made: the next one's index (slotPath).
+  let made = 0;
   // A plain object marked as what-core's props (dom.js _markProps): what-core
   // takes it as the component's own and keeps its getters (render.js
   // ownProps), and the component sees an ordinary object, as React's props are.
-  const live = Object.defineProperty({}, Symbol.for('what-core.props.v1'), { value: true });
+  const target = Object.defineProperty({}, PROPS_MARK, { value: 2 });
+  const cellOf = (key) => {
+    let cell = cells.get(key);
+    if (cell === undefined) {
+      cell = signal(undefined);
+      cells.set(key, cell);
+    }
+    return cell;
+  };
+  const pass = (key) => {
+    keys.add(key);
+    Object.defineProperty(target, key, { get: () => cellOf(key)(), enumerable: true, configurable: true });
+  };
+  // A key it does not hold, nor Object.prototype: one the parent may pass
+  // later. what-core's own markers (`_$slots`) are none.
+  const later = (t, key) => typeof key === 'string' && !(key in t) && !key.startsWith('_$');
+  /** @type {ProxyHandler<object>} */
+  const handler = {
+    get: (t, key, receiver) => (later(t, key) ? cellOf(/** @type {string} */ (key))() : Reflect.get(t, key, receiver)),
+  };
+  // Read-only, as what-core makes every component's props in development
+  // (it freezes them; these can still grow).
+  if (__DEV__) handler.set = handler.defineProperty = handler.deleteProperty = readOnly;
+  const live = new Proxy(target, handler);
 
   const shown = (key, value) => {
     if (isRich(value)) return Array.isArray(value) ? listFor(key, value).array : slotFor(key, value).vnode;
@@ -315,7 +515,7 @@ function createLeaf(inst, Comp, first) {
   const slotFor = (key, value, rowKey) => {
     let slot = slots.get(key);
     if (slot === undefined) {
-      slot = { key, inst, value, mounts: new Set(), vnode: null };
+      slot = { key, inst, value, mounts: new Set(), vnode: null, path: slotPath !== null ? slotPath(made++) : null };
       // CompatSlot returns its DOM, as a compiled component does. what-core's
       // declared Component type admits vnode children only, hence the cast.
       const Slot = /** @type {import('what-core').Component<{ slot: object }>} */ (/** @type {unknown} */ (CompatSlot));
@@ -331,18 +531,10 @@ function createLeaf(inst, Comp, first) {
   // when the list has the same children in the same places, so the native
   // component sees a change only when one came, went or moved.
   const listFor = (key, values) => {
-    const flat = normalizeChildren(values);
-    const ids = /** @type {Array<number | string>} */ (/** @type {any} */ (flat).slots);
     const array = [];
     const used = [];
-    const seen = new Set();
-    for (let i = 0; i < flat.length; i++) {
-      if (flat[i] === null) continue;
-      // A duplicate key gets a place of its own.
-      let id = String(ids[i]);
-      if (seen.has(id)) id += '#' + i;
-      seen.add(id);
-      const slot = slotFor(key + '\0' + id, flat[i], id);
+    for (const { child, id } of _childPlaces(values)) {
+      const slot = slotFor(key + '\0' + id, child, id);
       used.push(slot);
       array.push(slot.vnode);
     }
@@ -363,7 +555,7 @@ function createLeaf(inst, Comp, first) {
   const dropSlot = (slot) => {
     slots.delete(slot.key);
     slot.value = null;
-    for (const m of slot.mounts) patchSlot(slot, m);
+    for (const m of slot.mounts) patchSlot(m);
   };
 
   const dropList = (key) => {
@@ -373,10 +565,9 @@ function createLeaf(inst, Comp, first) {
     for (const slot of list.slots) dropSlot(slot);
   };
 
-  for (const key of keys) {
-    const cell = signal(shown(key, first[key]));
-    cells.set(key, cell);
-    Object.defineProperty(live, key, { get: () => cell(), enumerable: true, configurable: true });
+  for (const key in first) {
+    cells.set(key, signal(shown(key, first[key])));
+    pass(key);
   }
 
   /** @type {(() => void) | null} */
@@ -394,20 +585,20 @@ function createLeaf(inst, Comp, first) {
     Comp,
     node,
     update(next) {
-      for (const key in next) if (!keys.has(key)) return false;
       current = next;
       untrack(() => batch(() => {
+        for (const key in next) if (!keys.has(key)) pass(key);
         for (const key of keys) {
           const value = next[key];
-          const cell = cells.get(key);
+          const cell = cellOf(key);
           if (isRich(value) && Array.isArray(value)) {
             const list = listFor(key, value);
-            for (const slot of list.slots) for (const m of slot.mounts) patchSlot(slot, m);
+            for (const slot of list.slots) for (const m of slot.mounts) patchSlot(m);
             if (cell.peek() !== list.array) cell(() => list.array);
           } else if (isRich(value)) {
             if (lists.has(key)) dropList(key);
             const slot = slotFor(key, value);
-            for (const m of slot.mounts) patchSlot(slot, m);
+            for (const m of slot.mounts) patchSlot(m);
             if (cell.peek() !== slot.vnode) cell(() => slot.vnode);
           } else {
             const v = shown(key, value);
@@ -415,7 +606,6 @@ function createLeaf(inst, Comp, first) {
           }
         }
       }));
-      return true;
     },
     dispose() {
       const d = dispose;
@@ -425,39 +615,55 @@ function createLeaf(inst, Comp, first) {
   };
 }
 
+// How the React elements of a slot take the server's nodes while the native
+// component that places them hydrates (the region the server wrote for them,
+// hydrate.js unwrapSlot), once the hydrating entry installed it
+// (_hydrateIslands).
+/** @type {((view: () => any, region: [Comment, Comment], parent: any, owner: any, path: any) => any) | null} */
+let adoptSlot = null;
+// The path the `index`th slot of a native component gives the tree ids of
+// what it holds while the component hydrates: taken where the React render
+// hands its elements over, at the component's place, as the server took it
+// (server.js nativeComponent).
+/** @type {((index: number) => any) | null} */
+let slotPath = null;
+
 /**
  * Where a native component places React elements it was handed: the slot's
  * latest elements, reconciled in place, under the compat instance that
- * handed them over and the What owner where they are placed.
+ * handed them over and the What owner where they are placed (native
+ * components below are created there). They render as an island's between
+ * the slot's markers: a component in it that renders no node finds its place
+ * there (runtime.js placeFromSiblings). Built before the native component
+ * places it, in the namespace its place names, if any (placeMode).
  */
 function CompatSlot(props) {
   const slot = props.slot;
-  const frag = document.createDocumentFragment();
-  const start = document.createComment('w:s');
-  const end = document.createComment('/w:s');
-  frag.appendChild(start);
-  frag.appendChild(end);
-  // The elements' parent instance: the one that handed them over, seen from
-  // where they are placed (native components below are created there).
-  const parent = { parent: slot.inst, depth: slot.inst.depth + 1, _nativeOwner: getOwner() };
-  // The slot holds its list between its markers: a component in it that
-  // renders no node finds its place there (runtime.js placeFromSiblings).
-  const m = { start, end, parent, rns: [] };
-  m.rns = untrack(() => runInCommit(() => patchChildren(frag, [], normalizeChildren(slot.value), end, false, parent, m)));
-  slot.mounts.add(m);
+  const view = () => slot.value;
+  // While the native component hydrates: the region the server wrote
+  // around what the elements render (server.js nativeComponent) is the
+  // slot's, and they take its nodes once the walk is done, as an island
+  // does.
+  const region = adoptSlot !== null && isHydrating() ? _claimRegion() : null;
+  /** @type {DocumentFragment | null} */
+  let frag = null;
+  /** @type {any} */
+  let inst;
+  if (region !== null) {
+    inst = /** @type {NonNullable<typeof adoptSlot>} */ (adoptSlot)(view, region, slot.inst, getOwner(), slot.path);
+  } else {
+    frag = document.createDocumentFragment();
+    inst = _mountMarked(view, frag, null, slot.inst, getOwner(), placeMode(null));
+    untrack(() => runInCommit(() => renderInstance(inst)));
+  }
+  slot.mounts.add(inst);
   onCleanup(() => {
-    slot.mounts.delete(m);
-    runInCommit(() => {
-      for (const rn of m.rns) unmountRNode(rn, false);
-      m.rns = [];
-    });
-    _flushUnmounted();
+    slot.mounts.delete(inst);
+    unmountIsland(inst);
   });
   return frag;
 }
 
-function patchSlot(slot, m) {
-  const parentDom = m.end.parentNode;
-  if (parentDom === null) return;
-  m.rns = patchChildren(parentDom, m.rns, normalizeChildren(slot.value), m.end, false, m.parent, m);
+function patchSlot(inst) {
+  if (inst.end.parentNode !== null) renderInstance(inst);
 }

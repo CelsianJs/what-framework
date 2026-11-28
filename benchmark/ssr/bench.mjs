@@ -43,7 +43,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');
 const args = process.argv.slice(2);
 const QUICK = args.includes('--quick');
-const ALL_FRAMEWORKS = ['what', 'whatc', 'solid1', 'solid2', 'react'];
+const NO_WRITE = args.includes('--no-write');
+const ALL_FRAMEWORKS = ['what', 'whatc', 'solid1', 'solid2', 'react', 'what-react'];
 const requested = args.filter((a) => !a.startsWith('--'));
 const FRAMEWORKS = requested.length ? ALL_FRAMEWORKS.filter((f) => requested.includes(f)) : ALL_FRAMEWORKS;
 const MODES = ['plain', 'hydratable'];
@@ -57,13 +58,14 @@ const COUNTS = QUICK
   ? { string: { 1000: [30, 40], 10000: [5, 8] }, stream: { 1000: [10, 15], 10000: [2, 4] }, streamAsync: { 1000: [2, 4], 10000: [1, 3] }, memory: { 1000: [10, 5], 10000: [3, 5] }, cards: { [CARD_COUNT]: [30, 40] }, cardsMemory: { [CARD_COUNT]: [10, 5] } }
   : { string: { 1000: [300, 400], 10000: [30, 60] }, stream: { 1000: [50, 100], 10000: [10, 20] }, streamAsync: { 1000: [5, 20], 10000: [3, 10] }, memory: { 1000: [100, 25], 10000: [20, 15] }, cards: { [CARD_COUNT]: [500, 800] }, cardsMemory: { [CARD_COUNT]: [100, 25] } };
 
-const FRAMEWORK_LABEL = { what: 'what h() vnodes (working tree)', whatc: 'what compiled (working tree)', solid1: 'solid 1.9', solid2: 'solid 2.0', react: 'react 19' };
+const FRAMEWORK_LABEL = { what: 'what h() vnodes (working tree)', whatc: 'what compiled (working tree)', solid1: 'solid 1.9', solid2: 'solid 2.0', react: 'react 19', 'what-react': 'what-react' };
 const STRING_API = {
   what: { plain: 'renderToString', hydratable: 'renderToHydratableString' },
   whatc: { plain: 'renderToString, what-compiler generate:"ssr"', hydratable: 'renderToHydratableString, what-compiler generate:"ssr"' },
   solid1: { plain: 'renderToString, compiled hydratable:false', hydratable: 'renderToString, compiled hydratable:true' },
   solid2: { plain: 'renderToString, compiled hydratable:false', hydratable: 'renderToString, compiled hydratable:true' },
   react: { plain: 'renderToStaticMarkup', hydratable: 'renderToString' },
+  'what-react': { plain: 'renderToStaticMarkup', hydratable: 'renderToString' },
 };
 const STREAM_API = {
   what: 'renderToStream().pipe (out of order)',
@@ -71,6 +73,7 @@ const STREAM_API = {
   solid1: 'renderToStream().pipe',
   solid2: 'renderToStream().pipe',
   react: 'renderToPipeableStream',
+  'what-react': 'renderToPipeableStream',
 };
 
 function selfTestVerifier() {
@@ -392,8 +395,11 @@ const meta = {
   hydration: await hydrationResults(),
 };
 
-await writeFile(path.join(here, 'results.json'), JSON.stringify({ meta, summary, jobs: jobs.map((job, i) => ({ ...job, result: outputs[i] })) }, null, 1) + '\n');
-await writeFile(path.join(here, 'RESULTS.md'), renderMarkdown(meta, summary));
 const failures = outputs.filter((o) => !o.ok).length;
-console.log(`\nwrote RESULTS.md and results.json in ${meta.durationSec}s${failures ? ` (${failures} job(s) FAILED)` : ''}`);
+if (NO_WRITE) console.log(renderMarkdown(meta, summary));
+else {
+  await writeFile(path.join(here, 'results.json'), JSON.stringify({ meta, summary, jobs: jobs.map((job, i) => ({ ...job, result: outputs[i] })) }, null, 1) + '\n');
+  await writeFile(path.join(here, 'RESULTS.md'), renderMarkdown(meta, summary));
+  console.log(`\nwrote RESULTS.md and results.json in ${meta.durationSec}s${failures ? ` (${failures} job(s) FAILED)` : ''}`);
+}
 if (failures) process.exitCode = 1;

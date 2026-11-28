@@ -22,7 +22,7 @@ const HOOKS_MODEL = `The hooks keep React's names and call shapes: \`const [coun
 
 - \`useState\` and \`useReducer\` return \`[accessor, setter]\`. \`count\` is a function: read the value by calling it, \`count()\` or \`state().items\`. \`setCount(5)\` and \`setCount((c) => c + 1)\` write, as in React.
 - \`useMemo(fn)\` returns an accessor too (\`total()\`), recomputed when a signal \`fn\` reads changes. Its dependency array is ignored, and so is \`useCallback\`'s, which returns your function unchanged. A promise it returns stays a promise (\`ERR_ASYNC_MEMO\`): fetch with \`computed()\`.
-- \`useEffect(fn)\` runs after the component mounts and re-runs when a signal it reads changes; the cleanup it returns runs before the next run and on unmount. With a dependency array it re-runs only for the accessors listed (\`[count]\`, never \`[count()]\`: a plain value reports \`ERR_EFFECT_DEP_NOT_FUNCTION\`), and \`[]\` runs it once.
+- \`useEffect(fn)\` runs after the component mounts and re-runs when a signal it reads changes; the cleanup it returns runs before the next run and on unmount, and sees the props and state of the run that returned it, as React's does (the compiler keeps them: docs/GOTCHAS.md, section 27). With a dependency array it re-runs only for the accessors listed (\`[count]\`, never \`[count()]\`: a plain value reports \`ERR_EFFECT_DEP_NOT_FUNCTION\`), and \`[]\` runs it once.
 - \`useContext(Ctx)\` returns what the nearest provider passed. Provide a signal for a value that changes (\`<Theme value={theme}>\`) and call it where you read it.
 - React's async hooks keep their shapes and hand you accessors too: \`const [isPending, start] = useTransition()\` (\`isPending()\`; a rejected action shows in the \`<ErrorBoundary>\` above), \`const [optimistic, addOptimistic] = useOptimistic(state, update)\` (pass the accessor \`state\`, read \`optimistic()\`), and \`const [data, { loading, error, refetch, mutate }] = createResource(fetcher)\` (\`data()\`, \`loading()\`, \`error()\`). \`use(promise)\` and \`use(Ctx)\` return the value itself, but a transition does not hold a component that suspends on \`use(promise)\`: make the data an async computed of the state the transition writes.
 - A component is never \`async\`: one that returns a promise renders it as text (\`ERR_ASYNC_COMPONENT\`).
@@ -116,12 +116,14 @@ Six rules:
 
 1. **Components run once.** The body never re-runs; signals update the DOM directly.
 2. **Read a signal by calling it.** \`count()\` is the value, \`count\` is the function. \`\${count}\` in a template literal prints the function's source.
-3. **Read state where it renders.** In compiled JSX \`{count() * 2}\` updates as written; with \`h()\` or the automatic JSX runtime wrap it: \`{() => count() * 2}\`. A value read into a \`const\` in the component body, or an \`if (loading()) return …\`, is a snapshot that never updates (ERR_STATE_READ_ONCE).
-4. **Lists need a stable \`key\`.** \`items().map(i => <li key={i.id}>…</li>)\`. A \`key\` outside a list starts its component or element again, with fresh state, whenever the key's value changes, as in React: \`{doc() ? <Editor key={doc().id} doc={doc()} /> : null}\`.
+3. **Read state where it renders.** In compiled JSX \`{count() * 2}\` updates as written; with \`h()\` or the automatic JSX runtime wrap it: \`{() => count() * 2}\`. A value read into a \`const\` in the component body is a snapshot that never updates (ERR_STATE_READ_ONCE). In compiled JSX an early return on state or a prop (\`if (loading()) return <Spinner />\`) follows it; the code above it runs once.
+4. **Lists need a stable \`key\`.** \`items().map(i => <li key={i.id}>…</li>)\`. A \`key\` outside a list starts its component or element again, with fresh state, whenever the key's value changes, as in React: \`{doc() ? <Editor key={doc().id} doc={doc()} /> : null}\`, an island's too (\`<Editor client:load key={doc().id} />\`).
 5. **An effect that writes what it reads loops.** Read it with \`untrack(count)\` or derive with \`computed()\`.
 6. **A branch that renders a component is a ternary or \`<Show>\`.** \`{loading() ? <Spinner /> : <Chart data={data()} />}\` builds \`<Chart>\` once and updates its props; a block function \`{() => { ...; return <Chart data={d} />; }}\` rebuilds it, and its state, on every run (ERR_REBUILT_COMPONENT).
 
 \`what-framework\` has the reactivity, async values (\`computed\` of a promise, \`refresh\`, \`startTransition\`, \`useOptimistic\`, \`use\`, \`settled\`), actions (\`useActionState\`, \`useFormStatus\`), components, hooks and context. The domain kits are subpaths: \`what-framework/form\`, \`/data\` (\`query\`, \`useQuery\`, \`useSWR\`: one shared query cache), \`/a11y\`, \`/ui\` (skeletons), \`/motion\` and \`/dom\` (the DOM read/write scheduler \`scheduleRead\`, \`scheduleWrite\` and \`flushScheduler\`, \`cls\`, \`useLocalStorage\`, \`useMediaQuery\`).
+
+**React compatibility SSR.** In full-compat React files, use \`react-dom/server\` and \`hydrateRoot\` from \`react-dom/client\` through \`reactCompat()\`. Match \`identifierPrefix\` on the server and client. Mixed-mode apps render their React islands through the native document renderer.
 
 **React's hooks, in a component that runs once.** ${HOOKS_CONTRACT}`;
 
@@ -258,7 +260,7 @@ Each page load that connects is a session (\`s1\`, \`s2\`, …) with its own ids
 
 ### Act, then read what happened
 
-Every live answer carries \`seq\`, the cursor for the state it describes. \`what_set_signal\`, \`what_navigate\` and \`what_invalidate_cache\` answer with the events they caused and \`since\`, the cursor just before they ran: \`what_events({ after: since })\` lists everything from the action on, including later async work. For a user action, note \`seq\` first, act, then \`what_events({ after: seq })\`. When \`more\` is true, call again with \`after: next\`; reading from \`next\` never repeats or skips. \`lostThrough\` says the bounded log evicted events you had not read.
+Every live answer carries \`seq\`, the cursor for the state it describes. \`what_set_signal\`, \`what_navigate\` and \`what_invalidate_cache\` answer with the events they caused and \`since\`, the cursor just before they ran: \`what_events({ after: since })\` lists everything from the action on, including later async work. For a user action, note \`seq\` first, act, then \`what_events({ after: seq })\`. A saved edit in the dev server is a hot update, not a reload: \`what_events({ after: seq, types: ["hmr"] })\` names the components it built again (their ids are new) and any whose new code failed. When \`more\` is true, call again with \`after: next\`; reading from \`next\` never repeats or skips. \`lostThrough\` says the bounded log evicted events you had not read.
 
 ### Reading answers
 

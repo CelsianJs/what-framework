@@ -140,6 +140,25 @@ function slow(value) {
 }
 
 describe('the stream writes compiled markup as the hydratable string renderer does', () => {
+  it('writes primitive regions once and includes their text in an option label', async () => {
+    const calls = [];
+    function Choice() {
+      const child = (name, value) => () => {
+        calls.push(name);
+        return value;
+      };
+      return h('select', { value: '<blue>7' },
+        h('option', null, child('text', '<blue>'), child('number', 7), child('empty', null), child('boolean', true)),
+        h('option', null, 'red'));
+    }
+    const tree = h(Choice);
+    const expected = renderToHydratableString(tree);
+    assert.match(expected, /<option selected><!--\$-->&lt;blue&gt;<!--\/\$--><!--\$-->7<!--\/\$-->/);
+    calls.length = 0;
+    assert.equal(await streamed(tree), expected);
+    assert.deepEqual(calls, ['text', 'number', 'empty', 'boolean']);
+  });
+
   it('a template with reactive attributes around the parts the stream renders', async () => {
     const tree = () => h(mod.Mixed, { on: () => true, title: () => 'a "title"', text: () => 'some <text>', href: () => '/path?a=1&b=2' });
     log.length = 0;

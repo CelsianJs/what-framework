@@ -50,7 +50,7 @@ import {
   checkIslandProp, directiveValue, islandOptions, renderFunctionChild,
 } from './common.js';
 import { buildWhenCondition, isPotentiallyReactive } from './reactivity.js';
-import { findMappedJsx, isKeyedRow, keyIndex, listSlot, liveKey, markRowItemReads, readsRowItem, rowField } from './lists.js';
+import { findMappedJsx, isKeyedRow, islandKey, keyIndex, listSlot, liveKey, markRowItemReads, readsRowItem, rowField } from './lists.js';
 import { enterJsxRoot } from './jsx-root.js';
 import { componentMetadata } from './dev-metadata.js';
 
@@ -702,7 +702,10 @@ function componentValue(node, state) {
     const props = properties.length ? t.objectExpression(properties) : null;
     const args = [islandOptions(opening.name, directive.mode, directive.mediaQuery, props), children];
     if (meta) args.push(meta);
-    return call(state, '_$ssrIsland', args);
+    const island = call(state, '_$ssrIsland', args);
+    // The function child the DOM target builds an island with a key that can
+    // change in (lists.js islandKey).
+    return islandKey(node, directive.mode, state) !== null ? thunk(island) : island;
   }
 
   // No children and no spread: the props literal is the call's own object

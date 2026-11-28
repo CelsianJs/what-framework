@@ -219,23 +219,30 @@ describe('component shapes that used to read their props once', () => {
   });
 
   const reports = (source) => quiet(source, { filename: `read-once-${Math.random()}.jsx` }).seen.filter((w) => w.includes('ERR_PROP_READ_ONCE'));
-  for (const [shape, source, name] of [
-    ['a returned ternary', `export function C({ on }) { return on ? <a /> : <b />; }`, 'on'],
-    ['an early return', `export function C(props) { if (!props.open) return null; return <a />; }`, 'props.open'],
-    ['a returned logical', `export const C = ({ on }) => on && <a />;`, 'on'],
-    ['h() returned conditionally', `${H}export function C({ value }) { return value ? h('i', {}, () => value) : null; }`, 'value'],
+  it('reports h() returned conditionally: it decides once what the component returns', () => {
+    const found = reports(`${H}export function C({ value }) { return value ? h('i', {}, () => value) : null; }`);
+    assert.equal(found.length, 1, found.join('\n'));
+    assert.ok(found[0].includes('`value`') && found[0].includes('<C>') && found[0].includes('decides what the component returns'), found[0]);
+  });
+
+  for (const [shape, source] of [
+    ['a returned ternary', `export function C({ on }) { return on ? <a /> : <b />; }`],
+    ['an early return', `export function C(props) { if (!props.open) return null; return <a />; }`],
+    ['a returned logical', `export const C = ({ on }) => on && <a />;`],
   ]) {
-    it(`reports ${shape} that reads a prop: it decides once what the component returns`, () => {
-      const found = reports(source);
-      assert.equal(found.length, 1, found.join('\n'));
-      assert.ok(found[0].includes(`\`${name}\``) && found[0].includes('<C>') && found[0].includes('decides what the component returns'), found[0]);
+    it(`lowers ${shape} that reads a prop to a branch that follows it, with no warning (live-returns.test.js)`, () => {
+      assert.deepEqual(reports(source), []);
+      assert.match(quiet(source).code, /_\$(lazyM|m)emo\(/);
     });
   }
 
-  it('reports a component that hands its props to a JSX helper as a value', () => {
-    const found = reports(`const mk = ({ value }) => <i>{value}</i>; export function Helper({ value }) { return mk({ value }); }`);
+  it('hands a JSX helper its props in an object literal as getters, and reports one handed as a value', () => {
+    const helper = `const mk = ({ value }) => <i>{value}</i>;`;
+    assert.deepEqual(reports(`${helper} export function Helper({ value }) { return mk({ value }); }`), []);
+    assert.match(quiet(`${helper} export function Helper({ value }) { return mk({ value }); }`).code, /return mk\(_\$marked\(\{\s+get value\(\) \{\s+return _props\d*\.value;/);
+    const found = reports(`${helper} export function Helper({ value }) { return mk(value); }`);
     assert.equal(found.length, 1);
-    assert.match(found[0], /`value`.*<Helper>.*handed to `mk\(\)` as a value.*`mk\(props\)`/);
+    assert.match(found[0], /`value`.*<Helper>.*handed to `mk\(\)` as a value.*`mk\(\{ value \}\)`.*`mk\(props\)`/);
   });
 
   it('reports nothing for a branch inside a binding, a row, a nested function or a helper', () => {

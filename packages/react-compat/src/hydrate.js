@@ -29,7 +29,7 @@
  *   record, also handed to hydrate()'s onHydrationError. React renders the
  *   whole root again. A form and a button keep nodes the client does not
  *   render, unreported, as React keeps them (a password manager's).
- * - useId gives the server's ids (server.js islandId), useSyncExternalStore
+ * - useId gives the server's ids (tree-id.js), useSyncExternalStore
  *   reads the server snapshot while the island hydrates (and renders again
  *   when the client's differs), a portal renders in the browser.
  * - A <Suspense> whose fallback the server wrote renders afresh in the
@@ -43,18 +43,21 @@
  * never hydrates does not carry this module.
  */
 
-import { reportDiagnostic, _currentOwnerPath, isVNode, __DEV__ } from 'what-core/internal';
+import { reportDiagnostic, _currentOwnerPath, __DEV__ } from 'what-core/internal';
 import * as coreRender from 'what-core/render';
-import { _$createComponent, _$hcreateComponent, _hydrateRange } from 'what-core/render';
+import { _$createComponent, _$hcreateComponent, _hydrateRange, _takeOwnerStep } from 'what-core/render';
 import { Suspense } from './index.js';
 import { _islandIds } from './hooks.js';
-import { idsOf, islandId, boundaryIds, apart, idsMark, idsBack, styleText, attrOf, attrName } from './markup.js';
+import { tree, idRoot, withTree, treeId, afterComponent, recordList, listPath } from './tree-id.js';
+import { resourceKey, resourceProps, matchesResource } from './host-resources.js';
+import { styleText, attrOf, attrName } from './markup.js';
 import {
-  KIND_TEXT, KIND_ELEMENT, KIND_COMPONENT, KIND_OPAQUE, KIND_PORTAL, NO_RNODES, TEXTAREA_KIDS, SVG_NS, MATH_NS, MATH, _inert,
-  claim, _setClaim, _setAdopter, _setNativeBuilder, mountRNode, mountComponent, mountPortal, mountChildren, flatten, flatIds, flatLists,
+  KIND_TEXT, KIND_ELEMENT, KIND_COMPONENT, KIND_OPAQUE, KIND_PORTAL, NO_RNODES, TEXTAREA_KIDS, SVG_NS, MATH_NS, MATH, nsIn, _inert,
+  claim, _setClaim, _setAdopter, _setNativeBuilder, mountRNode, mountComponent, mountPortal, mountChildren, patchChildren, isResourceTag, mountResource, flatten, flatIds, flatLists,
   onlyText, setText, setProperty, trackField, controlField, insertionQueue, layoutQueue, passiveQueue, formActionRunner,
   runInCommit, renderInstance, unmountRNode,
 } from './runtime.js';
+import { registerEventHost } from './events.js';
 
 // The onHydrationError hook of the hydrate() walking now (what-core
 // render.js): what a hydration that runs after the walk reports to. Not in
@@ -75,7 +78,7 @@ export function installIslandHydration() {
   if (installed) return;
   installed = true;
   _setAdopter(adopt);
-  _islandIds(islandId);
+  _islandIds(treeId);
   if (hydrateRange !== null) _setNativeBuilder(buildNative);
 }
 
@@ -84,10 +87,12 @@ export function installIslandHydration() {
 function adopt(inst, start, end) {
   const onError = hydrationErrorHook();
   const ownerPath = _currentOwnerPath();
-  if (ownerPath !== undefined) inst._ids = idsOf(ownerPath);
   return () => {
     if (inst.unmounted || end.parentNode === null) return;
-    claimIsland(inst, start, end, onError, ownerPath === undefined ? null : ownerPath);
+    // A slot (mixed.js CompatSlot) numbers behind the path the server gave
+    // what it holds (tree-id.js slotTree); an island, behind its owner path.
+    const path = inst._tree !== undefined ? inst._tree : ownerPath === undefined ? null : idRoot('', ownerPath.replace(/~/g, ''));
+    withTree(path, () => claimIsland(inst, start, end, onError, ownerPath ?? null));
     replaySubmits();
   };
 }
@@ -139,10 +144,9 @@ function claimIsland(inst, start, end, onError, ownerPath) {
   cur = { p: end.parentNode, n: start.nextSibling, e: end, s: false, r: undefined, d: false, q: null };
   runInCommit(() => {
     const marks = queued();
-    const ids = idsMark(inst);
     let thrown = NOT_THROWN;
     let differed = false;
-    _setClaim(claimNode);
+    _setClaim(orderedClaim);
     try {
       renderInstance(inst);
       const top = /** @type {NonNullable<typeof cur>} */ (cur);
@@ -158,9 +162,91 @@ function claimIsland(inst, start, end, onError, ownerPath) {
       session = saved;
     }
     if (thrown !== NOT_THROWN) recoverIsland(inst, start, end, thrown, marks, onError, ownerPath);
-    else if (differed) renderAgain(inst, start, end, marks, ids);
+    else if (differed) renderAgain(inst, start, end, marks);
   });
 }
+
+// The first commit owns the same rendered list that subsequent root updates patch.
+export function claimRoot(container, element, svg, root, options, early = false) {
+  if (early) {
+    clearRoot(container);
+    const rendered = patchChildren(container, NO_RNODES, element, null, svg, null, root);
+    recoverable(options, new Error('This root received an early update before hydration. Switched the entire root to client rendering.'));
+    return rendered;
+  }
+  const saved = session;
+  const savedCur = cur;
+  const depth = outer.length;
+  const claiming = claim;
+  const marks = queued();
+  let mismatch = false;
+  let cause;
+  let claimingRoot = true;
+  let reported = false;
+  const onError = (info) => {
+    if (info.recovery !== 'client-render') return;
+    if (claimingRoot) mismatch = true;
+    else if (!reported) {
+      reported = true;
+      recoverable(options, hydrationError(info.error));
+    }
+  };
+  session = { onError, reported: new WeakMap(), ownerPath: null, island: null, full: true, options };
+  liftResourcePreamble(container);
+  const first = container.firstChild;
+  cur = { p: container, n: first?.nodeType === 10 ? first.nextSibling : first, e: null, s: false, r: undefined, d: false, q: null };
+  let rendered = NO_RNODES;
+  _islandIds(treeId);
+  _setClaim(orderedClaim);
+  try {
+    rendered = withTree(idRoot(options?.identifierPrefix ?? ''), () => patchChildren(container, NO_RNODES, element, null, svg, null, root));
+    finish(cur, '', null);
+    send(cur);
+  } catch (error) {
+    mismatch = true;
+    cause = error;
+  } finally {
+    _setClaim(claiming);
+    cur = savedCur;
+    outer.length = depth;
+    session = saved;
+  }
+  claimingRoot = false;
+  if (mismatch) {
+    forget(rendered, marks);
+    clearRoot(container);
+    rendered = patchChildren(container, NO_RNODES, element, null, svg, null, root);
+    recoverable(options, hydrationError(cause));
+  }
+  return rendered;
+}
+
+function clearRoot(container) {
+  if (container.nodeType === 9) {
+    container.documentElement?.remove();
+  } else container.textContent = '';
+}
+
+function hydrationError(cause) {
+  return new Error("Hydration failed because the server rendered HTML didn't match the client. As a result this tree will be regenerated on the client.", { cause });
+}
+
+function recoverable(options, error) {
+  const callback = options?.onRecoverableError;
+  layoutQueue.push({ inst: {}, slot: {}, fn: () => {
+    if (typeof callback === 'function') callback(error);
+    else if (typeof globalThis.reportError === 'function') globalThis.reportError(error);
+    else console.error(error);
+  } });
+}
+
+function atChild(kids, i, owner, into, mount) {
+  const path = into !== owner ? tree : afterComponent(tree, owner);
+  return withTree(into === owner && owner?.type === Suspense ? path : listPath(path, kids, i), mount);
+}
+
+const orderedClaim = /* @__PURE__ */ Object.assign((...args) => claimNode(...args), { list: recordList, at: atChild });
+const orderedFresh = /* @__PURE__ */ Object.assign((...args) => fresh(...args), { list: recordList, at: atChild });
 
 // ---- An island that throws while it hydrates ----
 // One island's error stays in that island: the walk, the other islands and
@@ -236,7 +322,7 @@ function thrownWhileHydrating(error, recovered, onError, ownerPath, at) {
 // the server snapshot in it as in what is claimed around it, so the two
 // agree in one commit.
 function built(fn) {
-  return withClaim(fresh, fn);
+  return withClaim(orderedFresh, fn);
 }
 
 function withClaim(fn, mount) {
@@ -249,16 +335,12 @@ function withClaim(fn, mount) {
   }
 }
 
-// runtime.js mountRNode while a hydrating island builds something new: null
-// (mounted as always), except for what names ids. A <Suspense> takes its id
-// as it does where it is claimed (claimSuspense), and a portal's content is
-// numbered apart (server.js useId).
+// A portal has no server counterpart. Its client ids are generated apart
+// from the tree that owns it.
 function fresh(v, kind, parentDom, before, svg, owner, into) {
-  if (kind === KIND_PORTAL) return apart(owner, 'P', () => mountPortal(v, parentDom, before, owner, into));
-  if (kind !== KIND_COMPONENT || (/** @type {any} */ (v.tag)._compatType || v.tag) !== Suspense) return null;
-  const rn = mountComponent(v, parentDom, before, svg, owner, into);
-  boundaryIds(rn.inst);
-  return rn;
+  return kind === KIND_PORTAL
+    ? withTree(null, () => mountPortal(v, parentDom, before, owner, into))
+    : null;
 }
 
 function enter(p, n, e, s, r) {
@@ -275,20 +357,18 @@ function leave() {
 // The separator a hydratable server render writes between two texts
 // (server.js): <!--$--><!--/$-->.
 function isSeparator(n) {
-  if (n.nodeType !== 8 || n.data !== '$') return false;
+  if (n.nodeType !== 8 || n.data !== '$' || session?.full) return false;
   const close = n.nextSibling;
   return close !== null && close.nodeType === 8 && close.data === '/$';
 }
 
-// A node a claim passes: a separator (its <!--$-->, whose <!--/$--> is
-// passed with it) or an empty text, which only the client makes (the HTML
-// parser makes none).
-function passed(n) {
-  return n.nodeType === 3 ? n.data === '' : isSeparator(n);
-}
-
 function past(n, c) {
-  while (n !== null && n !== c.e && passed(n)) n = n.nodeType === 3 ? n.nextSibling : n.nextSibling.nextSibling;
+  while (n !== null && n !== c.e) {
+    if (n.nodeType === 3 && n.data === '' || n.nodeType === 8 && n.data === ' ') n = n.nextSibling;
+    else if (session?.full && c.p.localName === 'head' && isHoisted(n)) n = n.nextSibling;
+    else if (isSeparator(n)) n = n.nextSibling.nextSibling;
+    else break;
+  }
   return n === c.e ? null : n;
 }
 
@@ -314,6 +394,20 @@ function claimNode(v, kind, parentDom, before, svg, owner, into) {
   if (kind < 0) return suspended(v, parentDom);
   const c = cur;
   if (c === null || parentDom !== c.p) return null;
+  // A row of a hole's React container (mixed.js holeRows): an island of its
+  // own on the server, whose tree ids start at that island's owner path.
+  if (owner != null && owner._rowIds !== undefined && owner._rowIds.length > 0 && (kind === KIND_COMPONENT || kind === KIND_ELEMENT)) {
+    const path = owner._rowIds.shift();
+    return withTree(path === null ? null : idRoot('', path.replace(/~/g, '')), () => {
+      const rn = claimAt(c, v, kind, svg, owner, into);
+      // As mountRNode would mount it, under that path.
+      return rn !== null || kind !== KIND_COMPONENT ? rn : mountComponent(v, parentDom, before, svg, owner, into);
+    });
+  }
+  return claimAt(c, v, kind, svg, owner, into);
+}
+
+function claimAt(c, v, kind, svg, owner, into) {
   // The rest of a region whose structure differs: built off the page, and
   // rendered again with the whole region (differs).
   if (c.d) return built(() => mountRNode(v, kind, null, null, svg, owner, into));
@@ -329,7 +423,7 @@ function claimNode(v, kind, parentDom, before, svg, owner, into) {
     case KIND_TEXT:
       return claimText(c, v, typeof v === 'string' ? v : String(v), owner);
     case KIND_ELEMENT:
-      return claimElement(c, v, svg, owner);
+      return claimElement(c, v, svg, owner, into);
     case KIND_COMPONENT: {
       const type = /** @type {any} */ (v.tag)._compatType || v.tag;
       if (type === Suspense) return claimSuspense(c, v, svg, owner, into);
@@ -348,7 +442,7 @@ function claimNode(v, kind, parentDom, before, svg, owner, into) {
       return rebuild(c, () => mountRNode(v, kind, c.p, c.n, svg, owner, into), owner);
     case KIND_PORTAL:
       // Rendered nothing on the server: its children mount in its container.
-      return built(() => fresh(v, kind, parentDom, c.n, svg, owner, into));
+      return built(() => fresh(v, kind, c.p, c.n, svg, owner, into));
   }
   return null;
 }
@@ -365,11 +459,11 @@ const claimedNative = new WeakMap();
 // A native component a React tree renders (mixed.js native()), which the
 // server rendered in a bracket of its own: with a what-core that walks a
 // range, it hydrates there, as native code does under hydrate(); the React
-// parent adopts the nodes it claimed. One handed React elements (children, a
-// slot prop) places them through what-react, which cannot claim inside a
-// native walk yet: built again, as is everything without that what-core.
+// parent adopts the nodes it claimed. React elements it is handed (children,
+// a slot prop) take the server's nodes where it places them (unwrapSlot).
+// Without that what-core, it is built again.
 function claimNative(c, v, svg, owner, into) {
-  const region = hydrateRange === null || handsElements(v.props) ? null : regionAt(c);
+  const region = hydrateRange === null ? null : regionAt(c);
   if (region === null || region[0].data !== '[]') return rebuild(c, () => mountComponent(v, c.p, c.n, svg, owner, into), owner);
   c.n = region[1].nextSibling;
   nativeRegion = region;
@@ -393,16 +487,21 @@ function buildNative(Comp, props) {
   return region[0];
 }
 
-// Whether props hand React elements over (mixed.js isRich).
-function handsElements(props) {
-  for (const key in props) if (key !== 'key' && key !== 'ref' && holdsElement(props[key])) return true;
-  return false;
-}
+// ---- React elements a native component places ----
+// A slot of a native component (mixed.js CompatSlot) that hydrates in its
+// region: what the server wrote there for the slot's elements (server.js
+// placed) is an array between markers of its own, which the slot's markers
+// stand for. The slot then claims the rest as an island claims its own.
 
-function holdsElement(value) {
-  if (value == null || typeof value !== 'object') return false;
-  if (Array.isArray(value)) return value.some(holdsElement);
-  return isVNode(value) || typeof value.nodeType === 'number';
+/** @internal mixed.js CompatSlot: the server's array markers between `open` and `close` go. */
+export function unwrapSlot(open, close) {
+  const first = open.nextSibling;
+  if (!isMarkerOf(first, '[]')) return;
+  const last = bracketEnd(first, close);
+  if (last !== null && last.nextSibling === close) {
+    first.remove();
+    last.remove();
+  }
 }
 
 // What native What renders inside the island (a native component, a What
@@ -419,8 +518,81 @@ function rebuild(c, mount, owner) {
   return built(mount);
 }
 
+// ---- A hole's React elements ----
+// What a hydratable render writes for the value of a native hole that holds
+// React elements (mixed.js holeRows): an array between <!--[]-->…<!--/[]-->,
+// its rows' key digests (<!--k:…-->) after the opening marker, each element
+// as the island it renders as there (runtime.js getBridge), between
+// <!--[]-->…<!--/[]-->, and a text as it is. The hole's container renders the
+// value as one list, so those markers go: what stays is what the rows
+// render, in order, which the container claims as an island claims its own.
+
+/**
+ * @internal mixed.js: whether the server's nodes between `open` and `close`
+ * are what it wrote for the hole's `value`; when they are, their markers go,
+ * and the owner path each element's island had there, its step taken (the
+ * ids each row numbers behind), in order. Null (nothing changed) when not.
+ */
+export function unwrapRows(value, open, close) {
+  /** @type {Comment[]} */
+  const marks = [];
+  const rows = { n: 0 };
+  if (rowsAt(value, open.nextSibling, close, marks, rows) !== close) return null;
+  for (const m of marks) m.remove();
+  const paths = [];
+  for (let i = 0; i < rows.n; i++) paths.push(_takeOwnerStep() ?? null);
+  return paths;
+}
+
+function isMarkerOf(n, data) {
+  return n !== null && n.nodeType === 8 && n.data === data;
+}
+
+// The node after what the server wrote for `value` from `n`, its markers
+// pushed on `marks` and its elements counted in `rows`; undefined when `n`
+// is not what it wrote.
+function rowsAt(value, n, close, marks, rows) {
+  if (value == null || typeof value === 'boolean' || value === '') return n;
+  const type = typeof value;
+  if (type === 'string' || type === 'number' || type === 'bigint') {
+    while (n !== null && n !== close && isSeparator(n)) n = n.nextSibling.nextSibling;
+    return n !== null && n !== close && n.nodeType === 3 ? n.nextSibling : undefined;
+  }
+  if (!isMarkerOf(n, '[]')) return undefined;
+  marks.push(n);
+  if (Array.isArray(value)) {
+    n = n.nextSibling;
+    while (n !== null && n.nodeType === 8 && n.data.startsWith('k:')) {
+      marks.push(n);
+      n = n.nextSibling;
+    }
+    for (let i = 0; i < value.length && n !== undefined; i++) n = rowsAt(value[i], n, close, marks, rows);
+    if (n === undefined || !isMarkerOf(n, '/[]')) return undefined;
+    marks.push(n);
+    return n.nextSibling;
+  }
+  if (value._compat !== true) return undefined;
+  // The element's island: up to its closing marker.
+  const end = bracketEnd(n, close);
+  if (end === null) return undefined;
+  rows.n++;
+  marks.push(end);
+  return end.nextSibling;
+}
+
+// The <!--/[]--> closing the <!--[]--> `open`, before `limit`, or null.
+function bracketEnd(open, limit) {
+  let depth = 0;
+  for (let x = open.nextSibling; x !== null && x !== limit; x = x.nextSibling) {
+    if (x.nodeType !== 8) continue;
+    if (x.data === '[]') depth++;
+    else if (x.data === '/[]' && depth-- === 0) return x;
+  }
+  return null;
+}
+
 // The closing marker of each opening one a hydratable render writes.
-const CLOSE = { '$': '/$', '[]': '/[]', 'b': '/b', 'b!': '/b' };
+const CLOSE = { '$': '/$', '$!': '/$', '$?': '/$', '[]': '/[]', 'b': '/b', 'b!': '/b' };
 
 // The marked region at the cursor ([open, close], markers included), or null.
 function regionAt(c) {
@@ -432,7 +604,7 @@ function regionAt(c) {
   for (let x = open.nextSibling; x !== null && x !== c.e; x = x.nextSibling) {
     if (x.nodeType !== 8) continue;
     const d = x.data;
-    if (d === open.data || (close === '/b' && (d === 'b' || d === 'b!'))) depth++;
+    if (CLOSE[d] === close) depth++;
     else if (d === close) {
       if (depth === 0) return [open, x];
       depth--;
@@ -518,36 +690,49 @@ const NOT_ATTRIBUTES = new Set(['children', 'key', 'ref', 'suppressHydrationWarn
 // The props a field's state is in, written as React writes them while it hydrates (claimField).
 const FIELD_STATE = new Set(['value', 'checked', 'defaultValue', 'defaultChecked']);
 
-function claimElement(c, v, svg, owner) {
+function claimElement(c, v, svg, owner, into) {
   const tag = v.tag;
   // Its namespace, as the client creates it (runtime.js mountElement).
-  const isSvg = svg === true || (svg !== MATH && tag === 'svg');
-  const isMath = !isSvg && (svg === MATH || tag === 'math');
-  const ns = isSvg ? SVG_NS : isMath ? MATH_NS : HTML_NS;
-  const el = at(c);
+  const created = nsIn(svg, tag);
+  const isSvg = created === SVG_NS;
+  const isMath = created === MATH_NS;
+  const ns = created ?? HTML_NS;
+  const props = v.props || NO_PROPS;
+  const resourceHost = ns === HTML_NS && isResourceTag(tag) && c.p.localName !== 'template';
+  let el = at(c);
+  if (resourceHost && resourceKey(tag, props) !== null) {
+    const inline = el?.nodeType === 1 && matchesResource(el, tag, resourceProps(tag, props)) ? el : null;
+    if (inline !== null) c.n = inline.nextSibling;
+    const resource = mountResource(v, c.p, c.n, owner, into, inline);
+    if (resource !== null) return resource;
+  }
+  if (session?.full && tag === 'body' && el?.localName === 'head') {
+    c.n = el.nextSibling;
+    el = at(c);
+  }
   if (!isElement(el, tag, ns)) {
     // Another node (another tag, a text, a marker; before the element:
     // extra-nodes), or none.
     const kind = el === null ? 'missing' : isElement(past(el.nextSibling, c), tag, ns) ? 'extra-nodes' : el.nodeType === 8 ? 'marker' : el.nodeType === 3 ? 'text' : 'tag';
     differs(c, kind, kind === 'extra-nodes' ? 'nothing' : `<${v.tag}>`, describe(el), el || c.p, owner);
-    return built(() => mountRNode(v, KIND_ELEMENT, null, null, svg, owner, null));
+    return built(() => mountRNode(v, KIND_ELEMENT, null, null, svg, owner, into));
   }
   c.n = el.nextSibling;
 
-  const props = v.props || NO_PROPS;
   const suppress = props.suppressHydrationWarning === true;
   const childSvg = isSvg ? tag !== 'foreignObject' : isMath ? MATH : false;
   const field = ns === HTML_NS && (tag === 'input' || tag === 'textarea' || tag === 'select');
-  claimAttributes(c, el, tag, props, isSvg, field, suppress, owner);
 
   const rn = {
-    kind: KIND_ELEMENT, vnode: v, key: v.key ?? null, dom: el, id: 0, list: null,
-    children: NO_RNODES, ref: props.ref || null,
+    kind: KIND_ELEMENT, vnode: v, key: v.key ?? null, dom: el, _in: into, _eventRoute: undefined, id: 0, list: null,
+    children: NO_RNODES, ref: props.ref || null, resourceHost, resourceKey: null,
     /** @type {string | null} */
     text: null,
   };
+  registerEventHost(rn);
+  claimAttributes(c, el, tag, props, isSvg, field, suppress, owner);
 
-  const raw = v.children !== undefined ? v.children : props.children;
+  const raw = v._compat ? props.children : v.children !== undefined ? v.children : props.children;
   // The HTML parser puts what a <template> holds in its content fragment,
   // which a client render leaves empty: its children are the element's own
   // (runtime.js mountElement, as React DOM appends them). The server's
@@ -586,7 +771,6 @@ function claimElement(c, v, svg, owner) {
       const ids = flatIds;
       const lists = flatLists;
       const marks = queued();
-      const idMark = idsMark(owner);
       let differed = false;
       enter(el, el.firstChild, null, suppress, c.r);
       try {
@@ -600,7 +784,7 @@ function claimElement(c, v, svg, owner) {
       if (differed) {
         // Its children differ from the server's in structure: rendered again
         // by the client, all of them (differs).
-        forget(rn.children, marks, idMark);
+        forget(rn.children, marks);
         el.textContent = '';
         rn.children = built(() => mountChildren(el, kids, ids, lists, 0, kids.length, new Array(kids.length), null, childSvg, owner, rn));
       }
@@ -642,19 +826,18 @@ function differs(c, kind, expected, found, node, owner) {
 
 // What a render that is rendered again did goes: its rendered nodes unmount,
 // no ref or effect it queued runs, and the ids it took are given again.
-function forget(rendered, marks, idMark) {
+function forget(rendered, marks) {
   drop(marks);
   for (let i = 0; i < rendered.length; i++) unmountRNode(rendered[i], false);
-  idsBack(idMark);
 }
 
 // An island, or a <Suspense> it hydrates (start and end: its markers), whose
 // structure differs at its top: rendered again by the client between its
 // markers, still as part of the hydrating render (built).
-function renderAgain(inst, start, end, marks, idMark) {
+function renderAgain(inst, start, end, marks) {
   const rendered = inst.rendered;
   inst.rendered = NO_RNODES;
-  forget(rendered, marks, idMark);
+  forget(rendered, marks);
   empty(inst, start, end);
   const own = inst.start;
   inst.start = start;
@@ -666,6 +849,29 @@ function renderAgain(inst, start, end, marks, idMark) {
 // The nodes left in the cursor's region once the client's have claimed
 // theirs are the server's only: a difference in structure (a form and a
 // button keep them, unreported, as React keeps them).
+function isHoisted(el) {
+  if (el?.nodeType !== 1 || el.hasAttribute('itemprop')) return false;
+  switch (el.localName) {
+    case 'title':
+    case 'meta':
+      return true;
+    case 'style':
+      return el.hasAttribute('data-precedence');
+    case 'script':
+      return el.hasAttribute('async') && el.hasAttribute('src');
+    case 'link':
+      return el.hasAttribute('data-precedence') || ['preload', 'modulepreload', 'preconnect', 'dns-prefetch'].includes(el.rel);
+    default:
+      return false;
+  }
+}
+
+function liftResourcePreamble(container) {
+  const head = container.ownerDocument?.head;
+  if (head == null || container === head) return;
+  while (isHoisted(container.firstChild)) head.appendChild(container.firstChild);
+}
+
 function finish(c, tag, owner) {
   const n = at(c);
   if (n === null || tag === 'form' || tag === 'button') return;
@@ -720,7 +926,8 @@ function claimAttributes(c, el, tag, props, svg, field, suppress, owner) {
       const want = name === 'style' ? null : attrOf(name, value, tag, svg);
       const attr = want !== null ? want[0] : attrName(name, svg);
       const text = name === 'style' ? (typeof value === 'object' && value !== null ? styleText(value) : String(value ?? '')) : want === null ? null : want[1] === true ? '' : want[1];
-      report(c, 'attribute', text === null ? `no ${attr}` : `${attr}="${short(text)}"`, describeAttr(el, attr), el, owner);
+      report(c, 'attribute', text === null ? `no ${attr}` : `${attr}="${short(text)}"`, describeAttr(el, attr), el, owner, session?.full ? 'none' : 'client-render');
+      if (session?.full) continue;
       if (value == null) el.removeAttribute(attr);
       else {
         if (name === 'style') el.removeAttribute('style');
@@ -828,21 +1035,24 @@ function claimSuspense(c, v, svg, owner, into) {
   const region = regionAt(c);
   if (region === null) return null;
   const [open, close] = region;
-  if (open.data === '$') {
+  if (open.data === '$?' && session?.full) {
     c.n = close.nextSibling;
-    removeRegion(open, close);
-    return built(() => fresh(v, KIND_COMPONENT, c.p, c.n, svg, owner, into));
+    return claimPendingBoundary(c, v, svg, owner, into, open, close);
   }
-  if (open.data !== '[]') return null;
-  const boundary = { open, close, inst: null, dead: false, waiting: false, s: c.s, session };
+  if (open.data === '$!' || open.data === '$?' || open.data === '$' && !session?.full) {
+    c.n = close.nextSibling;
+    if (open.data === '$!' && session?.full) recoverable(session.options, new Error('The server did not finish this Suspense boundary. Switched to client rendering.'));
+    removeRegion(open, close);
+    return built(() => mountComponent(v, c.p, c.n, svg, owner, into));
+  }
+  if (open.data !== '[]' && open.data !== '$') return null;
+  const boundary = { open, close, inst: null, dead: false, waiting: false, s: c.s, session, path: tree };
   const marks = queued();
   enter(c.p, open.nextSibling, close, c.s, boundary);
   let rn;
   let differed = false;
   try {
     rn = mountComponent(v, c.p, close, svg, owner, into);
-    // It names its ids as the server's did, whatever its content did (server.js useId).
-    boundaryIds(rn.inst);
     if (boundary.dead) dehydrate(boundary, rn.inst, marks);
     else {
       const inner = /** @type {NonNullable<typeof cur>} */ (cur);
@@ -853,7 +1063,32 @@ function claimSuspense(c, v, svg, owner, into) {
     leave();
     c.n = close.nextSibling;
   }
-  if (differed) renderAgain(rn.inst, open, close, marks, idsMark(rn.inst, 0));
+  if (differed) renderAgain(rn.inst, open, close, marks);
+  return rn;
+}
+
+// The script swaps this range before the client tries to claim its content.
+function claimPendingBoundary(c, v, svg, owner, into, open, close) {
+  const rn = mountComponent(v, c.p, close, svg, owner, into, true);
+  const inst = rn.inst;
+  const boundary = { open, close, inst, dead: false, waiting: false, s: c.s, session, path: tree };
+  const observer = new c.p.ownerDocument.defaultView.MutationObserver(() => {
+    if (open.data === '$?') return;
+    observer.disconnect();
+    if (open.data === '$') rehydrate(boundary);
+    else runInCommit(() => {
+      const parent = close.parentNode;
+      if (parent === null || inst.unmounted) return;
+      empty(inst, open, close);
+      inst.start = open;
+      inst.end = close;
+      renderInstance(inst);
+      inst.start = inst.end = null;
+      recoverable(boundary.session.options, new Error('The server did not finish this Suspense boundary. Switched to client rendering.'));
+    });
+  });
+  observer.observe(open, { characterData: true });
+  inst.rendered = [{ kind: KIND_OPAQUE, vnode: null, key: null, start: open, end: close, id: 0, list: null, dispose: () => observer.disconnect() }];
   return rn;
 }
 
@@ -908,14 +1143,11 @@ function rehydrate(boundary) {
   inst.rendered = NO_RNODES;
   inst.start = boundary.open;
   inst.end = boundary.close;
-  // Its content numbers its ids from the start again, as the server's did:
-  // what of it rendered before it suspended has gone (dehydrate).
-  if (inst._ids) inst._ids.n = 0;
   const claiming = claim;
-  runInCommit(() => {
+  withTree(boundary.path, () => runInCommit(() => {
     const marks = queued();
     let thrown = NOT_THROWN;
-    _setClaim(claimNode);
+    _setClaim(orderedClaim);
     let differed = false;
     const top = /** @type {NonNullable<typeof cur>} */ (cur);
     try {
@@ -937,10 +1169,10 @@ function rehydrate(boundary) {
     // It threw (no error boundary above took it): rendered again in the
     // browser between its markers, as an island is (recoverIsland).
     if (thrown !== NOT_THROWN) recoverIsland(inst, boundary.open, boundary.close, thrown, marks, boundary.session.onError, boundary.session.ownerPath);
-    else if (differed) renderAgain(inst, boundary.open, boundary.close, marks, idsMark(inst, 0));
+    else if (differed) renderAgain(inst, boundary.open, boundary.close, marks);
     inst.start = null;
     inst.end = null;
-  });
+  }));
   replaySubmits();
 }
 

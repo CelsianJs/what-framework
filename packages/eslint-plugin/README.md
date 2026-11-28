@@ -255,12 +255,15 @@ returns a value), and handing the accessor on is left alone: a prop
 ### `what/no-state-read-once`, `what/no-prop-read-once`, `what/no-cleanup-reads-live`
 
 A component runs once, so what its body reads outside JSX and outside a
-function is read once, where React reads it again on every render.
-what-compiler reports these shapes at build time (`ERR_STATE_READ_ONCE`,
-`ERR_PROP_READ_ONCE`, `ERR_CLEANUP_READS_LIVE`); these rules report them where
-the compiler does not build, in JSX on the automatic runtime (the islands
-template) and in `h()` code, so `recommended` and `strict` turn them on and
-`compiler` leaves them to the compiler:
+function is read once, where React reads it again on every render. In code
+what-compiler builds, a return decided by a prop or by state follows it (the
+compiler lowers it to the branch it means), and a `useEffect` cleanup sees the
+values of the run that made it; the compiler reports at build time the shapes
+it cannot lower (`ERR_STATE_READ_ONCE`, `ERR_PROP_READ_ONCE`,
+`ERR_CLEANUP_READS_LIVE`). These rules report the shapes where the compiler
+does not build, in JSX on the automatic runtime (the islands template) and in
+`h()` code, where they still read once, so `recommended` and `strict` turn
+them on and `compiler` leaves them to the compiler:
 
 - `no-state-read-once`: a return decided by the component's own state, or a
   value derived from it in the body and shown in JSX.

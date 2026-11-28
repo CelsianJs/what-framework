@@ -148,7 +148,8 @@ export async function renderChunks(write) {
 
 Consume a stream once, one way. It is not a promise: for the whole page as one
 settled string (caches, ISR, crawlers), use `renderDocument` or
-`renderToStringAsync`. Options: `nonce` (set on every script), `noScripts` (no
+`renderToStringAsync`. Options: `nonce` (set on every script, what-react's
+form capture script included), `noScripts` (no
 inline scripts; the client entry calls what-core's `applyStreamedBoundaries()`
 before hydrating), `signal` (abort), `onError` (called for every error the
 render contains or fails on), `loaderData`, `request`, `response` (a

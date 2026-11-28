@@ -260,10 +260,8 @@ function generatePackageJson(packageName, { reactCompat, cssApproach, template }
     deps['what-core'] = whatVersionRange;
     // Include zustand as a demo React library
     deps['zustand'] = '^5.0.0';
-    // React's own types: what `import ... from 'react'` means to tsc in a
-    // React file written in TypeScript (the file's first line,
-    // /** @jsxImportSource react */, selects them for its JSX; tsconfig's
-    // jsxImportSource stays What's, for native files).
+    // The referenced TypeScript project checks React JSX with React's types.
+    scripts.typecheck = 'tsc --build';
     devDeps['@types/react'] = '^19.0.0';
     devDeps['@types/react-dom'] = '^19.0.0';
   }
@@ -339,7 +337,7 @@ function generateViteConfig({ reactCompat, cssApproach }) {
   plugins.push('what()');
   if (reactCompat) {
     imports.push(`import { reactCompat } from 'what-react/vite';`);
-    plugins.push('reactCompat()');
+    plugins.push("reactCompat({ react: ['src/react/'] })");
   }
 
   // MCP DevTools — auto-injects devtools client in dev mode for AI agent debugging
@@ -608,12 +606,12 @@ mount(<App />, '#app');
 }
 
 // The React template: a native What app (what-compiler) that uses a React
-// library. main.jsx is native; BearCounter.jsx calls zustand's hook, so
+// library. main.jsx is native; react/BearCounter.tsx calls zustand's hook, so
 // what-react's plugin makes it a React file, and <BearCounter /> in the
 // native App becomes a React island (what-react's MIXED.md).
 function generateMainWithReactCompat({ cssApproach }) {
   const header = `import { mount, signal } from 'what-framework';
-import { BearCounter } from './BearCounter.jsx';
+import { BearCounter } from './react/BearCounter';
 `;
   const note = `// App is a native What component: it runs once, and {count()} updates only
 // that text. BearCounter is a React component (its file calls zustand's
@@ -749,18 +747,18 @@ mount(<App />, '#app');
 `;
 }
 
-// src/BearCounter.jsx of the React template: a React file, written as any
+// src/react/BearCounter.tsx of the React template: a React file, written as any
 // React component is.
 function generateBearCounter({ cssApproach }) {
-  const store = `/** @jsxImportSource react */
-import { create } from 'zustand';
+  const store = `import { create } from 'zustand';
 
-// zustand is a React library. This file calls its hook, so it is a React
-// file: its components follow React's rules (hooks return values, the
-// component re-renders when its state changes). The first line says so too.
-// A .jsx file does not need it; in a .tsx file it is what makes tsc check
-// the JSX with React's types (ChangeEvent, CSSProperties, refs).
-export const useStore = create((set) => ({
+type BearStore = {
+  bears: number;
+  increase: () => void;
+  reset: () => void;
+};
+
+export const useStore = create<BearStore>()((set) => ({
   bears: 0,
   increase: () => set((state) => ({ bears: state.bears + 1 })),
   reset: () => set({ bears: 0 }),
@@ -978,9 +976,9 @@ function generateReadme(packageName, { reactCompat, cssApproach, template }) {
 
   if (reactCompat) {
     notes += `
-- React libraries work through \`what-react\`. Your files stay native What; a file that imports \`react\` or calls a React library's hook (like \`src/BearCounter.jsx\`) is a React file, and its components render as React islands inside native ones. See what-react's MIXED.md.
+- React libraries work through \`what-react\`. Your files stay native What; a file that imports \`react\` or calls a React library's hook (like \`src/react/BearCounter.tsx\`) is a React file, and its components render as React islands inside native ones. See what-react's MIXED.md.
 - The \`what-react/vite\` plugin points every \`react\` import at what-react, in \`vite\`, \`vite build\` and a server build. A React library needs no entry in \`vite.config.js\`.
-- TypeScript: start a React file (\`.tsx\`) with \`/** @jsxImportSource react */\`, as \`src/BearCounter.jsx\` does. \`tsc\` then checks its JSX with React's types (\`@types/react\` is installed); every other file is checked with What's.`;
+- TypeScript: put React .tsx files under \`src/react/\` and run \`npm run typecheck\`. TypeScript checks that directory with React's JSX types and other files with What's.`;
   }
 
   if (cssApproach === 'tailwind') {
@@ -2621,17 +2619,21 @@ renders in the browser. Pages are listed in \`routes\` in \`src/entry-server.js\
         ? `This is the SPA template with React libraries. Components run ONCE: Vite +
 \`what-compiler\` compile the JSX of native files into fine-grained DOM operations.
 \`what-react\` runs React libraries, and a file is a React file when it imports \`react\`
-or calls a hook it imports from a React package (\`src/BearCounter.jsx\` calls zustand's
+or calls a hook it imports from a React package (\`src/react/BearCounter.tsx\` calls zustand's
 \`useStore\`). In a React file, components follow React's rules: hooks return values and
 the component re-renders. A React component used as a tag in a native file renders as a
 React island: its props are values, built again when a signal they read changes, and its
-React state survives. Keep React hooks in React files; native files use \`signal()\`.
-A React file written in TypeScript (\`.tsx\`) starts with \`/** @jsxImportSource react */\`:
-\`tsc\` then checks its JSX with React's types, and every other file with What's.
+React state survives. A component a native file makes with a React package
+(\`const Pill = styled('span')({ color: 'blue' })\`) is a React island too, a native component
+handed to a React package as a prop (\`components={{ a: Link }}\`) renders natively, and JSX
+passed to a React package's function (\`toast.custom(() => <b>…</b>)\`) is React elements.
+Keep React hooks in React files; native files use \`signal()\`.
+Put React TypeScript files in \`src/react/\` and run \`npm run typecheck\`.
+TypeScript checks React JSX there and What JSX in the rest of the app.
 
 \`\`\`jsx
 // src/main.jsx (native)
-import { BearCounter } from './BearCounter.jsx';
+import { BearCounter } from './react/BearCounter';
 function App() {
   const count = signal(0, 'count');
   return <main><output>{count()}</output><BearCounter /></main>;
@@ -2729,11 +2731,33 @@ Run \`npm run dev\`, open the app, then use the live \`what_*\` tools below. \`w
       esModuleInterop: true,
       resolveJsonModule: true,
       isolatedModules: true,
+      ...(reactCompat ? { incremental: true, tsBuildInfoFile: 'node_modules/.cache/what-native.tsbuildinfo' } : {}),
       // what-react/mixed: React components type-check as tags in native files.
       ...(isFullstack ? {} : { types: reactCompat ? ['vite/client', 'what-react/mixed'] : ['vite/client'] }),
     },
     include: ['src'],
+    ...(reactCompat ? { exclude: ['src/react'], references: [{ path: './src/react' }] } : {}),
   }, null, 2) + '\n');
+  if (reactCompat) {
+    const reactDir = resolve(root, 'src', 'react');
+    mkdirSync(reactDir, { recursive: true });
+    writeFileSync(resolve(reactDir, 'tsconfig.json'), JSON.stringify({
+      extends: '../../tsconfig.json',
+      compilerOptions: {
+        jsx: 'react-jsx',
+        jsxImportSource: 'react',
+        types: ['vite/client', 'react'],
+        composite: true,
+        noEmit: false,
+        emitDeclarationOnly: true,
+        rootDir: '.',
+        outDir: '../../node_modules/.cache/what-react-types',
+        tsBuildInfoFile: '../../node_modules/.cache/what-react.tsbuildinfo',
+      },
+      include: ['**/*'],
+      exclude: [],
+    }, null, 2) + '\n');
+  }
 
   // .vscode
   mkdirSync(resolve(root, '.vscode'), { recursive: true });
@@ -2759,7 +2783,7 @@ Run \`npm run dev\`, open the app, then use the live \`what_*\` tools below. \`w
   } else {
     // src/main.jsx
     writeFileSync(resolve(root, 'src', 'main.jsx'), generateMainJsx(options));
-    if (reactCompat) writeFileSync(resolve(root, 'src', 'BearCounter.jsx'), generateBearCounter(options));
+    if (reactCompat) writeFileSync(resolve(root, 'src', 'react', 'BearCounter.tsx'), generateBearCounter(options));
 
     // src/styles.css
     if (reactCompat && cssApproach === 'none') {

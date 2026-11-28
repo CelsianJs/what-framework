@@ -75,8 +75,8 @@ interface WhatEventHandlers<T extends EventTarget = Element> {
 
 interface WhatHTMLAttributes<T extends EventTarget = Element> extends WhatEventHandlers<T> {
   children?: VNodeChild;
-  /** Component-list reconciliation key. */
-  key?: string | number;
+  /** A list row's key; outside a list, a new value builds the element again. A signal (`key={id}`) can change where the element is made once. */
+  key?: Reactive<string | number>;
   ref?: ((el: any) => void) | { current: any };
 
   class?: Reactive<string>;

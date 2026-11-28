@@ -14,7 +14,8 @@ import { createRequire } from 'module';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { mixedJsx, isReactPackage } from './mixed-plugin.js';
+import { mixedJsx, isReactPackage, loadBabel, parserPlugins } from './mixed-plugin.js';
+import { addRefresh, REFRESH_RUNTIME } from './refresh-transform.js';
 
 // What the plugin itself replaces, and so keeps out of Vite's dependency
 // pre-bundling in development. No list of React libraries is kept: every
@@ -294,18 +295,21 @@ function isNoExternal(noExternal, name) {
  *   hydrates its React islands by adopting the server's HTML (MIXED.md, Server rendering).
  *   The plugin installs it in the modules what-compiler compiles for hydration; off, an
  *   island renders in the browser and replaces the server's HTML.
+ * @param {boolean} [options.refresh=true] - Fast Refresh in the dev server: an edit to a React
+ *   file renders its components again with the new code and keeps their state
+ *   (MIXED.md, "Fast Refresh"). Off, the edit reloads the page.
  * @returns {import('vite').Plugin[]}
  */
 export function reactCompat(options = {}) {
   const { exclude = [], autoDetect = true, mixed = 'auto', hydrateIslands = true } = options;
   let mixedOn = false;
-  const mixedPlugin = mixedJsx({ react: options.react });
+  const mixedPlugin = mixedJsx({ react: options.react, refresh: options.refresh });
   const mixedTransform = mixedPlugin.transform;
   const mixedHot = mixedPlugin.handleHotUpdate;
-  mixedPlugin.transform = async function (code, id) {
-    return mixedOn ? mixedTransform.call(this, code, id) : null;
+  mixedPlugin.transform = async function (code, id, opts) {
+    return mixedOn ? mixedTransform.call(this, code, id, opts) : null;
   };
-  mixedPlugin.handleHotUpdate = function (ctx) {
+  mixedPlugin.handleHotUpdate = async function (ctx) {
     return mixedOn ? mixedHot.call(this, ctx) : undefined;
   };
 
@@ -322,6 +326,31 @@ export function reactCompat(options = {}) {
   let building = false;
   /** @type {unknown} */
   let noExternal = [];
+  let root = process.cwd();
+  // Full compat: Fast Refresh for every React file (mixed mode adds it as it
+  // lowers a React file's JSX), with the Babel what-react can load.
+  let refresh = false;
+  /** @type {any} */
+  let babel = null;
+
+  // Full compat: a React file the browser asks for, with Fast Refresh added
+  // (refresh-transform.js). Its JSX stays, for Vite's own transform.
+  const refreshTransform = (code, id) => {
+    const file = id.split('?')[0];
+    if (!/\.[jt]sx$/.test(file) || file.includes('/node_modules/') || file.startsWith('\0')) return null;
+    let ast;
+    try {
+      ast = babel.parseSync(code, { filename: file, configFile: false, babelrc: false, sourceType: 'module', parserOpts: { plugins: parserPlugins(file) } });
+    } catch {
+      return null; // Vite's own transform reports the syntax error
+    }
+    if (!addRefresh(babel, ast, { code, moduleId: path.relative(root, file).split(path.sep).join('/') })) return null;
+    const out = babel.transformFromAstSync(ast, code, {
+      filename: file, configFile: false, babelrc: false, sourceMaps: true, cloneInputAst: false, retainLines: true,
+      parserOpts: { plugins: parserPlugins(file) },
+    });
+    return { code: out.code, map: out.map };
+  };
 
   return [{
     name: 'what-react-compat',
@@ -355,8 +384,15 @@ export function reactCompat(options = {}) {
         exactAlias('react/jsx-dev-runtime', 'what-react/jsx-dev-runtime'),
         exactAlias('react/compiler-runtime', 'what-react/compiler-runtime'),
         exactAlias('react-dom/client', 'what-react/dom'),
+        exactAlias('react-dom/server', 'what-react/dom/server'),
+        exactAlias('react-dom/server.browser', 'what-react/dom/server'),
+        exactAlias('react-dom/server.node', 'what-react/dom/server'),
+        exactAlias('react-dom/server.edge', 'what-react/dom/server'),
+        exactAlias('react-dom/static', 'what-react/dom/static'),
         exactAlias('react-dom', 'what-react/dom'),
         exactAlias('react', 'what-react'),
+        // Vite installs the selected hydration tier in its compiled modules.
+        ...(mixedOn ? [exactAlias('what-react/mixed', path.join(compatDir, 'src', 'mixed.js'))] : []),
         // use-sync-external-store shims (needed by react-redux, zustand
         // internals). with-selector is a file of what-react that no export
         // names; it imports the package's index.js as a sibling, which is the
@@ -415,10 +451,22 @@ export function reactCompat(options = {}) {
       building = config.command === 'build';
       ssrBuild = building && Boolean(config.build && config.build.ssr);
       noExternal = config.ssr ? config.ssr.noExternal : [];
+      root = config.root;
+      refresh = !mixedOn && serving && options.refresh !== false && config.isProduction !== true && !(config.server && config.server.hmr === false);
+      if (refresh) {
+        try {
+          babel = loadBabel(root);
+        } catch {
+          refresh = false;
+          config.logger.warn('[what-react] Fast Refresh needs @babel/core, which is not installed: an edit to a React file reloads the page. Install @babel/core to keep state across edits.');
+        }
+      }
       console.log(`\n  ⚡ what-react compat active${mixedOn ? ' (mixed: native What files and React files)' : ''}\n`);
     },
 
     resolveId(id, importer, opts) {
+      // Fast Refresh's runtime, beside the what-react the app uses.
+      if (id === REFRESH_RUNTIME) return path.join(compatDir, 'src', 'refresh.js');
       // A client build has no use for an island's server render: mixed.js
       // reaches server.js only where what-core renders on the server, so a
       // build for the browser gets a stand-in, and its bundle does not carry
@@ -435,8 +483,9 @@ export function reactCompat(options = {}) {
       return id === SERVER_STUB ? SERVER_STUB_CODE : null;
     },
 
-    // A CommonJS module in a dev-server render (see commonJsToEsm).
     async transform(code, id, opts) {
+      if (refresh && !isServerResolve(this, opts)) return refreshTransform(code, id);
+      // A CommonJS module in a dev-server render (see commonJsToEsm).
       if (!serving || !opts || !opts.ssr) return null;
       const file = id.split('?')[0];
       if (!file.includes('/node_modules/') || !/\.c?js$/.test(file)) return null;

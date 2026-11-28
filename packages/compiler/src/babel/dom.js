@@ -18,7 +18,7 @@ import {
 } from './reactivity.js';
 import { enterJsxRoot } from './jsx-root.js';
 import { bindingMetadata, componentMetadata } from './dev-metadata.js';
-import { findMappedJsx, keyIndex, listSlot, liveKey, readItemThroughAccessor, rowField, rowItemUnread, withItem } from './lists.js';
+import { findMappedJsx, islandKey, keyIndex, listSlot, liveKey, readItemThroughAccessor, rowField, rowItemUnread, withItem } from './lists.js';
 import { hasNoSelectorPragma, lowerRowSelectors } from './auto-selector.js';
 
 
@@ -1773,7 +1773,11 @@ function transformComponentFineGrained(path, state) {
     // Hydratable output's component call takes the JSX's number before its
     // development location (below); an island has none, as on the server.
     if (islandMeta) islandArgs.push(...(state.hydratable ? [t.unaryExpression('void', t.numericLiteral(0))] : []), islandMeta);
-    return t.callExpression(helper(state, '_$createComponent'), islandArgs);
+    const island = t.callExpression(helper(state, '_$createComponent'), islandArgs);
+    // A key that can change builds the island again, as a component's does
+    // (lists.js islandKey); the new island hydrates by its trigger.
+    const key = islandKey(node, clientDirective.type, state);
+    return key === null ? island : t.callExpression(helper(state, '_$keyed'), [t.arrowFunctionExpression([], key), t.arrowFunctionExpression([], island)]);
   }
 
   // Regular component — use _$createComponent to instantiate, component runs once.
@@ -3135,6 +3139,7 @@ const RENDER_IMPORTS = [
   ['_$retype', '_$retype'],
   ['_$memo', '_$memo'],
   ['_$lazyMemo', '_$lazyMemo'],
+  ['_$untrack', 'untrack'],
   ['_$keyed', '_$keyed'],
   ['_$Island', '_$Island'],
   ['_$buildDiagnostics', '_$buildDiagnostics'],

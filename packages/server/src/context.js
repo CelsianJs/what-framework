@@ -96,6 +96,10 @@ export function createRenderContext(loaderData, { signal, request, response: giv
     // redirects below: what-router renders below it when the app set no
     // base of its own (the request handler's and exportStatic's `basePath`).
     base: response._base,
+    // The nonce of a Content Security Policy the render's scripts carry
+    // (a renderer's `nonce` option, stream.js startRender).
+    /** @type {string | undefined} */
+    nonce: undefined,
     owner,
     /** @param {unknown} [reason] */
     abort(reason) {

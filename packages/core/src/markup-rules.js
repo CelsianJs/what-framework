@@ -90,9 +90,16 @@ const DEFAULT_ATTRIBUTES = /* @__PURE__ */ new Map([
   ['defaultSelected', 'selected'],
 ]);
 
+// SVG's XLink and XML attributes in React's spelling (`xlinkHref`, `xmlLang`):
+// markup writes them under their qualified names (`xlink:href`, `xml:lang`),
+// which the HTML parser places in their namespaces inside <svg>. Written as
+// they are, they parse as `xlinkhref`, which no browser reads. `xmlns` and
+// `xmlnsXlink` are declarations, not one of these.
+const XML_PROP = /^(xlink|xml)([A-Z])/;
+
 /** The attribute `prop` is written as in markup (server HTML, a compiled template). */
 export function markupName(prop) {
-  return DEFAULT_ATTRIBUTES.get(prop) || attributeName(prop);
+  return DEFAULT_ATTRIBUTES.get(prop) || attributeName(prop).replace(XML_PROP, (_, prefix, first) => prefix + ':' + first.toLowerCase());
 }
 
 // --- Form fields ---

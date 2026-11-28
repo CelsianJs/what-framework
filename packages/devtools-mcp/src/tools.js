@@ -28,6 +28,7 @@ const EVENT_TYPES = {
   suspense: ['suspense:waiting', 'suspense:revealed', 'suspense:disposed'],
   hydration: ['hydration:complete'],
   action: ['action'],
+  hmr: ['hmr:update'],
 };
 
 export function sourceFields(entry) {
@@ -161,6 +162,11 @@ export function formatEvent(entry, names) {
     case 'diagnostic': return `#${seq} ${data.code}${data.count > 1 ? ` ×${data.count}` : ''} ${pageText(data.message, 200)}`;
     case 'action':
       return `#${seq} action ${pageText(data.name, 160)} ${data.outcome === 'ok' ? 'ok' : 'error'}`;
+    case 'hmr:update': {
+      const built = (data.components || []).map((name) => `<${pageText(name, 80)}>`).join(', ');
+      const failed = (data.failed || []).map((f) => `<${pageText(f.component, 80)}>: ${pageText(f.message, 160)}`).join('; ');
+      return `#${seq} hot update ${(data.files || []).map((f) => pageText(f, 120)).join(', ')}: ${built || 'no component changed'} built again in ${data.instances} place${data.instances === 1 ? '' : 's'} (${data.ms} ms)${failed ? `, not applied ${failed}` : ''}`;
+    }
     case 'page:connected': return `#${seq} page connected`;
     case 'page:reconnected': return `#${seq} page reconnected (events while disconnected are missing)`;
     case 'page:closed': return `#${seq} page closed`;
@@ -711,7 +717,7 @@ export function registerTools(server, bridge) {
     'What happened, without waiting: events after a cursor, oldest first (includes async, transitions, optimistic overlays, Suspense and hydration) (writes with their writer, effect runs with their cause, mounts, diagnostics, errors, page loads). Pass after = the seq or since from an earlier answer. more:true means call again with after = next; reading from next never repeats or skips.',
     {
       after: z.number().optional().describe('Return events with seq greater than this (default: the oldest kept)'),
-      types: z.array(z.enum(['diagnostic', 'error', 'write', 'run', 'mount', 'lifecycle', 'page', 'async', 'transition', 'optimistic', 'suspense', 'hydration', 'action'])).optional()
+      types: z.array(z.enum(['diagnostic', 'error', 'write', 'run', 'mount', 'lifecycle', 'page', 'async', 'transition', 'optimistic', 'suspense', 'hydration', 'action', 'hmr'])).optional()
         .describe('Only these kinds (default: all)'),
       limit: z.number().optional().default(50).describe('Max events (default 50, max 500)'),
       session: sessionParam(z),
@@ -742,7 +748,7 @@ export function registerTools(server, bridge) {
         invalidated: Array.isArray(data.invalidated) ? data.invalidated.map((key) => pageText(key, 200)) : [],
         revalidated: Array.isArray(data.revalidated) ? data.revalidated.map((path) => pageText(path, 200)) : [],
       }));
-      const hasPageText = actions.length || events.some((e) => e.event === 'diagnostic' || e.event === 'error:captured');
+      const hasPageText = actions.length || events.some((e) => e.event === 'diagnostic' || e.event === 'error:captured' || e.event === 'hmr:update');
 
       return ok({
         next: more ? events[events.length - 1].seq : seq,

@@ -15,10 +15,12 @@ import {
   _domNodes,
   _canFlushSynchronously,
   _getCurrentInstance,
+  claim,
 } from './runtime.js';
 import { _thrownMessage, __DEV__ } from 'what-core/internal';
 import { useFormStatus, useActionState, _islandIds } from './hooks.js';
 import { createElement } from './index.js';
+import { claimRoot } from './hydrate.js';
 
 // ---- createRoot (React 18) ----
 
@@ -41,17 +43,10 @@ export function createRoot(container) {
 }
 
 // ---- hydrateRoot ----
-// No hydration in full compat: the server's HTML (React's own server render,
-// which writes what-react's islands' markers nowhere) is replaced by a client
-// render. React's options that apply to that are honoured: identifierPrefix
-// (useId gives React's client ids, `_<prefix>r_<n>_`) and
-// onRecoverableError, called once, as React calls it when it renders a root
-// again, when what the client rendered is not the server's HTML (comments
-// aside).
-
 let clientIds = 0;
 
 function prefixedId(inst) {
+  if (claim !== null) return '';
   for (let p = inst; p != null; p = p.parent) {
     if (p._idPrefix !== undefined) return '_' + p._idPrefix + 'r_' + (clientIds++).toString(32) + '_';
   }
@@ -63,22 +58,28 @@ function IdPrefix(props) {
   return props.children;
 }
 
-const markup = (container) => container.innerHTML.replace(/<!--[\s\S]*?-->/g, '');
-
 export function hydrateRoot(container, initialChildren, options) {
-  const root = createRoot(rootContainer(container, 'hydrateRoot'));
+  let pending = true;
+  let early = false;
+  const root = _createRoot(rootContainer(container, 'hydrateRoot'), (node, element, svg, owner) => claimRoot(node, element, svg, owner, options, early));
   const prefix = options != null ? options.identifierPrefix : undefined;
-  if (prefix != null) {
-    _islandIds(prefixedId);
-    const render = root.render;
-    root.render = (element) => render(createElement(IdPrefix, { prefix: String(prefix) }, element));
-  }
-  const server = markup(container);
-  root.render(initialChildren);
-  const onRecoverableError = options != null ? options.onRecoverableError : undefined;
-  if (typeof onRecoverableError === 'function' && markup(container) !== server) {
-    onRecoverableError(new Error('Hydration failed because the server rendered HTML didn\'t match the client. As a result this tree will be regenerated on the client.'));
-  }
+  if (prefix != null) _islandIds(prefixedId);
+  const wrap = (element) => prefix == null ? element : createElement(IdPrefix, { prefix: String(prefix) }, element);
+  const { render, unmount } = root;
+  root.render = (element) => {
+    if (pending) early = true;
+    pending = false;
+    render(wrap(element));
+  };
+  root.unmount = () => {
+    pending = false;
+    unmount();
+  };
+  queueMicrotask(() => {
+    if (!pending) return;
+    pending = false;
+    render(wrap(initialChildren));
+  });
   return root;
 }
 
@@ -178,14 +179,8 @@ export function requestFormReset(form) {
   if (form && typeof form.reset === 'function') form.reset();
 }
 
-// Resource hints: React writes <link> tags for these. They only tune loading,
-// so here they do nothing.
-export function preload() {}
-export function preloadModule() {}
-export function preinit() {}
-export function preinitModule() {}
-export function preconnect() {}
-export function prefetchDNS() {}
+import { preload, preloadModule, preinit, preinitModule, preconnect, prefetchDNS } from './resources.js';
+export { preload, preloadModule, preinit, preinitModule, preconnect, prefetchDNS };
 
 // ---- Version ----
 export const version = '18.3.1';

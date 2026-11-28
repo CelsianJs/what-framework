@@ -551,10 +551,8 @@ export function deferPlacedProps(fnPath, state) {
   const param = params[0];
   const rendersJsx = containsJsx(fnPath.node);
   const builds = rendersJsx ? JSX : componentWithoutJsx(fnPath, state);
-  if (builds === null) {
-    warnDelegatedRender(fnPath, state);
-    return;
-  }
+  if (builds !== H && builds !== PROP) warnDelegatedRender(fnPath, state);
+  if (builds === null) return;
   if (builds !== PROP) warnBranchedReturn(fnPath, state);
   // A component that renders JSX or calls h() reads a destructured prop as
   // `props.<key>` where it is used, so a binding or an h() thunk over it
@@ -960,12 +958,13 @@ export function readPropFields(path, state) {
 // Two more call What's h() and so render as one with no name of a component:
 // a function a factory returns (`const Make = () => ({ value }) => h(…)`)
 // and a hook handed props (`function useLook({ value }) { return h(…); }`).
-const JSX = 1, H = 2, PROP = 3;
+const JSX = 1, H = 2, PROP = 3, CALL = 4;
 
 /** How a function with no JSX renders as a component (H, PROP), else null. */
 function componentWithoutJsx(fnPath, state) {
   if (state.frameworkFile) return null;
   if (callsWhatH(fnPath)) return namedAsComponent(fnPath) || returnedByFunction(fnPath) || /^use[A-Z]/.test(componentName(fnPath)) ? H : null;
+  if (handsHelperProps(fnPath, state)) return CALL;
   return namedAsComponent(fnPath) && returnsProp(fnPath) ? PROP : null;
 }
 
@@ -1158,7 +1157,10 @@ function propReader(fnPath) {
   return (node) => t.isIdentifier(node) && names.has(node.name) && fnPath.scope.getBinding(node.name)?.kind === 'param' ? node.name : null;
 }
 
-// The first prop `node` reads, outside a function written in it.
+/**
+ * The first prop `node` reads, outside a function written in it.
+ * @returns {string | null}
+ */
 function propReadIn(node, read) {
   let found = null;
   const visit = (n) => {
@@ -1181,27 +1183,330 @@ function warnBranchedReturn(fnPath, state) {
   if (process.env.NODE_ENV === 'production' || state.ssr || !isComponentFunction(fnPath)) return;
   const read = propReader(fnPath);
   if (read === null) return;
-  const body = fnPath.node.body;
-  const tests = [];
-  const branch = (expr) => {
-    while (t.isParenthesizedExpression(expr) || t.isTSAsExpression(expr) || t.isTSNonNullExpression(expr)) expr = expr.expression;
-    if (t.isConditionalExpression(expr)) tests.push(expr.test);
-    else if (t.isLogicalExpression(expr)) tests.push(expr.left);
-  };
-  if (!t.isBlockStatement(body)) branch(body);
-  else {
-    for (const stmt of body.body) {
-      if (t.isReturnStatement(stmt)) branch(stmt.argument);
-      else if (t.isIfStatement(stmt) && containsReturn(stmt)) tests.push(stmt.test);
-    }
-  }
-  for (const test of tests) {
+  for (const test of returnTests(fnPath.node.body)) {
     const name = propReadIn(test, read);
     if (name === null) continue;
     warnReadOnce(fnPath, state, test, name, 'it decides what the component returns, and the component runs once',
       'branch where it renders, `<>{() => (cond ? <A /> : <B />)}</>` or `<Show when={…}>`, with h() `() => (cond ? h(…) : null)`');
     return;
   }
+}
+
+// --- A branch a component returns ---
+// `function Badge({ value }) { if (!value) return null; return <i>{value}</i>; }`
+// and `return value ? <i>{value}</i> : null` decide what the component returns
+// from a prop, as React code does. A component runs once, so the branch it
+// took first would stay. So the body, from the first statement whose return
+// depends on a prop or on the component's own state (liveReader), is
+// lowered to the branch it means, the one `<>{value ? <i>{value}</i> : null}</>`
+// is: `if (T) return A; …; return B` reads `T ? A : B`, with the statements
+// between two returns in their branch. The condition is memoized and a branch
+// is built when it is shown, as <Show> builds its children, so an update
+// inside the shown branch is fine-grained. The code before that statement
+// runs once, when the component does; the statements of a branch run each time
+// it is shown, untracked, so their hooks and signals are made again then, and
+// a value they compute is that moment's. A `switch` whose cases all return is
+// lowered the same way. A shape this cannot lower keeps ERR_PROP_READ_ONCE or
+// ERR_STATE_READ_ONCE: a return in a loop or a `try`, a `var`, a `break` out
+// of a `switch`, an arm that runs on into code another arm runs too, and h()
+// code, which does not compile.
+
+/** Lower the branch the component `fnPath` returns, when it depends on a prop or on its state. */
+export function lowerLiveReturns(fnPath, state) {
+  if (state.frameworkFile || fnPath.node.async || fnPath.node.generator || !isComponentFunction(fnPath) || isRowFunction(fnPath, state) || !containsJsx(fnPath.node)) return;
+  const live = liveReader(fnPath);
+  if (live === null) return;
+  const body = fnPath.node.body;
+  if (!t.isBlockStatement(body)) {
+    const expr = unwrapExpr(body);
+    if ((t.isConditionalExpression(expr) || t.isLogicalExpression(expr)) && liveTest(expr, live)) {
+      fnPath.node.body = branchFragment(body);
+      fnPath.scope.crawl();
+    }
+    return;
+  }
+  const start = body.body.findIndex((s) => holdsReturn(s) && branchTests(s).some((test) => readsLive(test, live)));
+  if (start === -1) return;
+  const prefix = body.body.slice(0, start);
+  const tail = body.body.slice(start);
+  // A function declared after a return is hoisted: it stays where the code
+  // before the branch can call it.
+  const hoisted = tail.filter((s) => t.isFunctionDeclaration(s));
+  const moved = tail.filter((s) => !t.isFunctionDeclaration(s));
+  if (!movable(fnPath, moved)) return;
+  const arm = state.ssr
+    ? (stmts) => t.callExpression(t.arrowFunctionExpression([], t.blockStatement(stmts)), [])
+    : (stmts) => t.callExpression(helper(state, '_$untrack'), [t.arrowFunctionExpression([], t.blockStatement(stmts))]);
+  const lowered = lowerTail(moved, arm);
+  if (lowered === null) return;
+  body.body = [...prefix, ...hoisted, t.returnStatement(isBranch(lowered) ? branchFragment(lowered) : lowered)];
+  fnPath.scope.crawl();
+}
+
+// What's data hooks, whose result is an object of accessors (`data()`,
+// `isLoading()`, `error()`).
+const DATA_HOOKS = new Set(['useQuery', 'useSWR', 'useInfiniteQuery', 'useFetch']);
+
+// What the lowering reads as live: a read of a prop (a name the parameter
+// list or the body destructures from the props, `props.<key>`, an alias
+// `const v = props.value`), a call of one of the component's state
+// accessors, and a call of an accessor of a data hook's result
+// (`const { isLoading } = useSWR(…)`, `const q = useQuery(…)` with
+// `q.isLoading()`). `children`, a route's `params` and `route` are not:
+// reading children builds them, and a page is built again for other params.
+function liveReader(fnPath) {
+  const param = fnPath.node.params[0];
+  const props = t.isIdentifier(param) && fnPath.scope.getBinding(param.name)?.kind === 'param' ? param.name : null;
+  const names = new Set();
+  const accessors = stateAccessors(fnPath);
+  const results = new Set();
+  const add = (pattern) => {
+    for (const p of pattern.properties) {
+      const key = t.isRestElement(p) ? null : propertyName(p.key, p.computed);
+      if (key === null || UNREPORTED_PROPS.has(key)) continue;
+      for (const name of collectNames(p.value)) names.add(name);
+    }
+  };
+  if (t.isObjectPattern(param)) add(param);
+  for (const stmt of t.isBlockStatement(fnPath.node.body) ? fnPath.node.body.body : []) {
+    if (!t.isVariableDeclaration(stmt, { kind: 'const' })) continue;
+    for (const decl of stmt.declarations) {
+      if (t.isCallExpression(decl.init) && DATA_HOOKS.has(importedWhatName(fnPath, decl.init.callee) ?? '')) {
+        if (t.isIdentifier(decl.id)) results.add(decl.id.name);
+        else if (t.isObjectPattern(decl.id)) for (const p of decl.id.properties) if (t.isObjectProperty(p) && t.isIdentifier(p.value)) accessors.add(p.value.name);
+      } else if (props !== null && t.isObjectPattern(decl.id) && t.isIdentifier(decl.init, { name: props })) add(decl.id);
+      else if (props !== null && t.isIdentifier(decl.id) && (t.isMemberExpression(decl.init) || t.isOptionalMemberExpression(decl.init))) {
+        let root = decl.init;
+        while (t.isMemberExpression(root) || t.isOptionalMemberExpression(root)) root = root.object;
+        const first = firstKey(decl.init);
+        if (t.isIdentifier(root, { name: props }) && first !== null && !UNREPORTED_PROPS.has(first)) names.add(decl.id.name);
+      }
+    }
+  }
+  if (props === null && names.size === 0 && accessors.size === 0 && results.size === 0) return null;
+  return (node) => {
+    if (t.isIdentifier(node)) return names.has(node.name) && fnPath.scope.getBinding(node.name)?.scope === fnPath.scope;
+    if ((t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) && props !== null && t.isIdentifier(node.object, { name: props })) {
+      const key = propertyName(node.property, node.computed);
+      return key !== null && !UNREPORTED_PROPS.has(key) && fnPath.scope.getBinding(props)?.kind === 'param';
+    }
+    if (!t.isCallExpression(node) || node.arguments.length > 0) return false;
+    if (t.isIdentifier(node.callee)) return accessors.has(node.callee.name);
+    return t.isMemberExpression(node.callee) && !node.callee.computed && t.isIdentifier(node.callee.object) && results.has(node.callee.object.name);
+  };
+}
+
+function readsLive(node, live) {
+  return propReadIn(node, (n) => (live(n) ? '' : null)) !== null;
+}
+
+function unwrapExpr(expr) {
+  while (t.isParenthesizedExpression(expr) || t.isTSAsExpression(expr) || t.isTSSatisfiesExpression(expr) || t.isTSNonNullExpression(expr)) expr = expr.expression;
+  return expr;
+}
+
+// Whether the conditional or logical expression decides on a live value.
+function liveTest(expr, live) {
+  return readsLive(t.isConditionalExpression(expr) ? expr.test : expr.left, live);
+}
+
+function isBranch(expr) {
+  const inner = unwrapExpr(expr);
+  return t.isConditionalExpression(inner) || t.isLogicalExpression(inner);
+}
+
+function branchFragment(expr) {
+  return t.jsxFragment(t.jsxOpeningFragment(), t.jsxClosingFragment(), [t.jsxExpressionContainer(expr)]);
+}
+
+// Whether the node holds a return statement outside the functions written in it.
+function holdsReturn(node) {
+  let found = false;
+  const visit = (n) => {
+    if (found || !n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(visit); return; }
+    if (typeof n.type !== 'string' || t.isFunction(n) || t.isClass(n)) return;
+    if (t.isReturnStatement(n)) { found = true; return; }
+    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
+  };
+  visit(node);
+  return found;
+}
+
+// The conditions the statement decides its return on: an `if`'s and a
+// `switch`'s that hold a return, a loop's (what it iterates, its test), and
+// the test of a returned conditional or logical expression, in the statement
+// and in its branches.
+function branchTests(stmt, out = []) {
+  if (!stmt) return out;
+  if (t.isReturnStatement(stmt)) {
+    const expr = unwrapExpr(stmt.argument);
+    if (t.isConditionalExpression(expr)) out.push(expr.test);
+    else if (t.isLogicalExpression(expr)) out.push(expr.left);
+  } else if (t.isIfStatement(stmt)) {
+    if (holdsReturn(stmt)) out.push(stmt.test);
+    branchTests(stmt.consequent, out);
+    branchTests(stmt.alternate, out);
+  } else if (t.isBlockStatement(stmt)) {
+    for (const s of stmt.body) branchTests(s, out);
+  } else if (t.isSwitchStatement(stmt) && holdsReturn(stmt)) {
+    out.push(stmt.discriminant);
+    for (const c of stmt.cases) for (const s of c.consequent) branchTests(s, out);
+  } else if (t.isLoop(stmt) && holdsReturn(stmt)) {
+    out.push(t.isForXStatement(stmt) ? stmt.right : stmt.test);
+    branchTests(stmt.body, out);
+  } else if (t.isTryStatement(stmt)) {
+    branchTests(stmt.block, out);
+    branchTests(stmt.handler?.body, out);
+    branchTests(stmt.finalizer, out);
+  } else if (t.isLabeledStatement(stmt)) {
+    branchTests(stmt.body, out);
+  }
+  return out;
+}
+
+// The conditions a component's body decides its return on (branchTests), in
+// every statement of it that holds a return.
+function returnTests(body) {
+  if (!t.isBlockStatement(body)) return branchTests(t.returnStatement(body));
+  return body.body.flatMap((stmt) => (t.isReturnStatement(stmt) || holdsReturn(stmt) ? branchTests(stmt) : []));
+}
+
+// Whether the statement always ends the component's run.
+function exits(stmt) {
+  if (t.isReturnStatement(stmt) || t.isThrowStatement(stmt)) return true;
+  if (t.isBlockStatement(stmt)) return stmt.body.some(exits);
+  return t.isIfStatement(stmt) && stmt.alternate != null && exits(stmt.consequent) && exits(stmt.alternate);
+}
+
+// Whether the statements after the branch can move into functions: no `var`
+// (it belongs to the component's scope), and no name they declare read or
+// written by the code that stays (the code before them, a hoisted function).
+function movable(fnPath, moved) {
+  let declaresVar = false;
+  const visit = (n) => {
+    if (declaresVar || !n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(visit); return; }
+    if (typeof n.type !== 'string' || t.isFunction(n)) return;
+    if (t.isVariableDeclaration(n, { kind: 'var' })) { declaresVar = true; return; }
+    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
+  };
+  visit(moved);
+  if (declaresVar) return false;
+  const stays = (path) => !moved.some((s) => path.node === s || path.findParent((p) => p.node === s) !== null);
+  for (const stmt of moved) {
+    const names = t.isVariableDeclaration(stmt) ? stmt.declarations.flatMap((d) => [...collectNames(d.id)])
+      : t.isClassDeclaration(stmt) && stmt.id ? [stmt.id.name] : [];
+    for (const name of names) {
+      const binding = fnPath.scope.getBinding(name);
+      if (binding && (binding.referencePaths.some(stays) || binding.constantViolations.some(stays))) return false;
+    }
+  }
+  return true;
+}
+
+const VOID = () => t.unaryExpression('void', t.numericLiteral(0));
+
+// The output of the statements `list`, which end the component, as one
+// expression (`arm(stmts)` builds a branch that runs statements), or null
+// when their shape is not one this lowers.
+function lowerTail(list, arm) {
+  const at = list.findIndex(holdsReturn);
+  const head = at === -1 ? list : list.slice(0, at);
+  let core = null;
+  if (at !== -1) {
+    core = lowerStatement(list[at], list.slice(at + 1), arm);
+    if (core === null) return null;
+  }
+  if (head.length === 0) return core ?? VOID();
+  return arm(core === null ? head : [...head, t.returnStatement(isBranch(core) ? branchFragment(core) : core)]);
+}
+
+// A statement that holds a return, followed by `rest`, as one expression.
+// Code is never written twice: an `if` neither arm of which ends the run, with
+// code after it, is not lowered.
+function lowerStatement(stmt, rest, arm) {
+  if (t.isReturnStatement(stmt)) return stmt.argument ?? VOID();
+  if (t.isBlockStatement(stmt)) {
+    if (exits(stmt)) return lowerTail(stmt.body, arm);
+    return declaresNames(stmt.body) && rest.length > 0 ? null : lowerTail([...stmt.body, ...rest], arm);
+  }
+  if (t.isIfStatement(stmt)) {
+    const runsOn = !exits(stmt.consequent);
+    if (runsOn && rest.length > 0 && !(stmt.alternate && exits(stmt.alternate))) return null;
+    const yes = lowerTail(branchList(stmt.consequent, rest), arm);
+    const no = lowerTail(stmt.alternate ? branchList(stmt.alternate, rest) : rest, arm);
+    return yes === null || no === null ? null : t.conditionalExpression(stmt.test, yes, no);
+  }
+  if (t.isSwitchStatement(stmt)) return lowerSwitch(stmt, rest, arm);
+  return null;
+}
+
+// The statements an arm of an `if` runs: its own, then, when it can run on
+// past the `if`, the code after it, which must not read a name the arm's
+// block declares.
+function branchList(arm, rest) {
+  const own = t.isBlockStatement(arm) ? arm.body : [arm];
+  if (exits(arm) || rest.length === 0) return own;
+  return t.isBlockStatement(arm) && declaresNames(own) ? [t.blockStatement(own), ...rest] : [...own, ...rest];
+}
+
+function declaresNames(stmts) {
+  return stmts.some((s) => t.isVariableDeclaration(s) || t.isFunctionDeclaration(s) || t.isClassDeclaration(s));
+}
+
+// `switch (status) { case 'a': return A; case 'b': case 'c': return B; default: return C; }`
+// reads `status === 'a' ? A : status === 'b' || status === 'c' ? B : C`. The
+// discriminant is a read (a name, a member chain, an accessor call) and each
+// case a constant, so reading them again for each case reads the same value.
+// A `default` is the last case and the only one that may run on past the
+// switch; every other case returns or throws or runs on into the next, and
+// no `break` leaves the switch.
+function lowerSwitch(stmt, rest, arm) {
+  const plainRead = (node) => t.isIdentifier(node)
+    || ((t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) && (!node.computed || t.isStringLiteral(node.property) || t.isNumericLiteral(node.property)) && plainRead(node.object))
+    || (t.isCallExpression(node) && node.arguments.length === 0 && t.isIdentifier(node.callee));
+  const constant = (node) => t.isStringLiteral(node) || t.isNumericLiteral(node) || t.isBooleanLiteral(node) || t.isNullLiteral(node)
+    || (t.isTemplateLiteral(node) && node.expressions.length === 0) || (!t.isCallExpression(node) && plainRead(node));
+  const cases = stmt.cases;
+  const last = cases.findIndex((c) => c.test === null);
+  if (!plainRead(stmt.discriminant) || (last !== -1 && last !== cases.length - 1) || cases.some((c) => c.test !== null && !constant(c.test)) || breaksOut(stmt)) return null;
+  const end = last === -1 ? cases.length : last;
+  if (cases.slice(0, end).some((c) => c.consequent.length > 0 && !c.consequent.some(exits))) return null;
+  let lowered = lowerTail(last === -1 ? rest : branchList(t.blockStatement(cases[last].consequent), rest), arm);
+  let tests = [];
+  const groups = [];
+  for (let i = 0; i < end; i++) {
+    tests.push(cases[i].test);
+    if (cases[i].consequent.length === 0) continue;
+    groups.push({ tests, body: cases[i].consequent });
+    tests = [];
+  }
+  for (let g = groups.length - 1; g >= 0 && lowered !== null; g--) {
+    const branch = lowerTail(groups[g].body, arm);
+    if (branch === null) return null;
+    const test = groups[g].tests.map((c) => t.binaryExpression('===', t.cloneNode(stmt.discriminant, true), c))
+      .reduce((a, b) => t.logicalExpression('||', a, b));
+    lowered = t.conditionalExpression(test, branch, lowered);
+  }
+  return lowered;
+}
+
+// Whether a `break` in the switch leaves it (one outside a loop or a switch
+// written in it, or one with a label).
+function breaksOut(stmt) {
+  let found = false;
+  const visit = (n, nested) => {
+    if (found || !n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach((c) => visit(c, nested)); return; }
+    if (typeof n.type !== 'string' || t.isFunction(n)) return;
+    if (t.isBreakStatement(n) && (!nested || n.label)) { found = true; return; }
+    if (t.isContinueStatement(n) && !nested) { found = true; return; }
+    const inner = nested || (n !== stmt && (t.isLoop(n) || t.isSwitchStatement(n)));
+    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key], inner);
+  };
+  for (const c of stmt.cases) visit(c.consequent, false);
+  return found;
 }
 
 // --- State a component reads once ---
@@ -1255,17 +1560,7 @@ export function warnStateReadOnce(fnPath, state) {
   if (!t.isBlockStatement(body) || !(containsJsx(fnPath.node) || componentWithoutJsx(fnPath, state) !== null)) return;
   const names = stateAccessors(fnPath);
   if (names.size === 0) return;
-  const tests = [];
-  const branch = (expr) => {
-    while (t.isParenthesizedExpression(expr) || t.isTSAsExpression(expr) || t.isTSNonNullExpression(expr)) expr = expr.expression;
-    if (t.isConditionalExpression(expr)) tests.push(expr.test);
-    else if (t.isLogicalExpression(expr)) tests.push(expr.left);
-  };
-  for (const stmt of body.body) {
-    if (t.isReturnStatement(stmt)) branch(stmt.argument);
-    else if (t.isIfStatement(stmt) && containsReturn(stmt)) tests.push(stmt.test);
-  }
-  for (const test of tests) {
+  for (const test of returnTests(body)) {
     const read = stateReadIn(test, names);
     if (read === null) continue;
     const code = state.file?.code;
@@ -1521,17 +1816,127 @@ function firstPropRead(path, read) {
   return found;
 }
 
-// --- A useEffect cleanup that reads what its run read ---
-// `useEffect(() => { join(roomId); return () => leave(roomId); })`: a
-// component runs once, so `roomId` in the cleanup is read when the cleanup
-// runs, after the change that makes the effect run again, and the cleanup
-// leaves the new room; React's closes over its render and leaves the old one.
-// Reported at build time in development (ERR_CLEANUP_READS_LIVE) when the
-// cleanup, a function the callback returns, reads a prop or calls a state
-// accessor that the callback also reads outside it, and the effect can run
-// again (no `[]` dependency array). Reads inside functions written in either
-// are not counted.
+// --- What a useEffect cleanup reads ---
+// `useEffect(() => { join(roomId); return () => leave(roomId); })`: React's
+// cleanup closes over the render that made it, so when `roomId` changes it
+// leaves the old room. A component runs once, so `roomId` read in the
+// cleanup would be read when the cleanup runs, after the change, and leave
+// the new room. So each prop (`props.<key>`, a destructured prop) and each
+// call of one of the component's state accessors that a cleanup reads is
+// read when the run that returns the cleanup starts, into a local the
+// cleanup reads instead: the cleanup sees the values of the run that made
+// it, with a dependency array or without. A value only the cleanup reads is
+// read untracked there, so the effect does not come to depend on it. A
+// cleanup is a function the callback returns (a function the component
+// declares and hands to useEffect counts as its callback); reads in the
+// functions written inside it are kept the same way. What's own effect() is
+// not changed: it is not React's API, and its cleanup reads what it reads
+// when it runs (docs/GOTCHAS.md, section 27).
 
+/** Keep the props and the state a useEffect cleanup of the component `fnPath` reads, as its run saw them. */
+export function keepCleanupValues(fnPath, state) {
+  if (state.ssr || state.frameworkFile || !isComponentFunction(fnPath) || isRowFunction(fnPath, state) || !t.isBlockStatement(fnPath.node.body)) return;
+  const param = fnPath.node.params[0];
+  const props = t.isIdentifier(param) ? fnPath.scope.getBinding(param.name) ?? null : null;
+  const accessors = stateAccessors(fnPath);
+  if ((props === null || props.kind !== 'param') && accessors.size === 0) return;
+  const reads = (path) => {
+    if ((path.isMemberExpression() || path.isOptionalMemberExpression()) && props !== null && props.kind === 'param'
+        && t.isIdentifier(path.node.object) && path.scope.getBinding(path.node.object.name) === props && notWritten(path)) {
+      const key = propertyName(path.node.property, path.node.computed);
+      return key === null ? null : { key: `props.${key}`, name: key };
+    }
+    if (path.isCallExpression() && path.node.arguments.length === 0 && t.isIdentifier(path.node.callee) && accessors.has(path.node.callee.name)
+        && path.scope.getBinding(path.node.callee.name) === fnPath.scope.getBinding(path.node.callee.name)) {
+      return { key: `${path.node.callee.name}()`, name: path.node.callee.name };
+    }
+    return null;
+  };
+  for (const stmt of fnPath.get('body.body')) {
+    const call = stmt.isExpressionStatement() ? stmt.get('expression') : null;
+    if (call === null || !call.isCallExpression() || importedWhatName(fnPath, call.node.callee) !== 'useEffect') continue;
+    const callback = effectCallback(fnPath, call.get('arguments.0'));
+    if (callback !== null) keepRunValues(callback, state, call.node.arguments.length < 2, reads);
+  }
+}
+
+// The function a useEffect call is handed: written there, or declared in the
+// component (`function subscribe() { … }`, `const subscribe = () => …`).
+function effectCallback(fnPath, arg) {
+  if (!arg.node || arg.node.async) return null;
+  if (arg.isFunction()) return arg;
+  if (!arg.isIdentifier()) return null;
+  const binding = fnPath.scope.getBinding(arg.node.name);
+  if (!binding || binding.scope !== fnPath.scope || binding.constantViolations.length > 0) return null;
+  if (binding.path.isFunctionDeclaration()) return binding.path.node.async ? null : binding.path;
+  const init = binding.path.isVariableDeclarator() ? binding.path.get('init') : null;
+  return init !== null && init.isFunction() && !init.node.async ? init : null;
+}
+
+// A member read that is not written through: not an assignment's target, an
+// update, a delete.
+function notWritten(path) {
+  const parent = path.parentPath;
+  if ((parent.isAssignmentExpression() && path.key === 'left') || parent.isUpdateExpression() || parent.isUnaryExpression({ operator: 'delete' })) return false;
+  return !((parent.isForInStatement() || parent.isForOfStatement()) && path.key === 'left');
+}
+
+function keepRunValues(callback, state, tracked, reads) {
+  const body = callback.get('body');
+  const cleanups = [];
+  if (body.isFunction()) cleanups.push(body);
+  else if (body.isBlockStatement()) {
+    body.traverse({
+      Function(inner) { inner.skip(); },
+      ReturnStatement(ret) {
+        const arg = ret.get('argument');
+        if (arg.node && arg.isFunction()) cleanups.push(arg);
+      },
+    });
+  }
+  if (cleanups.length === 0) return;
+  const kept = new Map();
+  for (const cleanup of cleanups) {
+    cleanup.traverse({
+      'MemberExpression|OptionalMemberExpression|CallExpression'(path) {
+        const read = reads(path);
+        if (read === null) return;
+        let entry = kept.get(read.key);
+        if (entry === undefined) {
+          entry = { id: callback.scope.generateUidIdentifier(read.name), value: t.cloneNode(path.node, true) };
+          kept.set(read.key, entry);
+        }
+        path.replaceWith(t.identifier(entry.id.name));
+      },
+    });
+  }
+  if (kept.size === 0) return;
+  // The reads the run makes itself, which it follows already.
+  const inRun = new Set();
+  if (tracked && body.isBlockStatement()) {
+    body.traverse({
+      Function(inner) { inner.skip(); },
+      'MemberExpression|OptionalMemberExpression|CallExpression'(path) {
+        const read = reads(path);
+        if (read !== null) inRun.add(read.key);
+      },
+    });
+  }
+  const declarators = [...kept].map(([key, { id, value }]) => t.variableDeclarator(id, tracked && !inRun.has(key)
+    ? t.callExpression(helper(state, '_$untrack'), [t.arrowFunctionExpression([], value)])
+    : value));
+  const declaration = t.variableDeclaration('const', declarators);
+  if (body.isBlockStatement()) body.unshiftContainer('body', declaration);
+  else body.replaceWith(t.blockStatement([declaration, t.returnStatement(body.node)]));
+}
+
+// A useEffect cleanup the component made once, outside the effect, and the
+// effect returns (`const stop = () => leave(roomId); useEffect(() => {
+// join(roomId); return stop; })`), still reads the values of when it runs.
+// Reported at build time in development (ERR_CLEANUP_READS_LIVE) when it
+// reads a prop or calls a state accessor that the run reads too, and the
+// effect can run again (no `[]` dependency array). Reads inside functions
+// written in either are not counted.
 
 function importedWhatName(fnPath, callee) {
   if (!t.isIdentifier(callee)) return null;
@@ -1570,29 +1975,38 @@ export function warnLiveCleanup(fnPath, state) {
     if (!t.isCallExpression(call) || importedWhatName(fnPath, call.callee) !== 'useEffect') continue;
     const [callback, deps] = call.arguments;
     if (!t.isFunction(callback) || (t.isArrayExpression(deps) && deps.elements.length === 0)) continue;
-    const cleanups = t.isBlockStatement(callback.body)
-      ? callback.body.body.filter((s) => t.isReturnStatement(s) && t.isFunction(s.argument)).map((s) => s.argument)
-      : t.isFunction(callback.body) ? [callback.body] : [];
-    if (cleanups.length === 0) continue;
+    const returned = t.isBlockStatement(callback.body)
+      ? callback.body.body.filter((s) => t.isReturnStatement(s) && t.isIdentifier(s.argument)).map((s) => s.argument)
+      : t.isIdentifier(callback.body) ? [callback.body] : [];
     const inRun = readsIn(callback.body, read);
-    for (const cleanup of cleanups) {
-      const name = [...readsIn(cleanup.body, read)].find((n) => inRun.has(n));
+    for (const ref of returned) {
+      const cleanup = componentFunction(fnPath, ref.name);
+      const name = cleanup === null ? undefined : [...readsIn(cleanup.body, read)].find((n) => inRun.has(n));
       if (name === undefined) continue;
       const hook = 'useEffect';
-      recordBuildDiagnostic(state, 'ERR_CLEANUP_READS_LIVE', { name, component: componentName(fnPath), hook }, cleanup);
+      recordBuildDiagnostic(state, 'ERR_CLEANUP_READS_LIVE', { name, component: componentName(fnPath), hook }, ref);
       const fileName = state.filename || state.file?.opts?.filename || '<unknown>';
-      const at = `${fileName}${cleanup.loc ? `:${cleanup.loc.start.line}:${cleanup.loc.start.column + 1}` : ''}`;
+      const at = `${fileName}${ref.loc ? `:${ref.loc.start.line}:${ref.loc.start.column + 1}` : ''}`;
       if (warnedReadOnce.has(`${at}::cleanup`)) break;
       warnedReadOnce.add(`${at}::cleanup`);
-      const local = name.replace(/^props\./, '').replace(/\(\)$/, '');
       console.warn(
-        `[what-compiler] ERR_CLEANUP_READS_LIVE: the ${hook} cleanup in <${componentName(fnPath)}> at ${at} reads \`${name}\`, which its run reads too. ` +
-        `A component runs once, so when \`${name}\` changes and the effect runs again, the cleanup reads the new value, where React's cleanup sees the value of the render that made it. ` +
-        `Fix: keep the value the run used in a local (\`const ${local}Used = ${name};\`) and use it in the run and in the cleanup. Run what_fix({ error: 'ERR_CLEANUP_READS_LIVE' }) for the worked example.`
+        `[what-compiler] ERR_CLEANUP_READS_LIVE: the ${hook} cleanup in <${componentName(fnPath)}> at ${at}, \`${ref.name}\`, reads \`${name}\`, which its run reads too. ` +
+        `\`${ref.name}\` is made once, when the component runs, so when \`${name}\` changes and the effect runs again, it reads the new value, where React's cleanup sees the value of the render that made it. ` +
+        `Fix: write the cleanup in the effect and return it there (\`return () => …\`): the compiler keeps the values a cleanup written there reads as its run saw them. Run what_fix({ error: 'ERR_CLEANUP_READS_LIVE' }) for the worked example.`
       );
       break;
     }
   }
+}
+
+// The function the component's body declares under `name`
+// (`function stop() { … }`, `const stop = () => …`), else null.
+function componentFunction(fnPath, name) {
+  const binding = fnPath.scope.getBinding(name);
+  if (!binding || binding.scope !== fnPath.scope || binding.constantViolations.length > 0) return null;
+  if (t.isFunctionDeclaration(binding.path.node)) return binding.path.node;
+  const init = t.isVariableDeclarator(binding.path.node) ? binding.path.node.init : null;
+  return t.isFunction(init) ? init : null;
 }
 
 function warnStateOnce(fnPath, state, node, read, why, fix) {
@@ -1608,37 +2022,146 @@ function warnStateOnce(fnPath, state, node, read, why, fix) {
   );
 }
 
-function containsReturn(stmt) {
-  let found = false;
-  t.traverseFast(stmt, (node) => { if (node.type === 'ReturnStatement') found = true; });
-  // A return in a function written in it is that function's.
-  if (found) {
-    let nested = false;
-    t.traverseFast(stmt, (node) => { if (t.isFunction(node)) nested = true; });
-    if (nested) return t.isReturnStatement(stmt.consequent) || (t.isBlockStatement(stmt.consequent) && stmt.consequent.body.some((s) => t.isReturnStatement(s)));
+// --- A JSX helper handed props ---
+// `function Helper({ value }) { return mk({ value }); }`: the component
+// renders what `mk` makes of the object it hands it. A component runs once,
+// so the object held the values its props had then, and `mk`'s JSX kept the
+// first `value`, wherever `mk` is declared. So a property of an object
+// literal handed to the call a component returns, whose value reads a prop
+// or calls one of the component's state accessors outside a function and
+// outside JSX, is a getter, and the object is marked as compiled JSX marks
+// props (`_$marked({ get value() { return props.value; } })`): `mk`'s JSX
+// reads it where it shows it, as a live prop, and updates there, in place.
+// The callee is one that can render JSX: a function the module imports from
+// outside What (its own module may render JSX; nothing here can tell), a
+// member of such a namespace import, or a function of the module that
+// renders JSX. A global (`fetch`, `JSON.stringify`), a method call, What's
+// own API and a function of the module that renders no JSX are called as
+// written, and so is every call in the body (`fetch(url, { body })` runs once,
+// with the values of then, as the component does). What the callee sees
+// differs from a plain literal in one way: writing a property that is a
+// getter throws, as writing a prop does.
+// A prop handed another way (`mk(value)`, `mk([value])`) is read once,
+// reported in development as ERR_PROP_READ_ONCE (warnDelegatedRender).
+
+// The calls the component returns (`return mk(…)`, `() => mk(…)`).
+function returnedCalls(fnPath) {
+  const body = fnPath.node.body;
+  const out = [];
+  const add = (expr) => {
+    const inner = unwrapExpr(expr);
+    if (t.isCallExpression(inner)) out.push(inner);
+  };
+  if (!t.isBlockStatement(body)) add(body);
+  else {
+    const visit = (n) => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) { n.forEach(visit); return; }
+      if (typeof n.type !== 'string' || t.isFunction(n)) return;
+      if (t.isReturnStatement(n)) { if (n.argument) add(n.argument); return; }
+      for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
+    };
+    visit(body.body);
   }
+  return out;
+}
+
+// Whether the call's callee may render JSX: see above.
+function callsHelper(fnPath, call) {
+  const callee = call.callee;
+  const imported = (binding, isSpecifier) => binding?.kind === 'module' && isSpecifier(binding.path.node)
+    && t.isImportDeclaration(binding.path.parent) && !isWhatModuleSource(binding.path.parent.source.value);
+  if (t.isMemberExpression(callee) && !callee.computed && t.isIdentifier(callee.object)) {
+    return imported(fnPath.scope.getBinding(callee.object.name), (n) => t.isImportNamespaceSpecifier(n) || t.isImportDefaultSpecifier(n));
+  }
+  if (!t.isIdentifier(callee)) return false;
+  const binding = fnPath.scope.getBinding(callee.name);
+  if (!binding) return false;
+  if (binding.kind === 'module' && !t.isFunctionDeclaration(binding.path.node) && !t.isVariableDeclarator(binding.path.node)) {
+    return imported(binding, (n) => t.isImportSpecifier(n) || t.isImportDefaultSpecifier(n));
+  }
+  const fn = t.isVariableDeclarator(binding.path.node) ? binding.path.node.init : binding.path.node;
+  return t.isFunction(fn) && binding.constantViolations.length === 0 && containsJsx(fn);
+}
+
+// Whether `node` reads a live value outside the functions and the JSX written
+// in it: JSX follows what it reads itself, and a getter would build it again
+// at each read.
+function readsLiveValue(node, live) {
+  let found = false;
+  const visit = (n) => {
+    if (found || !n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(visit); return; }
+    if (typeof n.type !== 'string' || t.isFunction(n) || t.isJSXElement(n) || t.isJSXFragment(n)) return;
+    if (live(n)) { found = true; return; }
+    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
+  };
+  visit(node);
   return found;
 }
 
-// A function named as a component, with no JSX and no h(), that returns what
-// a function of this module that renders JSX returns for its props
-// (`function Helper({ value }) { return mk({ value }); }`) hands that function
-// the values its props had when it ran: a plain object, not the props.
-function warnDelegatedRender(fnPath, state) {
-  if (process.env.NODE_ENV === 'production' || state.ssr || state.frameworkFile || !namedAsComponent(fnPath) || !isComponentFunction(fnPath)) return;
-  const param = fnPath.node.params[0];
-  if (!t.isObjectPattern(param) || isRowFunction(fnPath, state)) return;
-  const body = fnPath.node.body;
-  const ret = t.isBlockStatement(body) ? body.body.find((s) => t.isReturnStatement(s))?.argument : body;
-  if (!t.isCallExpression(ret) || !t.isIdentifier(ret.callee)) return;
-  const callee = fnPath.scope.getBinding(ret.callee.name);
-  const fn = callee?.path.isVariableDeclarator() ? callee.path.get('init') : callee?.path;
-  if (!fn || !fn.isFunction() || !containsJsx(fn.node)) return;
+/** Hand the JSX helper the component `fnPath` returns the live props of an object literal as getters (see above). */
+export function liveHelperArgs(fnPath, state) {
+  if (state.ssr || state.frameworkFile || !isComponentFunction(fnPath) || isRowFunction(fnPath, state)) return;
+  const live = liveReader(fnPath);
+  if (live === null) return;
+  for (const call of returnedCalls(fnPath)) {
+    if (!callsHelper(fnPath, call)) continue;
+    call.arguments = call.arguments.map((arg) => {
+      if (!t.isObjectExpression(arg)) return arg;
+      let getters = false;
+      arg.properties = arg.properties.map((p) => {
+        // `__proto__: x` sets the prototype; a getter of that name would not.
+        const key = t.isObjectProperty(p) ? propertyName(p.key, p.computed) : null;
+        if (key === null || (key === '__proto__' && !p.computed) || !readsLiveValue(p.value, live)) return p;
+        getters = true;
+        return t.objectMethod('get', p.key, [], t.blockStatement([t.returnStatement(p.value)]), p.computed);
+      });
+      return getters ? t.callExpression(helper(state, '_$marked'), [arg]) : arg;
+    });
+  }
+}
+
+// Whether the component returns a call of a JSX helper that it hands, in an
+// object literal, a prop or its state: it renders as a component does.
+function handsHelperProps(fnPath, state) {
+  if (state.ssr || !namedAsComponent(fnPath)) return false;
   const read = propReader(fnPath);
-  const name = read && propReadIn(ret.arguments, read);
-  if (name === null || name === undefined) return;
-  warnReadOnce(fnPath, state, param, name, `it is handed to \`${ret.callee.name}()\` as a value, which renders JSX from the value it is given`,
-    `hand the props on (\`${ret.callee.name}(props)\`) or render it as a component (\`<${ret.callee.name[0].toUpperCase()}${ret.callee.name.slice(1)} ${name}={${name}} />\`)`);
+  const accessors = stateAccessors(fnPath);
+  const live = (n) => (read !== null && read(n) !== null)
+    || (t.isCallExpression(n) && n.arguments.length === 0 && t.isIdentifier(n.callee) && accessors.has(n.callee.name));
+  return returnedCalls(fnPath).some((call) => callsHelper(fnPath, call) && call.arguments.some((arg) => t.isObjectExpression(arg)
+    && arg.properties.some((p) => t.isObjectProperty(p) && propertyName(p.key, p.computed) !== null && readsLiveValue(p.value, live))));
+}
+
+// A prop a component hands the JSX helper it returns other than as a
+// property of an object literal (`mk(value)`, `mk([value])`, `mk({ ...rest })`)
+// is read once, when the component runs, wherever the helper is declared:
+// what the helper made of it stays.
+function warnDelegatedRender(fnPath, state) {
+  if (process.env.NODE_ENV === 'production' || state.ssr || state.frameworkFile || !namedAsComponent(fnPath) || !isComponentFunction(fnPath) || isRowFunction(fnPath, state)) return;
+  const read = propReader(fnPath);
+  if (read === null) return;
+  for (const call of returnedCalls(fnPath)) {
+    if (!callsHelper(fnPath, call)) continue;
+    /** @type {string | null} */
+    let name = null;
+    for (const arg of call.arguments) {
+      if (name !== null) break;
+      if (!t.isObjectExpression(arg)) { name = propReadIn(arg, read); continue; }
+      for (const p of arg.properties) {
+        if (name !== null) break;
+        if (t.isSpreadElement(p)) name = propReadIn(p.argument, read);
+        else if (t.isObjectProperty(p) && propertyName(p.key, p.computed) === null) name = propReadIn(p, read);
+      }
+    }
+    if (name === null) continue;
+    const callee = t.isIdentifier(call.callee) ? call.callee.name : `${call.callee.object.name}.${call.callee.property.name}`;
+    const key = name.replace(/^props\./, '');
+    warnReadOnce(fnPath, state, call, name, `it is handed to \`${callee}()\` as a value, so what \`${callee}()\` makes of it is made from the value it had when the component ran`,
+      `hand it in an object literal (\`${callee}({ ${key === name ? key : `${key}: ${name}`} })\`), whose props the compiler keeps live, or hand the props on (\`${callee}(props)\`)`);
+    return;
+  }
 }
 
 function collectNames(pattern, out = new Set()) {

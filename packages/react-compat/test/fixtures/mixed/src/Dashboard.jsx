@@ -8,6 +8,7 @@ import { OldBadge } from './OldBadge.jsx';
 import { ThemeProvider, ThemedLabel, Chip } from './theme.jsx';
 import { Panel } from './Panel.jsx';
 import { SignupForm } from './SignupForm.jsx';
+import { Libraries } from './Libraries.jsx';
 
 const n = signal(1);
 const show = signal(true);
@@ -39,6 +40,7 @@ export function Dashboard() {
       </ThemeProvider>
       <SignupForm />
       <ul id="tags">{tags().map((t) => <Chip key={t.id} label={t.name} />)}</ul>
+      <Libraries />
     </main>
   );
 }

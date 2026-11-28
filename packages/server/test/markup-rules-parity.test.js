@@ -142,7 +142,7 @@ describe('markup rules: URL attributes (URL_ATTRS, isUnsafeUrl)', () => {
           assert.equal(staticError(`<a ${name}="${literal.replace(/"/g, '&quot;')}">x</a>`, generate), 'ERR_UNSAFE_STATIC_MARKUP', `static ${name}=${literal}, ${generate}`);
         }
       }
-      const attr = rules.attributeName(name);
+      const attr = rules.markupName(name);
       for (const html of [...await serverRenders(() => h('a', { [name]: '/ok' }, 'x')), ...await serverRenders(() => dynamicServer('/ok'))]) {
         assert.equal(html, `<a ${attr}="/ok">x</a>`);
       }

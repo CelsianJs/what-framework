@@ -105,10 +105,13 @@ function Todos() {
 - `createContext` / `useContext` propagate real values through the component tree (nested providers, memo-bailout propagation)
 - Element refs attach after DOM insertion; `useLayoutEffect` is synchronous at commit; `useEffect` is async; children's effects run before the parent's
 - Class components (`Component`, `PureComponent`) are wrapped as function components (state, lifecycle, error boundaries, `contextType`)
-- `createPortal`, `lazy` + minimal `Suspense`, `React.memo` with real skip semantics
+- `createPortal`, `lazy` and `Suspense` (content already shown stays mounted and hidden, its refs and layout effects detached), `<Activity>` (a hidden tree keeps its state, its effects cleaned up), `React.memo` with real skip semantics
+- Transitions render in the background (`startTransition`, `useTransition`, `useDeferredValue`): urgent updates first, 5 ms slices, the old screen kept while new content suspends, `isPending` true until the commit
+- `StrictMode` renders twice and remounts effects in development, and does nothing in production
+- Capture and bubble handlers delegate from the React root and each portal target, following the React tree through portals. Wheel and touch listeners are passive.
 - Compat semantics apply ONLY to elements created via what-react's `createElement`/JSX runtime — native What components keep their run-once signal semantics, in both directions (What-inside-React and React-inside-What)
 
-React libraries import `react` and call its hooks. By aliasing `react` to `what-react`, those hooks execute on this runtime. SSR of compat components is not supported (browser/jsdom only) — see REACT-COMPAT.md for the full limitations list.
+React libraries import `react` and call its hooks. By aliasing `react` to `what-react`, those hooks execute on this runtime. Compat components render on the server through `react-dom/server` and `react-dom/static`, and `hydrateRoot` adopts that HTML — see REACT-COMPAT.md for the full limitations list.
 
 ## What's Implemented
 
@@ -130,6 +133,7 @@ React libraries import `react` and call its hooks. By aliasing `react` to `what-
 reactCompat({
   exclude: ['my-linked-lib'],  // Additional packages to keep out of Vite's pre-bundling
   autoDetect: true,            // Find the React packages a server render must bundle (ssr.noExternal) from package.json (default: true)
+  refresh: true,               // Fast Refresh: an edit to a React file keeps its components' state in the dev server (default: true; MIXED.md)
 })
 ```
 

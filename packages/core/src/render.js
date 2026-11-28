@@ -23,6 +23,7 @@ import { adoptVNodeKinds, adoptVNodeRows, fieldCarry } from './vnode-adoption.js
 // a build serves that module's stand-in, hydration adopts the vnodes it
 // renders too.
 export { installVNodeRuntime as _installVNodeRuntime } from './vnode-adoption.js';
+export { _installForeignRows } from './vnode-renderer.js';
 // Compiler output, once at module scope in a module whose JSX can build a form
 // field: what the user changed before hydration goes to the fields built
 // before the walk reached them (placeBuilt, vnode-adoption.js).
@@ -205,6 +206,24 @@ export function _$keyed(key, build) {
 }
 
 /**
+ * @internal A vnode whose key is a signal (`h(Editor, { key: id })`, the
+ * automatic JSX runtime's `<Editor key={id} />`), as every renderer renders
+ * it: a reactive child that reads the key and shows the vnode keyed by its
+ * value, which a region keeps as the one row of a keyed list (_vnodeRows):
+ * the same value keeps what it built, and another builds it again in its
+ * place. A key that is a value cannot change where the vnode stands and is
+ * never read.
+ * @param {any} vnode
+ */
+export function _signalKeyed(vnode) {
+  return () => {
+    const keyed = new VNode(vnode.tag, vnode.props, vnode.children, vnode.key());
+    if (__DEV__ && vnode._loc !== undefined) /** @type {any} */ (keyed)._loc = vnode._loc;
+    return keyed;
+  };
+}
+
+/**
  * Compiled JSX: `props` with `slots`, the factories of the props its JSX
  * passed as JSX or forwarded (`header={<Nav />}`, `fallback={props.fallback}`),
  * which the component reads as lazy getters (dom.js _installLazyChildren).
@@ -314,6 +333,16 @@ export function _$inNs(ns, build) {
   });
 }
 
+/**
+ * @internal what-react: the namespace compiled JSX placed the code running now
+ * in (_$inNs: a component called in <svg> or <math>, or in HTML inside one,
+ * and what it builds), or null where it said none.
+ */
+export function _placedNamespace() {
+  const placed = placedNs ? _contextOf(PLACED_NS) : null;
+  return placed !== null ? placed.get(PLACED_NS) ?? null : null;
+}
+
 // The props object a compiled component runs with, a plain object as React's
 // props are. Compiled JSX builds a fresh object when it passes live props
 // (getters, dom.js _isLiveProp), marked (`_$marked({ … })`, or `[_$props]:
@@ -368,7 +397,23 @@ export { _copyProps as _$omit };
 // renderer and hydration, memo(), and an <ErrorBoundary>'s fallback. It lives
 // here rather than with the vnode renderer because compiled JSX renders class
 // components too, and a bundle with no vnode producer has no vnode renderer.
-export function _toFunctionComponent(ClassComp) {
+// Another renderer can run its own components here (_setForeignComponent).
+export let _toFunctionComponent = classComponent;
+
+/**
+ * @internal what-react/mixed: `wrap(toFunction)` runs in place of this
+ * question from now on: what-react answers for a component of its own (one
+ * that carries React's `$$typeof`: a memo(), a forwardRef(), a lazy(), a
+ * context or its provider; a class marked `isReactComponent`) with the
+ * native component it runs as (an island), and asks `toFunction` for any
+ * other. Called as a function, such a component would run its hooks outside
+ * a render, or not be a function at all.
+ */
+export function _setForeignComponent(wrap) {
+  _toFunctionComponent = wrap(classComponent);
+}
+
+function classComponent(ClassComp) {
   const proto = ClassComp.prototype;
   if (proto == null || !(proto.isReactComponent || proto.render)) return ClassComp;
   const Bridge = function ClassComponentBridge(props) {
@@ -392,8 +437,14 @@ export function _toFunctionComponent(ClassComp) {
 // boundary's arm, a mount root) disposes all of it.
 
 export function _renderComponent(Component, props, endChildrenPass, isSvg, devLoc) {
+  if (__DEV__ && hotRecordOf !== null) {
+    const record = hotOf(Component);
+    if (record !== undefined) return hotInstance(record, props, endChildrenPass, isSvg, devLoc);
+  }
   // Props are read-only to the component; in development a write throws.
-  if (__DEV__) Object.freeze(props);
+  // Props whose keys can still arrive refuse writes themselves, and freezing
+  // them would take those keys away (dom.js _isLiveProp).
+  if (__DEV__ && props[PROPS] !== 2) Object.freeze(props);
   const owner = _componentOwner(Component, props);
   if (__DEV__) devComponent(owner, devLoc);
   // Its output, and the node that opens it: the element, or its start comment.
@@ -567,6 +618,8 @@ function retryIn(parentOwner, start, end, Component, props, isSvg, devLoc) {
     const host = end.parentNode;
     while (start.nextSibling !== end) host.removeChild(/** @type {ChildNode} */ (start.nextSibling));
     try {
+      // A hot instance's code renders as itself again (hotOf).
+      if (__DEV__ && hotRecordOf !== null) hotSelf = Component;
       host.insertBefore(runWithOwner(parentOwner, () => _renderComponent(Component, props, null, isSvg, devLoc)), end);
     } catch { /* reported by the attempt itself */ }
   };
@@ -619,6 +672,216 @@ function parentComponent(owner) {
     if (o.Component !== undefined) return o;
   }
   return null;
+}
+
+// --- Hot replacement (development) ---
+// A component that a module of the dev server registered (hot.js) renders
+// into a range of its own, <!--hot--> its output <!--/hot-->, under an owner
+// of its own, the slot's wrapper, which keeps the instance's place among its
+// parent's owners: the same owner, context and error boundaries for every
+// version. A hot update builds the new code there first, and only then
+// disposes the old instance and swaps the nodes between the markers, so its
+// parent, its siblings and every node outside the range keep their state, and
+// code that fails to render leaves the old instance as it was. The start
+// marker holds the range's end (_liveRegionNodes), so a region or a list that
+// holds the instance removes what a later version put there too.
+
+/** @type {((Component: any) => any) | null} */
+let hotRecordOf = null;
+// The component the next render runs as itself, not through its record: a
+// hot instance's own code (hotBuild), and a suspended one rendered again.
+/** @type {any} */
+let hotSelf = null;
+// Slots made so far: a flush skips the ones it made itself.
+let hotSlots = 0;
+// The handlers of the error boundaries that took an error thrown in an
+// instance: the next hot update resets them (components.js `_reset`), so the
+// save that fixes the error shows without a reload.
+/** @type {Set<any>} */
+let hotBoundaries;
+
+/** @internal hot.js: how a component's hot record is found (undefined for none). */
+export function _installHot(recordOf) {
+  if (__DEV__) {
+    hotRecordOf = recordOf;
+    hotBoundaries = new Set();
+  }
+}
+
+// The record `Component` renders through, or undefined.
+function hotOf(Component) {
+  if (hotSelf === Component) {
+    hotSelf = null;
+    return undefined;
+  }
+  return /** @type {Function} */ (hotRecordOf)(Component);
+}
+
+// The instance's slot, registered with its record until its wrapper is
+// disposed. While a hot update builds it (`building`), an error its new code
+// throws stops at the wrapper instead of reaching an error boundary.
+function hotSlot(record, props, endChildrenPass, isSvg, devLoc) {
+  const end = document.createComment('/hot');
+  const start = document.createComment('hot');
+  /** @type {any} */ (start)._rangeEnd = end;
+  const slot = {
+    record, start, end, props, endChildrenPass, isSvg, devLoc,
+    frag: /** @type {any} */ (null), wrapper: /** @type {any} */ (null),
+    root: /** @type {any} */ (null), next: /** @type {any} */ (null),
+    building: false, error: /** @type {any} */ (null), made: ++hotSlots,
+  };
+  createRoot(() => {
+    const wrapper = slot.wrapper = getOwner();
+    wrapper._onError = (error) => {
+      if (slot.building) {
+        if (slot.error === null) slot.error = { error };
+        return;
+      }
+      for (let o = wrapper.owner; o != null; o = o.owner) {
+        if (!_isDisposed(o) && typeof o._onError === 'function' && o._onError._reset !== undefined) {
+          hotBoundaries.add(o._onError);
+          break;
+        }
+      }
+      throw error;
+    };
+    onCleanup(() => record.slots.delete(slot));
+  });
+  record.slots.add(slot);
+  return slot;
+}
+
+// `build()` under the slot's wrapper, in a root of its own: the instance's
+// version (`next` until it is placed, then `root`), which the next version's
+// swap disposes.
+function hotBuild(slot, build, a, b, c, d, e) {
+  return runWithOwner(slot.wrapper, () => createRoot(() => {
+    slot.next = getOwner();
+    hotSelf = a;
+    return build(a, b, c, d, e);
+  }));
+}
+
+function hotInstance(record, props, endChildrenPass, isSvg, devLoc) {
+  const slot = hotSlot(record, props, endChildrenPass, isSvg, devLoc);
+  let out;
+  try {
+    out = hotBuild(slot, _renderComponent, record.impl, props, endChildrenPass, isSvg, devLoc);
+  } catch (error) {
+    _disposeOwner(slot.wrapper);
+    throw error;
+  }
+  slot.root = slot.next;
+  const frag = slot.frag = document.createDocumentFragment();
+  // Placed again once emptied (a cached `const icon = <Icon />`), the
+  // fragment places the range (valuesToNodes).
+  /** @type {any} */ (frag)._hotSlot = slot;
+  frag.appendChild(slot.start);
+  frag.appendChild(out);
+  frag.appendChild(slot.end);
+  // Built under no owner (`mount(<App />, el)`): the root adopts the wrapper.
+  if (slot.wrapper.owner === null) {
+    /** @type {any} */ (slot.start)._owner = slot.wrapper;
+    detached++;
+  }
+  return frag;
+}
+
+// The range of an instance, for a fragment of it placed again.
+function hotRange(slot, out) {
+  const { start, end } = slot;
+  if (start.parentNode !== end.parentNode) return;
+  for (let n = /** @type {any} */ (start); n !== null; n = n.nextSibling) {
+    out.push(n);
+    if (n === end) return;
+  }
+}
+
+/**
+ * @internal hot.js: build every live instance of `records` again with its
+ * record's current code, in place. An instance made during this call (inside
+ * another one being built again) is already current and is skipped. Returns
+ * how many were built again, and the error of each that was not.
+ * @param {any[]} records
+ */
+export function _hotSwap(records) {
+  const before = hotSlots;
+  let swapped = 0;
+  /** @type {Array<{ record: any, error: any }>} */
+  const failed = [];
+  for (const record of records) {
+    for (const slot of [...record.slots]) {
+      if (slot.made > before || _isDisposed(slot.wrapper)) continue;
+      const error = batch(() => rebuild(slot));
+      if (error === null) swapped++;
+      else failed.push({ record, error: error.error });
+    }
+  }
+  const boundaries = [...hotBoundaries];
+  hotBoundaries.clear();
+  batch(() => {
+    for (const handler of boundaries) handler._reset();
+  });
+  return { swapped, failed };
+}
+
+function rebuild(slot) {
+  slot.error = null;
+  slot.next = null;
+  slot.building = true;
+  let out;
+  try {
+    // The props' JSX is built again, as on a first run (dom.js _installLazyChildren).
+    if (slot.endChildrenPass !== null) slot.endChildrenPass(null);
+    out = hotBuild(slot, _renderComponent, slot.record.impl, slot.props, slot.endChildrenPass, slot.isSvg, slot.devLoc);
+  } catch (error) {
+    slot.error ??= { error };
+  } finally {
+    slot.building = false;
+  }
+  if (slot.error !== null) {
+    if (slot.next !== null) _disposeOwner(slot.next);
+    // The instance running now reads its props' JSX as it did (its owner is its root's component).
+    if (slot.endChildrenPass !== null && slot.root.firstChild !== null) slot.endChildrenPass(slot.root.firstChild);
+    return slot.error;
+  }
+  _disposeOwner(slot.root);
+  slot.root = slot.next;
+  const { start, end } = slot;
+  const host = end.parentNode;
+  if (host !== null && start.parentNode === host) {
+    for (let n = start.nextSibling; n !== null && n !== end; n = start.nextSibling) host.removeChild(n);
+    host.insertBefore(out, end);
+    optionsChanged(host);
+  } else {
+    // Out of the document (cached JSX shown nowhere now): the range waits
+    // in its fragment for its next placement.
+    slot.frag.appendChild(start);
+    slot.frag.appendChild(out);
+    slot.frag.appendChild(end);
+  }
+  return null;
+}
+
+// Hydrating, the instance's markers go around the nodes it adopts, behind
+// the walk's cursor: the walk claims what follows them as it would without.
+function adoptHot(record, props, endChildrenPass, site, devLoc) {
+  const c = cur;
+  const slot = hotSlot(record, props, endChildrenPass, _isSvgParent(c.p), devLoc);
+  splitHere(c);
+  c.p.insertBefore(slot.start, c.n);
+  let nodes;
+  try {
+    nodes = hotBuild(slot, adoptComponent, record.impl, props, endChildrenPass, site, devLoc);
+  } catch (error) {
+    _disposeOwner(slot.wrapper);
+    throw error;
+  }
+  slot.root = slot.next;
+  splitHere(c);
+  c.p.insertBefore(slot.end, c.n);
+  slot.frag = document.createDocumentFragment();
+  return [slot.start, ...nodes, slot.end];
 }
 
 // --- Templates ---
@@ -1124,7 +1387,8 @@ export function _listFragment(inserter) {
 
 // --- Keyed vnode rows ---
 // A region whose value is an array of vnodes that all carry a key (the h() and
-// JSX-runtime spelling of a keyed list, and the runtime <For>) keeps a row per
+// JSX-runtime spelling of a keyed list, and the runtime <For>), or one vnode
+// with a key (React's way to start it again: a list of one), keeps a row per
 // key from one run to the next, as a compiled keyed list does: a key that
 // persists keeps its row, nodes and component while its new vnode renders what
 // its old one did (sameVNode), a new key builds a row, and a key that is gone
@@ -1152,7 +1416,9 @@ export function _listFragment(inserter) {
 // (`adopted`, before `end`).
 export function _vnodeRows(value, rows, isSvg, scope, end, adopted) {
   if (end !== undefined) return createVNodeRows(isSvg, scope, end, adopted);
-  if (!keyedVNodes(value)) return null;
+  // A vnode with a key is the one row of a keyed list: the same key keeps
+  // what it built, as a list's row does, and another one builds it again.
+  if (isVNode(value) ? value.key == null : !keyedVNodes(value)) return null;
   if (value.length === 0 && (rows === null || !rows.live())) return null;
   return rows || createVNodeRows(isSvg, scope);
 }
@@ -1217,7 +1483,8 @@ function createVNodeRows(isSvg, scope, end = document.createComment('/list'), ro
   };
   return {
     live: () => rows.length > 0,
-    update(host, marker, vnodes) {
+    update(host, marker, value) {
+      const vnodes = Array.isArray(value) ? value : [value];
       if (end.parentNode !== host) host.insertBefore(end, marker);
       if (__DEV__) reportDuplicateKey(vnodes, vnodeCheckedKey, VNODE_LIST);
       const byKey = new Map();
@@ -1304,6 +1571,8 @@ function valuesToNodes(value, parent, out, isSvg) {
   if (_isDomNode(value)) {
     if (value.nodeType === 11 && value.childNodes.length > 0) {
       for (let node = value.firstChild; node !== null; node = node.nextSibling) out.push(node);
+    } else if (__DEV__ && value.nodeType === 11 && value._hotSlot !== undefined) {
+      hotRange(value._hotSlot, out);
     } else {
       out.push(value);
     }
@@ -2849,15 +3118,27 @@ export function _$controlled(el) {
 //     handlers on its path too, after the `$$input` ones, as React dispatches
 //     onInput and then onChange.
 // Technique credit: dom-expressions' delegated eventHandler (MIT, Ryan Carniato).
-
-const delegatedRoots = new WeakMap();
+//
+// Every copy of what-core on a page (a library that bundles its own beside
+// the app's) keeps its handlers in the same `$$` properties, so the roots, the
+// events each delegates and the listener delegating each are kept where every
+// copy finds them (a global map, by a registered symbol): one listener per
+// event and root runs each handler once, whichever copy set it, and React's
+// change event replaces the plain `change` listener another copy put down.
+const DELEGATION = Symbol.for('what-core.delegation.v1');
+/** @type {WeakMap<EventTarget, Map<string, any>> | null} root -> event name -> its listener */
+let delegatedRoots = null;
 
 export function delegateEvents(eventNames, root = document) {
-  let names = delegatedRoots.get(root);
-  if (names === undefined) delegatedRoots.set(root, (names = new Set()));
+  /** @type {any} */
+  const global = globalThis;
+  if (__DEV__ && delegatedRoots === null && global[DELEGATION] !== undefined) report('ERR_SECOND_CORE_COPY');
+  const roots = delegatedRoots ??= global[DELEGATION] ??= new WeakMap();
+  let names = roots.get(root);
+  if (names === undefined) roots.set(root, (names = new Map()));
   for (const name of eventNames) {
     if (names.has(name)) continue;
-    names.add(name);
+    names.set(name, dispatchDelegated);
     root.addEventListener(name, dispatchDelegated);
   }
 }
@@ -2870,10 +3151,10 @@ export function delegateEvents(eventNames, root = document) {
  */
 export function _$changes(root = document) {
   delegateEvents(['input'], root);
-  const names = /** @type {Set<string>} */ (delegatedRoots.get(root));
+  const names = /** @type {any} */ (delegatedRoots).get(root);
   if (names.has('onchange')) return;
-  names.add('onchange').add('change');
-  root.removeEventListener('change', dispatchDelegated);
+  root.removeEventListener('change', names.get('change'));
+  names.set('onchange').set('change', dispatchChange);
   root.addEventListener('input', dispatchChange);
   root.addEventListener('change', dispatchChange);
 }
@@ -2893,10 +3174,11 @@ function dispatchDelegated(e, key = '$$' + e.type, call) {
   const root = this;
   const name = key.slice(2);
   const path = e.composedPath();
+  const roots = /** @type {NonNullable<typeof delegatedRoots>} */ (delegatedRoots);
   let first = 0;
   let last = 0;
   for (; last < path.length && path[last] !== root; last++) {
-    const names = delegatedRoots.get(path[last]);
+    const names = roots.get(path[last]);
     if (names !== undefined && names.has(name)) first = last + 1;
   }
   let node = null;
@@ -3307,6 +3589,18 @@ function isBracket(node) {
 }
 
 /**
+ * @internal what-react (hydrate.js unwrapRows): while hydrating, the owner
+ * path the next component adopted here would take, its step taken. A hole's
+ * React rows take one each, as the island the server rendered each one as
+ * did, so the components after them keep the server's paths.
+ */
+export function _takeOwnerStep() {
+  const ctx = { owner: getOwner() };
+  _assignHydrationOwnerPath(ctx, session.ownerRoot, '', session.ordered);
+  return ctx._ownerPath;
+}
+
+/**
  * @internal A hydration walk of the server's nodes between the markers `open`
  * and `close` (exclusive, in one parent), as hydrate() walks a container:
  * what `fn` builds claims them (compiled JSX, _$hcreateComponent, a vnode it
@@ -3436,11 +3730,10 @@ function next(c) {
   let n = c.n;
   while (n !== null && n !== c.e) {
     const type = n.nodeType;
-    if (type === 8 ? !transparent(n.data) : type !== 3 || n.data !== '') break;
-    n = n.nextSibling;
+    if (type === 8 ? !transparent(n.data) : type !== 3 || n.data !== '') return n;
+    c.n = n = n.nextSibling;
   }
-  c.n = n;
-  return n === c.e ? null : n;
+  return null;
 }
 
 // Where a keyed row starts: past empty text, the list's keys and the array
@@ -3714,6 +4007,10 @@ function claimText(text) {
       return;
     }
     const data = n.data;
+    if (i === 0 && c.o === 0 && data === text) {
+      c.n = n.nextSibling;
+      return;
+    }
     const take = Math.min(data.length - c.o, text.length - i);
     if (!data.startsWith(i === 0 && take === text.length ? text : text.slice(i, i + take), c.o)) {
       replaceText(c, text.slice(i));
@@ -4257,7 +4554,8 @@ function notHydratable() {
 // vnode-adoption.js, so a build that compiles all of its JSX for hydration
 // can leave that out (see there).
 function adoptVNode(vnode) {
-  if (typeof vnode.tag === 'function') adoptComponent(...componentArgs(vnode), undefined, vnode._loc);
+  if (typeof vnode.key === 'function') adoptRegion(_signalKeyed(vnode));
+  else if (typeof vnode.tag === 'function') adoptComponent(...componentArgs(vnode), undefined, vnode._loc);
   else adoptVNodeKinds(vnode);
 }
 
@@ -4402,7 +4700,11 @@ function componentArgs(vnode) {
 // receives (_$hcreateComponent). `site` is the compiled JSX's number
 // (hydration-data.js _assignOwnerPath).
 function adoptComponent(Component, props, endChildrenPass, site, devLoc) {
-  if (__DEV__) Object.freeze(props);
+  if (__DEV__ && hotRecordOf !== null) {
+    const record = hotOf(Component);
+    if (record !== undefined) return adoptHot(record, props, endChildrenPass, site, devLoc);
+  }
+  if (__DEV__ && props[PROPS] !== 2) Object.freeze(props);
   // What the placement building it said of the server's markers is for the
   // children it places, not for this component's output (dom.js _place).
   _takeFlat();
@@ -4538,9 +4840,12 @@ function adoptRegion(fn, devName) {
         const w = cur;
         text = (typeof value === 'string' && value !== '') || typeof value === 'number';
         if (keep && text && close === null && w.n === startNode && w.o === startAt && (textNode = claimOwnText(w, written = String(value))) !== null) return;
-        if (vnodeRows !== null && keyedVNodes(value) && value.length > 0) {
+        // Rows another runtime installed for its elements (_installForeignRows)
+        // take the server's nodes between the markers, the walk none of them.
+        if (close !== null && (rows = vnodeRows?.adopt?.(value, scope, start, close) ?? null) !== null) w.n = close;
+        else if (vnodeRows !== null && (isVNode(value) ? value.key != null : keyedVNodes(value) && value.length > 0)) {
           const open = nextOwn(w);
-          rows = adoptVNodeRows(value, scope);
+          rows = adoptVNodeRows(Array.isArray(value) ? value : [value], scope);
           if (isMarker(open, ARRAY_OPEN)) current = open;
         } else if (close === null && (value == null || value === false || value === '') && nextOwn(w) !== null && w.n.nodeType === 3) {
           // Without markers, text where an empty region stands is either the
@@ -5755,14 +6060,16 @@ function claimOwnText(c, text) {
   if (c.x) dropDiffering(c, text);
   const n = next(c);
   const at = c.o;
-  if (n === null || n.nodeType !== 3 || !n.data.startsWith(text, at)) return null;
-  if (at === 0 && n.data.length === text.length) {
+  if (n === null || n.nodeType !== 3) return null;
+  const data = n.data;
+  if (at === 0 && data === text) {
     c.n = n.nextSibling;
     return n;
   }
+  if (!data.startsWith(text, at)) return null;
   const part = { n, a: at, t: text, r: null, nodeType: 1, get firstChild() { return partNode(this); } };
   (n.$p ??= []).push(part);
-  if ((c.o = at + text.length) === n.data.length) {
+  if ((c.o = at + text.length) === data.length) {
     c.n = n.nextSibling;
     c.o = 0;
   }

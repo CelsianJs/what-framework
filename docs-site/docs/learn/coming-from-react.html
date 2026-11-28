@@ -90,6 +90,8 @@
           <h1>Coming from React</h1>
           <p class="subtitle">If you know React, you already know most of What. This page covers the key differences so you can be productive immediately.</p>
 
+          <p>To server-render a React-compat app, import from <code>react-dom/server</code> and call <code>hydrateRoot</code> from <code>react-dom/client</code> in the browser. The <code>reactCompat()</code> Vite plugin maps those imports to what-react. Use the same <code>identifierPrefix</code> on both sides to keep <code>useId()</code> stable.</p>
+
           <h2 id="the-big-difference">The Big Difference: No Re-Renders</h2>
 
           <p>In React, when state changes, the <strong>entire component function re-runs</strong>. Every variable is recalculated, every expression is re-evaluated, and React diffs a tree of objects to figure out what changed in the DOM.</p>
@@ -566,6 +568,7 @@ useEffect(() =&gt; {
           <div class="callout callout-warning">
             <p class="callout-title">Inside a compat component, React semantics apply, not What's</p>
             <p>Compat works by aliasing every <code>react</code> and <code>react-dom</code> import to <code>what-react</code> and pointing JSX at the React runtime, for the whole project. Inside a compat component the rules above do not apply: hooks return values rather than accessors, and a bare <code>{count()}</code> renders once and never updates. Compat components are also client-only and cannot be server-rendered.</p>
+            <p>Compat roots and portal containers delegate React events in capture and bubble order. Events inside a portal follow their React ancestors. A checkbox or radio reports <code>onChange</code> during the click, and a text field reports edits during <code>input</code>.</p>
           </div>
 
 <pre><code><span class="comment">// vite.config.js: reactCompat() sets up the aliases and the JSX runtime</span>

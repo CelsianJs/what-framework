@@ -56,17 +56,19 @@ alone, every JSX file is React code (REACT-COMPAT.md).
   `import { useState, type ChangeEvent } from 'react'` means to `tsc`.
   what-react's own declarations cover its runtime exports, not React's type
   vocabulary (`ChangeEvent`, `CSSProperties`, …).
-- Start each React file written in TypeScript with
-  `/** @jsxImportSource react */`. `tsconfig.json` has one `jsxImportSource`
-  for the project, What's, which is right for native files; the pragma is how
-  TypeScript is told, per file, that this file's JSX is React's. Without it
-  an ordinary React component gets errors on its refs, `style` objects,
-  event handlers and `children` (they are checked against What's types). The
-  pragma also makes the file a React file for the plugin, whatever it
-  imports. The dev server names a `.tsx` React file that lacks it.
+- The mixed TypeScript scaffold checks `src/react/` as a referenced project
+  with React's `jsxImportSource`. Put React TSX there and run
+  `npm run typecheck` (`tsc --build`). TypeScript writes the React project's
+  declarations and build info to `node_modules/.cache/`; the native project
+  uses those declarations and checks its own JSX with What's types. Neither
+  project emits JavaScript. The scaffold's Vite config uses
+  `reactCompat({ react: ['src/react/'] })` to compile the same directory as
+  React. The React project can import library declarations and files in its
+  own directory. For source imports that cross the boundary in both
+  directions, a single TS project with per-file pragmas remains an option.
 
 ```tsx
-/** @jsxImportSource react */
+// src/react/Field.tsx
 import { useState, type ChangeEvent } from 'react';
 
 export function Field() {
@@ -75,9 +77,12 @@ export function Field() {
 }
 ```
 
-The scaffold installs both type packages and its React file carries the
-pragma. A native `.tsx` file needs nothing: it uses the React component as a
-tag.
+A single-config app can keep React files anywhere and start each React TSX
+file with `/** @jsxImportSource react */`. TypeScript selects JSX types per
+project or from a file's pragma. The dev server names a React TSX file that
+has neither the pragma nor a nearest `tsconfig.json` setting
+`jsxImportSource: "react"`. A clean `tsc --noEmit` invocation does not
+build the declarations of referenced projects.
 
 ## Which files are React files
 
@@ -111,6 +116,33 @@ Everything inside that tag follows React's rules:
 - A native component written inside the tag still runs once and keeps its
   state; each React render hands it the new prop values.
 
+A component the file makes with a React package is React code too, and a
+tag of it is a React tag: `const Button = styled.button\`…\``,
+`styled(Button)\`…\``, `styled.input.attrs({…})\`…\``, Emotion's
+`styled('span')({…})`, `motion.create(Box)`, a member of a React import
+(`const Chart = lib.Chart`), also when another file of the app makes it and
+exports it. A component is React code where it is made.
+
+Two things a native file hands React code are handled where they are
+written:
+
+- A native component given to a React package as a value
+  (`components={{ a: Link }}` for react-markdown, `rowComponent={Row}` for
+  react-window) renders as the native component it is: it runs once, keeps
+  its state and reads its props live, as a native component written inside
+  a React tag does. A library that calls it as a plain function (a
+  formatter) gets the function's own result.
+- JSX in the arguments of a React package's function
+  (`toast.custom(() => <b>…</b>)`, `toast(<span>…</span>)`, in a native
+  click handler) is React elements, as in a React file: the package renders
+  them again in place, and a native component in them keeps its state.
+
+What the plugin cannot see from the source is found when the page runs:
+native code that renders a React component object it holds in a binding
+(`<props.as />`, `const Tag = pick()`), a `memo()`, `forwardRef()`,
+`lazy()`, a context, a context's provider or a class marked
+`isReactComponent`, renders it as an island.
+
 Outside React tags, the file is native What, compiled by what-compiler as
 always. A native file that uses no React component compiles exactly as it
 would without what-react.
@@ -119,8 +151,11 @@ would without what-react.
 
 Its components are React components: hooks return values and components
 re-render. A native component it renders (imported from a native file or a
-native package) runs once and keeps its state. It reads its props live, so
-each React render shows the new values, and a callback prop always calls the
+native package) runs once and keeps its state, also where the file hands it
+to a React package as a value (`components={{ a: Link }}` with `Link`
+imported from a native file of the app). It reads its props live, so
+each React render shows the new values, a prop the React parent passes on a
+later render reaches it in place, and a callback prop always calls the
 latest one. React elements it is handed (`children`, a `header` prop) are
 rendered by React where it places them, keeping their state and context.
 
@@ -264,9 +299,13 @@ in `test/island-adopt.test.js` and `test/island-adopt-faults.test.js`):
   the page a small capture script (the form's last child, once a page): a
   submit before the island hydrates neither navigates nor puts the fields in
   the URL, and the action runs with what was submitted once the island has
-  hydrated, as React replays it. A Content Security Policy that refuses
-  inline scripts keeps the guard working (the javascript: URL is refused
-  too), and the submission is lost.
+  hydrated, as React replays it. Under a Content Security Policy that allows
+  scripts by nonce, pass the nonce to what-server's renderer (`nonce` in
+  `renderDocument`, `renderDocumentStream`, `renderToStream` or
+  `renderToStringAsync` options): the capture script carries it and runs.
+  A policy that refuses the script (no nonce given, or none allowed) keeps
+  the guard working (the javascript: URL is refused too), and the
+  submission is lost.
 - An island that throws while it hydrates, with no error boundary above it,
   takes nothing else down: the walk, the other islands and the native page
   hydrate. What its render did goes (no ref or effect of it runs), and it
@@ -277,18 +316,16 @@ in `test/island-adopt.test.js` and `test/island-adopt-faults.test.js`):
   console in every build and to `onHydrationError` as `{ kind: 'error',
   recovery: 'client-render' | 'none', error }`. An error boundary inside
   the island catches it first, as always.
-- `useId` gives the ids the server wrote. An island numbers its ids in
-  render order behind its own owner path, and a `<Suspense>` takes one of
-  them and numbers what renders inside it behind that one, on both sides:
-  content the server gave up on (it wrote the fallback) and content that
-  suspends while it hydrates (which numbers its ids from the start again
-  when it hydrates) change no id after the boundary. A portal's content
-  (browser only) and a `<noscript>`'s (server only) are numbered apart.
-  React's ids name a component's place in the tree; here they differ
-  between the two sides for a component that renders on one side only, with
-  no node and a `useId`, before another that uses one, for a component that
-  calls `useId` a different number of times on each side, and after a part
-  whose structure differs (reported).
+- `useId` combines the island's owner path with the position of each
+  component in the React tree. A portal or server-only `<noscript>` can
+  render independently of the siblings around it. Each React element that
+  native code places in a hole has its own owner path there, as an island
+  does. The React elements a native component is handed (its `children`, a
+  slot prop) take the component's position, each slot apart from the
+  others.
+- Hoistable React metadata, precedence styles, async scripts and preload
+  hints are collected into the server document's head. Use a document
+  renderer or `renderToStringWithHead` when you need the collected tags.
 - `useSyncExternalStore` reads the server snapshot in everything the island
   renders while it hydrates (a portal's content and what is rendered anew
   included, so two readers of one store agree in that commit), then renders
@@ -310,25 +347,32 @@ in `test/island-adopt.test.js` and `test/island-adopt-faults.test.js`):
 A native component a React tree renders hydrates in place too, an island
 inside it included: the server brackets it (`<!--[]-->…<!--/[]-->`), and
 what-core walks that bracket (render.js `_hydrateRange`, called from
-hydrate.js claimNative). What is not adopted yet: React elements a native
-component places (its `children`, a slot prop), and a What accessor or
-boundary placed in React elements. The browser builds those again in place
-of the bracketed nodes, so focus and typed text inside them are lost. React
-elements around them are adopted.
+hydrate.js claimNative). React elements it places (its `children`, a slot
+prop) are adopted too: the server writes what each one renders between
+region markers (`<!--$-->…<!--/$-->`, server.js `placed`), and the
+browser's placeholder for it takes that region and claims its nodes once
+the native walk is done (hydrate.js adoptSlot). So are React elements
+native code places in a hole itself (a value a React file made): the server
+writes each as an island, and the hole's React container takes those nodes
+as one list (hydrate.js unwrapRows). What is not adopted yet: a What
+accessor or boundary placed in React elements. The browser builds those
+again in place of the bracketed nodes, so focus and typed text inside them
+are lost. React elements around them are adopted.
 
-The plugin installs adoption by adding `import 'what-react/hydrate-islands'`
-to each JSX file what-compiler compiles for hydration (the entry that calls
-`hydrate()` is one), so a client build that only mounts does not carry the
-code. An import runs before the code of the module that has it, so adoption
-is installed before a `hydrate()` that the same module calls at its top level
-(`test/island-install.test.js`). `reactCompat({ hydrateIslands: false })`
-turns adoption off: the plugin adds `import 'what-react/claim-islands'`
-instead, and each island takes the server's region for its own and renders
-over it in the browser. One of the two is what lets an island hydrate at
-all, so a build without what-react's plugin imports one of them (or calls
-`_hydrateIslands()` or `_claimIslands()` from `what-react/mixed`) before
-`hydrate()`; without either, development warns that the island is built
-again instead of claiming the server's HTML.
+With Vite, the plugin selects island adoption in a hydratable client
+build by adding `import 'what-react/hydrate-islands'` to the JSX modules
+what-compiler compiles for hydration. This runs before a top-level
+`hydrate()` and leaves the adoption code out of mount-only builds.
+`reactCompat({ hydrateIslands: false })` selects `what-react/claim-islands`
+to render over the server's island region.
+
+With esbuild, Rollup, webpack, or another standalone bundler,
+`ReactIsland` from `what-react/mixed` installs adoption as the native
+hydration walk reaches its first island. Build the native page for hydration.
+An explicit `import 'what-react/claim-islands'` before hydration selects
+replacement instead of adoption. For a page that places React elements
+directly into native holes, use `what-react/hydrate-islands` to install
+adoption before the walk reaches any holes.
 
 A component that throws on the server leaves its island empty there and the
 browser renders it; the server prints a warning that names the error, in
@@ -376,6 +420,43 @@ render (`ssr.noExternal`):
 `reactCompat({ autoDetect: false })` adds only `what-react`; the list is then
 yours (`ssr.noExternal`). `ssr.external` in your config wins over it.
 
+## Fast Refresh
+
+In the dev server an edit to a React file is a hot update, as React's Fast
+Refresh makes it: the page stays, and each of the file's components on it
+renders again with the new code.
+
+- A function component keeps its state (`useState`, `useReducer`, `useRef`
+  and the rest) when it calls the same hooks as before, in the same order,
+  assigned to the same names, with the same initial state for `useState` and
+  `useReducer`, and when the custom hooks it calls do too. Otherwise it
+  mounts fresh, and so does a class component on every edit, and every
+  component of a file that has `// @refresh reset` in it.
+- `memo()`, `forwardRef()` and `lazy()` refresh the component inside them; a
+  ref keeps pointing at what it pointed at, and a lazy component does not
+  load again.
+- A file that exports only components accepts its own update. One that
+  exports anything else (a hook, a context, an object; a value that stays
+  the same, like a number, is allowed) is not a refresh boundary: the update
+  goes to the files that import it, as Vite sends any module's, and the
+  React files among them refresh, with the components of the edited file.
+- A native component in the edited React tree keeps its state, and a React
+  island refreshes inside its native page, whose state stays.
+- A render error after an edit that no error boundary catches shows in Vite's
+  error overlay, the page keeps what it showed, and the save that fixes it
+  renders it again. An error boundary that caught an error (after an edit or
+  not) is mounted again by the next save, so it tries its children again
+  with the new code.
+
+The plugin registers each component of a React file under its file and name,
+with the hooks it calls (`src/refresh-transform.js`), and adds the module's
+`import.meta.hot.accept`; what-react renders every mounted instance with the
+newest version of its component (`src/refresh.js`). None of it is in a
+production build. `reactCompat({ refresh: false })` turns it off, and an edit
+reloads the page. Tests: `test/refresh.test.js`, and
+`npm run test:browser:refresh` (a mixed app and a full-compat app in a real
+dev server, in Chromium, WebKit and Firefox).
+
 ## Limits
 
 - A React element that native code places in a hole itself (a value a React
@@ -383,10 +464,11 @@ yours (`ssr.noExternal`). `ssr.external` in your config wins over it.
   native component) renders as an island of its own, by React's rules. A
   keyed list of such elements keeps each row by key when the list changes:
   its nodes, its React state, the text typed in it and the focus
-  (`test/native-keyed-list.test.js`, `test/native-keyed-scenes.test.js`). In
-  a client build whose native code makes no vnode (compiled JSX makes none)
-  what-react installs its own vnode renderer in what-core, whose regions
-  hand it each value that holds a React element, and the hole becomes a
+  (`test/native-keyed-list.test.js`, `test/native-keyed-scenes.test.js`,
+  `test/native-placed-elements.test.js`). In every build, whether its native
+  code makes vnodes (h()) or not, what-core's regions hand what-react each
+  value that holds a React element (vnode-renderer.js
+  `_installForeignRows`), and the hole becomes a
   React container: what-react's reconciler renders the value there as a
   component renders what it returns, with the same keys, arrays, fragments,
   commit order, error boundaries and Suspense as anywhere else in
@@ -418,20 +500,22 @@ yours (`ssr.noExternal`). `ssr.external` in your config wins over it.
   after a commit (React runs them before a `flushSync` returns), and
   insertion effects at the commit's end, not between the DOM changes of
   each component.
-  This comes with `what-react/mixed`, which a React file's JSX imports once
+  A page that hydrates adopts the server's nodes for the hole's elements
+  (Server rendering), and keeps them by these rules from then on. This comes
+  with `what-react/mixed`, which a React file's JSX imports once
   what-react's plugin lowers it, so elements made only without JSX
   (`React.createElement` in a file with no JSX, or a package) are built
-  again. A page that hydrates, and an app whose native code makes a vnode or
-  renders a native component inside a React tree, keep the list through
-  what-core's keyed rows (its vnode renderer is installed there), which
-  build a row again when its element's props change, and do not give a
-  moved row its focus back, and build an unkeyed list of such elements again
-  whenever it changes. Rendering the list in a React component keeps it by
-  React's rules in every build.
-- A what-react commit (in a root, an island or a hole) renders each
-  component and updates its nodes as it goes, and removes what leaves
-  (cleanups, ref detaches, nodes out of the page) once the whole render is
-  done; React renders everything first, then removes, then updates. A
+  again. what-react wraps the vnode rows installed when it loads; where
+  native code first calls h() in a chunk loaded after it (a lazy route that
+  alone uses h()), what-core's keyed rows take such a value from then on
+  (a row whose props change is built again there).
+- A what-react commit of an urgent update (in a root, an island or a hole)
+  renders each component and updates its nodes as it goes, and removes
+  what leaves (cleanups, ref detaches, nodes out of the page) once the
+  whole render is done, or as soon as it is to put a node into the page,
+  before it does; React renders everything first, then removes, then
+  updates. A transition renders first, in the background, and commits
+  after (REACT-COMPAT.md, Transitions). A
   controlled field's `value` (and any element's `value` prop) is written
   after the removals, as React writes it in its mutation phase: a
   `<select>` whose option for the value left and came back under another
@@ -441,24 +525,23 @@ yours (`ssr.noExternal`). `ssr.external` in your config wins over it.
   `connectedCallback` reads it, as in React (a snapshot rendered after an
   element went into the page in the same commit reads the new value). A value the browser refuses
   (a controlled text value on a field that became a file input) goes to the
-  error boundary of the component that rendered the field, as in React. A
-  class's `getSnapshotBeforeUpdate` sees the rows the commit
-  removes, as in React, but also the other new props and text of elements
-  patched before it in the same commit, where React's sees none of the
-  commit's changes. A removed row's layout and ref cleanups still run
-  before any row that stays detaches a ref or runs a layout effect, as in
-  React, but after the rows that stay got their new props and text and new
-  rows were placed (React runs them before those changes: a removed row's
-  cleanup that reads the page sees the new rows there). New and moved nodes
-  go in left to right, each before the next node that stayed, as React
-  places them (a custom element's `connectedCallback` sees the same
-  siblings). Components that are queued on their own in one flush (each its
-  own state update) render one after another, and what one removed is
-  removed before the next renders, so a component its parent removed is
-  never rendered again, but a snapshot of a component queued after it no
-  longer sees what it removed (React's does). An element whose children
-  become text, and a portal moved to another container, take their old
-  children out as they render, before a snapshot. A keyed move that took
+  error boundary of the component that rendered the field, as in React.
+  Where a class with `getSnapshotBeforeUpdate` is mounted, a commit renders
+  every component first, then takes every snapshot, then changes the page,
+  as React does: a snapshot sees none of the commit's changes, and the rows
+  it removes are still there. A removed row's layout and ref cleanups run
+  before any row that stays detaches a ref or runs a layout effect, and
+  before any new row goes into the page, as in React, but after the rows
+  before them in the tree got their new props and text (React runs them
+  before those changes). New and moved nodes go in left to right, each
+  before the next node that stayed, as React places them: a custom
+  element's `connectedCallback` sees the same siblings, and none of the rows
+  the commit removes. Components that are queued on their own in one flush
+  (each its own state update) render one after another, and what one
+  removed is removed before the next renders, so a component its parent
+  removed is never rendered again. An element whose children become text,
+  and a portal moved to another container, take their old children out as
+  they render. A keyed move that took
   the focus from an element gives it back, with its selection, before the
   layout phase, as React does (an autoFocus or a layout effect that moves
   it still wins); in an iframe's document it does not (React's does)
@@ -472,12 +555,14 @@ yours (`ssr.noExternal`). `ssr.external` in your config wins over it.
   passive effects until they show again or unmount; what-react unmounts
   them and mounts them again when the content loads. A render error that
   a component's own body throws, or a component that suspends, is caught
-  where it is, and its siblings in the same commit can set up their refs
-  and effects before the boundary's fallback replaces them (they are
-  cleaned up then; React commits none of them). A `<Suspense>` whose
-  content suspends after it was shown keeps that content mounted and
-  hidden with its refs and layout effects attached; React detaches them
-  while it is hidden.
+  where it is, and the boundary renders its fallback in the same commit,
+  before the commit's removals and effects: the siblings it replaces set
+  up no ref or effect, as in React (their nodes went into the page, and
+  leave it). A `<Suspense>` whose content suspends after it was shown keeps
+  that content mounted and hidden, its refs and layout effects detached
+  until it shows again, as in React; siblings that rendered in the same
+  urgent update keep that render (React throws it away), so their new
+  passive effects run.
 - A `createRoot()` handle owns one root, and its `render()` goes the same
   way whether the root is mounted or not, as React's updateContainer:
   outside a render, a commit or its effects it commits before it returns;
@@ -517,57 +602,74 @@ yours (`ssr.noExternal`). `ssr.external` in your config wins over it.
   render, which is not done (React commits the second and releases it at
   the unmount); nothing either set up outlives the unmount
   (`test/root-lifecycle.test.js`).
-- `hydrateRoot()` in full compat renders on the client at once, inside the
-  call (React hydrates in a later task), so a callback of that first commit
-  cannot reach the root it returns.
 - React hooks run only in React files. Calling one in a native component
   throws `ERR_HOOK_OUTSIDE_RENDER`.
-- A native component inside a React tree is rebuilt (losing its state, with
-  a development warning) when its React parent passes a prop it did not have
-  on the first render. Pass every prop from the first render, undefined if
-  need be.
+- A native component inside a React tree gets a prop its React parent
+  passes on a later render, and not on the first, where it reads it, in
+  place and with its state: what-core takes a key its props do not hold yet
+  for a live prop (dom.js `_isLiveProp`), so a binding or a placed child
+  that reads it shows it once it comes. A copy or spread of the props made
+  before then (`<input {...props} />`, a rest element) holds the keys it
+  saw, as a spread always does in native code; read the prop by its name
+  where a later one matters.
 - A native component that reads one child by index in an expression that
   runs again (`{props.children[0]}`) builds that child again when the list
   of children changes (a child came, went or moved), and React state inside
   it is lost. Rendering the list (`{props.children}`, or a slice of it)
   keeps every child that stayed; so does a child placed once, outside JSX
   expressions (`const first = props.children[0]`).
-- On the server a native component gets a single child as the child itself
-  also when React's `children` was an array with one entry left; in the
-  browser that is an array of one. Write `[].concat(props.children)` where
-  the count matters.
-- A React tag is rendered as SVG only when an `<svg>` element is its JSX
-  ancestor in the same file. A React component that renders bare SVG
-  children (`<g>`, `<path>`) and is placed inside an `<svg>` written in
-  another file, or inside a native component that renders the `<svg>`,
-  gets HTML elements that do not draw. Write the `<svg>` in the file that
-  uses the React tag, or let the React component render its own `<svg>`.
+- A React tree native code places (a React tag, a hole's elements, React
+  children a native component places) takes the namespace of the element
+  it mounts in (runtime.js `_placeMode`): known where the tree is placed in
+  a parent element, or where compiled JSX placed the native code inside an
+  `<svg>` or a `<math>` (a component called there, and what it builds).
+  Where native code builds the tree before it places it and nothing names
+  the place (children a native component of another file puts in its
+  `<svg>`), an element only SVG has (`<g>`, `<path>`, `<circle>`) is SVG
+  and so is what it holds, as what-core creates such an element; a tag SVG
+  shares with HTML (`<a>`, `<title>`, `<style>`, `<script>`) at the very
+  top of that tree is HTML there. Put it inside a `<g>`, or let the React
+  component render its own `<svg>`.
 - Imports are followed through static `export { X } from`, `export * from`
-  and `import X` + `export { X }`. A component reached any other way
-  (`export const Chart = lib.Chart`) is native unless its file is a React
-  file; use the `react` option or the pragma.
-- A component is React code where it is written, not where it is used. Three
-  things therefore belong in a React file, imported into the native one:
-  a component made by calling a library (`const Tag = styled('span')(...)`,
-  `styled.button`), a component handed to a React package as a prop
-  (`rowComponent={Row}`, `components={{ a: Link }}`), and JSX handed to a
-  React package from outside a React tag (`toast.custom(() => <b>…</b>)` in a
-  native click handler). JSX written inside a React tag's own props is
-  React's already: a render prop (`itemContent={(i) => <div>…</div>}`,
-  `renderInput={(params) => <TextField {...params} />}`) needs nothing.
-- In development every saved edit reloads the page, and state is lost:
-  an edit to a React file, to a native file, and a change to what makes a
-  file a React file (adding a `react` import, a re-export). There is no hot
-  replacement yet. what-compiler gives each component file a hot-update
-  boundary that hands the new module to a replacement runtime
-  (`window.__WHAT_HMR_ACCEPT__`) and reloads the page when none is installed,
-  and none is. Keeping a React file's state across an edit would take what
-  React Fast Refresh does: the plugin registering each component of a React
-  file under a stable id, what-react rendering a component through that
-  registry (so a mounted instance picks up the new function and re-renders,
-  or remounts when its hooks changed), and the React file accepting its own
-  update.
+  and `import X` + `export { X }`, and a module-level binding made from a
+  React import (`styled.button\`…\``, `lib.Chart`, `connect(…)(View)`). A
+  plain React function component reached any other way (a function's
+  return value, a computed member `lib[name]`) is native unless its file is
+  a React file; use the `react` option or the pragma. A `memo()`,
+  `forwardRef()`, `lazy()`, context or class reached that way is found when
+  it renders.
+- What the plugin hands React code as a native component is a name it
+  sees in the React tag's props or the React call's arguments: a native
+  component of the file, or one imported from a native file of the app
+  (`components={{ a: Link }}`). One placed in an object written elsewhere
+  (`const components = { a: Link }` at the top of the file, then
+  `components={components}`) is called by React as a React function
+  component: built again on each render, with no state of its own. Write
+  the object in the tag's props. JSX built outside a React tag and outside
+  a React call's arguments, then handed to React code (`const body = <b />;
+  toast(body)`), is native DOM, placed once as it is.
+- In development an edit to a React file is a hot update (Fast Refresh,
+  above). A change to what makes a file a React file or a native one
+  (removing its `react` import, a re-export other files' tags depend on)
+  reloads the page. Fast Refresh does not bring back a React tree that an
+  error no boundary caught emptied outside an edit (a click): reload. A
+  component exported as `export default () => …` or
+  `export default function () {}` has no name to be found by, so its file is
+  not a refresh boundary and its importers take the update (React's rule
+  too). A `lazy()` written in an edited file keeps the component it loaded,
+  even where its loader now names another file.
+- In development a saved edit to a native file is applied in place, as in an
+  app with no React file (what-compiler's README, "Hot replacement"): each
+  instance of a native component whose code changed is built again where it
+  stands, inside a React tree too, and the React components and islands
+  around it keep their state and their nodes. what-compiler leaves a React
+  file's output alone (it carries what-react's marker), so a native edit
+  never touches a React file.
 - Inside a React tag the cost is React's; outside, What's.
+- Each React island has its own event path. An island that native code
+  places without a container delegates from its top-level elements. Portals
+  delegate from their target container and follow their React ancestors.
+  Native What handlers still use the native What event system.
 - Inside a React tag props follow React's rules; outside, What's, also in
   the same file. A `style` number is the case most often met:
   `style={{ height: 240 }}` on a host element inside a React tag is
@@ -580,28 +682,25 @@ yours (`ssr.noExternal`). `ssr.external` in your config wins over it.
   `null`, `false` and a portal leave no node, except at an island's top
   (outside every element it renders), where each is one comment so the
   island keeps a node (REACT-COMPAT.md, Known limitations).
-- Hydration adopts what React renders in an island and a native component
-  a React tree renders (with what-core's `_hydrateRange`), not React
-  elements a native component places (its `children`, a slot prop) or a
-  What accessor or boundary placed in React elements: that part is built
-  again in place of the server's nodes, and focus or typed text in it is
-  lost (Server rendering).
+- Hydration adopts what React renders in an island, a native component a
+  React tree renders (with what-core's `_hydrateRange`), the React elements
+  it places (its `children`, a slot prop) and the React elements native code
+  places in a hole, not a What accessor or boundary placed in React
+  elements: that part is built again in place of the server's nodes, and
+  focus or typed text in it is lost (Server rendering).
 - Where hydration differs from React's (Server rendering and
   REACT-COMPAT.md, Known limitations, have each): children that differ in
   structure are rendered again for their element, where React renders the
   nearest `<Suspense>` again; an attribute that differs takes the client's
   value, where React keeps the server's; an uncontrolled textarea keeps
-  what was typed; `useId` is numbered in render order (inside each
-  `<Suspense>`), not by tree position, so a component that renders on one
-  side only with a `useId` and no node shifts the ids after it; a form
+  what was typed; a form
   submitted before hydration is lost where a Content Security Policy refuses
-  inline scripts (the capture script carries no nonce), or when its form is
+  the capture script (it carries the server renderer's `nonce` when one is
+  given; a synchronous `renderToHydratableString` takes none), or when its form is
   rendered again because its structure differed; a click on an island before
   the page has hydrated is lost, as in React without a boundary to replay
   it; the server's HTML differs from React's in its text only (bare
-  booleans, `&#39;`, two comments between texts, attribute order) and React
-  19's resource hoisting (`precedence`, `<title>`, `<meta>` moved to the
-  head, image preloads) is not done; a portal renders nothing on the server,
+  booleans, `&#39;`, two comments between texts, attribute order); a portal renders nothing on the server,
   where React throws.
 - A client production build (`vite build` without `--ssr`) does not carry
   the island server renderer: what-react's plugin leaves it out of the
@@ -629,11 +728,19 @@ replaces each React tag, with its subtree, by
 `<ReactIsland view={() => createElement(...)} />` (through an arrow the module
 defines, which what-compiler calls as a plain function), a native component
 from `what-react/mixed` that mounts a what-react root and renders `view` under a
-signal tracker. In a React file it lowers all JSX to what-react's
+signal tracker. The JSX in a React package's call becomes `createElement`
+calls, and a native component named as a value in either becomes
+`nativeValue(Name)`. In a React file it lowers all JSX to what-react's
 `createElement` and wraps native tags with `nativeRef()`, which mounts the
 native component once with a props object of getters. what-compiler skips
 React files and compiles native files as usual. Tests:
 `test/mixed-plugin.test.js` (which files and tags are React),
+`test/mixed-library.test.js` (components made with a React package in a
+native file, native components and JSX handed to React code),
+`test/native-new-prop.test.js` (a prop a React parent passes later),
+`test/island-svg.test.js` (the namespace a React tree takes from its place),
+`test/native-placed-elements.test.js` (React elements native code places,
+with what-core's vnode renderer in the program and while hydrating),
 `test/mixed.test.js` (state, props, context and cleanup across the boundary),
 `test/mixed-ssr.test.js` (server render, the stream, hydration, keyed rows),
 `test/island-adopt.test.js` and `test/island-adopt-compiled.test.js` (an

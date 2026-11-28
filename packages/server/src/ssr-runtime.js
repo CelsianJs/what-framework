@@ -77,11 +77,32 @@ class Markup extends Html {
   // hydration key for a hydratable one (compiled.js): what is written first
   // goes through claim() while one is pending.
   render(renderChild, hk, ns) {
-    if (hk !== null && (hk.key !== null || this.list)) return this.renderKeyed(renderChild, hk, ns);
-    if (this.s !== null) return this.h + this.s;
+    let html = hk !== null && this.list ? keyed(hk, ARRAY_OPEN) + this.rowKeys() : '';
+    html += keyed(hk, this.h);
+    if (this.s !== null) html += keyed(hk, this.s);
+    else if (hk === null || hk.key === null) html += this.renderParts(renderChild, hk, ns);
+    else {
+      // A fragment can start without a string. Until something writes, a
+      // deferred part may still be the first element of the component.
+      const partNs = this.childNs(ns);
+      const p = /** @type {any[]} */ (this.p);
+      for (let i = 0; i < p.length; i++) {
+        const part = p[i];
+        if (typeof part === 'string') html += keyed(hk, part);
+        else if (!isMarkupPart(part)) html += renderChild(part, partNs, true);
+        else if (part instanceof AttrSlot) {
+          html += keyed(hk, part.take(p, i));
+          i += part.n;
+        } else html += part.render(renderChild, hk, partNs);
+      }
+    }
+    return hk !== null && this.list ? html + keyed(hk, ARRAY_CLOSE) : html;
+  }
+
+  renderParts(renderChild, hk, ns) {
     const partNs = this.childNs(ns);
     const p = /** @type {any[]} */ (this.p);
-    let html = this.h;
+    let html = '';
     for (let i = 0; i < p.length; i++) {
       const part = p[i];
       if (typeof part === 'string') html += part;
@@ -92,28 +113,6 @@ class Markup extends Html {
       } else html += part.render(renderChild, hk, partNs);
     }
     return html;
-  }
-
-  // The same for a hydratable renderer: list markers, and every string fed to
-  // the pending hydration key while there is one.
-  renderKeyed(renderChild, hk, ns) {
-    let html = this.list ? keyed(hk, ARRAY_OPEN) + this.rowKeys() : '';
-    html += keyed(hk, this.h);
-    if (this.s !== null) html += keyed(hk, this.s);
-    else {
-      const partNs = this.childNs(ns);
-      const p = /** @type {any[]} */ (this.p);
-      for (let i = 0; i < p.length; i++) {
-        const part = p[i];
-        if (typeof part === 'string') html += hk.key !== null ? claim(hk, part) : part;
-        else if (!isMarkupPart(part)) html += renderChild(part, partNs, true);
-        else if (part instanceof AttrSlot) {
-          html += keyed(hk, part.take(p, i));
-          i += part.n;
-        } else html += part.render(renderChild, hk, partNs);
-      }
-    }
-    return this.list ? html + keyed(hk, ARRAY_CLOSE) : html;
   }
 
   // The keys comment of a keyed list, for the renderers that write one.

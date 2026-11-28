@@ -215,11 +215,15 @@ A prop is live when its value reads a signal (a call, `props.x`, a store's membe
 
 A destructured prop is read where you use it, nested names (`{ style: { color } }`) and defaults included: a plain literal (`size = 'md'`) or a value that reads nothing of the component and calls nothing (`items = []`, `onPick = () => {}`, `size = SIZES.md`), which is made once when the component runs and stands in wherever the prop is undefined. A few shapes are still read once, when the component runs, and a development build reports each at compile time as `ERR_PROP_READ_ONCE`, with the file, the line and the fix: a prop that is assigned again (`size = size ?? 'md'`), one with a computed key (and a rest element beside it), one destructured twice, one whose default reads another prop or calls something (`label = size + '!'`, `id = makeId()`), a nested pattern that holds a rest element or an array, and a pattern declared with `var`. A component held in a prop and used as a tag (`as: Tag`) is read once too, by design (section 26). Read `props.size ?? 'md'` where you use it, or give the result a name of its own.
 
-Three more shapes read a prop once, whether it is destructured or not, and are reported the same way:
+Two shapes written the React way follow the prop, though the component runs once:
 
-- A component that picks what it returns from a prop (`return on ? <A /> : <B />`, `if (!open) return null`) picks once. Branch where it renders: `<>{() => (on ? <A /> : <B />)}</>`, or `<Show when={on}>`.
+- A component that picks what it returns from a prop or from its own state (`if (!open) return null`, `return on ? <A /> : <B />`, `return items.length > 0 && <List />`, a `switch` whose cases return) follows it. The compiler lowers the body, from that statement on, to the branch it means, as `<>{on ? <A /> : <B />}</>` is: the condition is memoized, a branch is built when it is shown and updates in place while it stays. The code before that statement runs once, as always. The statements of a branch, between its returns, run each time the branch is shown, untracked: a hook or a signal there is made again each time, and a value it computes is that moment's (`const label = name.toUpperCase()` there keeps the value of when the branch was shown, and is reported as below). The same goes for state a data hook returns (`const { isLoading } = useSWR(…)`, `query.isLoading()`). The compiler cannot lower a return inside a loop or a `try`, a `var` after the branch, an `if` neither arm of which ends the component with code after it, a `switch` with a `break`, or `h()` code, which it does not compile: those pick once and are reported (`ERR_PROP_READ_ONCE`, `ERR_STATE_READ_ONCE`). Branch where it renders there: `<>{() => (on ? <A /> : <B />)}</>`, or `<Show when={on}>`.
+- A component that returns what a JSX helper makes of its props (`function Helper({ value }) { return mk({ value }); }`) follows them, wherever `mk` is declared: the props it hands the helper in an object literal are getters, as compiled JSX hands a component its props, so `mk`'s JSX reads each where it shows it and updates in place. The helper is a function imported from outside What or one of the module that renders JSX; any other call (`fetch(url, { body })`, `JSON.stringify(…)`) runs once with the values of then, as the component does. Writing a property of that object that is a getter throws, as writing a prop does.
+
+Two shapes still read a prop once, whether it is destructured or not, and are reported the same way:
+
 - A value computed from a prop in the body and shown in JSX (`const label = name.toUpperCase()`, then `{label}`) keeps its first value. Write the expression in the JSX, `{name.toUpperCase()}`, or make it a function, `const label = () => name.toUpperCase()`, and call it there, `{label()}`. Not reported: an alias the compiler reads where it is used (`const label = props.label`), what a function prop returns (`const header = renderHeader()`), a name the body only calls (`const draft = draftOf(id)`, then `{draft()}`), spreads or reads a field of (`{card.title}`), and a route page's `params`, since the router builds a page again for other params. A page's `query` is reported: a change of query alone keeps the page mounted.
-- A component that hands its props to a JSX helper as a value (`return mk({ value })`) hands it the values they had. Hand the props on, `mk(props)`, or render the helper as a component, `<Mk value={value} />`.
+- A prop handed to that JSX helper as a value (`return mk(value)`) is the value it had. Hand it in an object literal, `mk({ value })`, or hand the props on, `mk(props)`.
 
 Components written with `h()` read destructured props live too: a named one, one wrapped in `memo()`, one a factory returns, and a `use*` hook handed props. So does a class `render()` that does `const { value } = this.props`.
 
@@ -241,6 +245,8 @@ function Dot({ showCircle }) {
 }
 ```
 
+XLink and XML attributes take React's names, as constants and as values: `<use xlinkHref="#icon" />` draws the symbol, and `xlinkTitle`, `xmlLang` and `xmlSpace` are written in their namespaces too (`xlink:href` works as well).
+
 A tag held in a binding is created in the namespace of where it stands too. `const Shape = ({ as: Tag, ...rest }) => <Tag {...rest} />` with `as="circle"` or `as="path"` is SVG and with `as="mi"` MathML wherever it is used, as the compiler places a root by its tag. A name SVG shares with HTML (`a`, `title`, `script`, `style`) takes the namespace of the place the component is called in: `<svg><Shape as="a" href="/x" /></svg>` is SVG's `<a>`, and one under a `<foreignObject>` is HTML's. A call the compiler cannot see the place of (a component handed `<Shape as="a" />` as its children and rendering them inside its own `<svg>`) is HTML's; write the tag in a component of its own there.
 
 ## 14. Components Run Once -- No Re-Execution
@@ -259,6 +265,8 @@ function Greeter({ name }) {
   return <h1>{() => `Hello, ${name()}`}</h1>;
 }
 ```
+
+What a component returns is the exception: an early return or a returned ternary that reads a prop or the component's state follows it (section 12). The code before it still runs once, and the code of the branch each time the branch is shown.
 
 ### A block function child rebuilds what it returns
 
@@ -386,6 +394,13 @@ Agent: what_events { after: 120, types: ["write", "run"] }
 
 ## React Habits That Behave Differently
 
+For full-compat SSR, pass the same `identifierPrefix` to the server
+renderer and `hydrateRoot`. The browser adopts matching inputs and keeps
+values entered before hydration. An early `root.render()` switches the
+root to client rendering, so schedule initial updates from the first
+commit or later.
+
+
 Code a React developer writes by habit, with the hooks that keep React's names. Each of these compiles and runs.
 
 ### 22. `useEffect` Runs in React's Order, `onCleanup` in the Owner's
@@ -449,6 +464,10 @@ function NameFields() {
 - A number field is compared as a number (`1.0` is `1`), and is left alone while the browser reports what it holds as bad input (`1.` on the way to `1.5`).
 - `defaultValue` and `defaultChecked` with no `value` leave the field to the user.
 - This is what compiled JSX does. A field made with an `h()` call (or by the JSX runtime, with no compiler) is not put back: it keeps an edit its handler refused until the binding writes another value, as every field did in 0.14.
+
+A field rendered by `what-react` follows React's event timing. A checkbox or
+radio fires its synthetic `onChange` during the click, and a text input or
+textarea fires it during the input event.
 
 ### 24. A Context Provider Follows Its `value`, a Reader's Body Does Not
 
@@ -529,34 +548,36 @@ A spreading component costs one props object for the rest (`_$omit`, a copy that
 
 Only a component's props are read this way. A function is one when it renders JSX, or, with no JSX, when it is named as a component and calls What's `h()` or returns a prop as it is (`(props) => props.children`). A helper that destructures its argument (`function Point({ x, y, ...rest })`), a reducer, a class's method or a `forwardRef()` you write yourself keeps its plain destructuring (docs/ARCHITECTURE.md, "Which functions are components").
 
-### 27. A `useEffect` Cleanup Reads the Current Props
+### 27. A `useEffect` Cleanup Sees the Values of Its Run
 
-A component runs once, so a prop or a signal read in a cleanup is read when the cleanup runs, after the change that made the effect run again. React's cleanup closes over the render it was made in and sees the old value. A cleanup that undoes what the effect did with a prop therefore undoes it for the new value:
+React's cleanup closes over the render it was made in, so a cleanup that undoes what the effect did with a prop undoes it for the old value. A What component runs once, so the compiler does the same another way: each prop and each state accessor a cleanup reads is read when the run that returns the cleanup starts, into a local of that run, and the cleanup reads the local. This leaves the old room when `roomId` changes, as in React:
 
 ```jsx
 function ChatRoom({ roomId }) {
   useEffect(() => {
     join(roomId);
-    return () => leave(roomId);   // roomId is the new room by now: the old one is never left
+    return () => leave(roomId);   // the room this run joined
   });
   return <h2>{roomId}</h2>;
 }
 ```
 
-Keep the value the run used in a local, and undo that:
+It holds with a dependency array and without one (an effect with `[]` leaves the room it joined on mount, as React's does), for a callback the component declares and hands to `useEffect`, and for reads in functions written inside the cleanup. A value only the cleanup reads is read untracked, so the effect does not run again for it. What's own `effect()` is not changed: its cleanup reads what it reads when it runs, which is What's rule for effects (docs/EFFECT-TIMING.md).
+
+A cleanup the component made once, outside the effect, is not one the run returns: it reads the values of when it runs, after the change, and undoes the new value.
 
 ```jsx
 function ChatRoom({ roomId }) {
+  const stop = () => leave(roomId);   // made once: reads roomId when it runs
   useEffect(() => {
-    const room = roomId;
-    join(room);
-    return () => leave(room);
+    join(roomId);
+    return stop;                      // leaves the new room
   });
   return <h2>{roomId}</h2>;
 }
 ```
 
-On unmount, when no value changed, both forms do the same. A development build reports the first form (`ERR_CLEANUP_READS_LIVE`) when the cleanup reads a prop or calls a state accessor that its run also reads and the effect can run again (it has no `[]` dependency array). A value it reaches another way, through a helper or an object, is not seen.
+Write the cleanup in the effect and return it there. A development build reports this form (`ERR_CLEANUP_READS_LIVE`) when the function reads a prop or calls a state accessor that the run also reads and the effect can run again (it has no `[]` dependency array). A value it reaches another way, through a helper or an object, is not seen. Code the compiler does not build (`h()` files, the islands template's automatic runtime) keeps no value, and eslint-plugin-what's `no-cleanup-reads-live` reports its cleanups.
 
 ### 28. A Date Child Renders Its Local `toString()`
 
@@ -586,3 +607,35 @@ export function LocalTime() {
   return <time dateTime={published.toISOString()}>{text()}</time>;
 }
 ```
+
+### 29. A Saved Edit Keeps State Outside the Component You Changed
+
+In the dev server a saved edit to a native file is applied in place, without a reload: each mounted instance of a component whose code changed is built again where it stands, under the same parent, context and error boundaries, and everything else keeps its state, its DOM nodes, the focus and what was typed. The component you edited starts again: a `signal()` in its body begins at its initial value, as Solid's hot replacement does, and so do the components inside it. React's Fast Refresh keeps a component's own hook state; What does not.
+
+State that must survive edits to a component belongs above it or in a module: a signal or a store at module scope keeps its value across edits of its file too, as long as its line is unchanged, so editing an action does not lose the count it updates.
+
+```jsx
+// store.js: editing increment() keeps count's value; editing count's own
+// line (its initial value) makes a new signal.
+import { signal } from 'what-framework';
+export const count = signal(0, 'count');
+export function increment() { count((c) => c + 1); }
+```
+
+```jsx
+// Counter.jsx: an edit rebuilds <Counter> in place; `open` starts again,
+// `count` keeps its value.
+import { signal } from 'what-framework';
+import { count, increment } from './store.js';
+
+export function Counter() {
+  const open = signal(false);
+  return <button onClick={() => { open(!open()); increment(); }}>{count()}</button>;
+}
+```
+
+A module-scope `let` the module assigns again (`let clicks = 0; … clicks++`) is not kept: every edit of its file starts it again, and the components that read it are built again. Keep such state in a signal.
+
+What reloads the page instead, because running it again cannot be correct: an edit to a module that runs statements at its top level (the entry that calls `mount()`, a module that starts an `effect()` or adds a listener when it loads), and an edit whose update reaches one on its way to the modules that import it; an edit to a page's `loader` or route exports, which the routes module holds; and a change that leaves no module above it to take the update (Vite's own rule, as for a circular import). A file router layout edit builds the page inside it again, since the page lives in the layout.
+
+A component you wrap yourself (`export default memo(Card)`, a higher-order component) is not replaced on its own: the modules that import it are built again. An edit that does not compile, or whose new code throws while it runs or renders, shows in Vite's overlay and as `ERR_HOT_UPDATE_FAILED`, and the page keeps the code it had; the next save that works is applied in place.

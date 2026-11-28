@@ -671,15 +671,15 @@ test('onChange on text input fires per input event (React semantics)', () => {
   assert.equal(input.value, 'ab');
 });
 
-test('checkbox onChange uses native change event', () => {
+test('checkbox onChange fires during the native click', () => {
   let checked = null;
   function App() {
-    return h('input', { type: 'checkbox', onChange: (e) => { checked = e.target.checked; } });
+    return h('input', { type: 'checkbox', onChange: (e) => { checked = [e.target.checked, e.nativeEvent.type]; } });
   }
   const { container } = mount(h(App));
   const box = container.querySelector('input');
   act(() => box.click());
-  assert.equal(checked, true);
+  assert.deepEqual(checked, [true, 'click']);
 });
 
 test('element refs: callback + object, attach and detach', () => {

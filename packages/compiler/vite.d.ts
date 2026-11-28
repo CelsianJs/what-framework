@@ -1,18 +1,15 @@
 // what-compiler/vite — Vite plugin that compiles What JSX and wires the
-// file-router / HMR (src/vite-plugin.js).
+// file-router and hot replacement (src/vite-plugin.js).
 
 export interface WhatVitePluginOptions {
   /** Files to process. Defaults to /\.[jt]sx$/. */
   include?: RegExp | RegExp[];
-  /** Files to skip. Defaults to /node_modules/. */
+  /** Additional files to skip unless compileDependencies matches them. */
   exclude?: RegExp | RegExp[];
   /**
-   * A dependency's files to compile as the app's own. Nothing under
-   * node_modules is compiled, whatever `include` and `exclude` say, and no
-   * script file of one of What's own packages (what-core, what-react,
-   * what-router and the rest) is, a workspace link included: they are the
-   * framework, not the app. A file this matches is compiled as the app's
-   * files are: a package that publishes What JSX as source. Defaults to none.
+   * Additional dependency paths to compile as app source. Dependency JSX
+   * already qualifies when the package declares what-framework or what-core
+   * in dependencies or peerDependencies.
    */
   compileDependencies?: RegExp | ((id: string) => boolean) | Array<RegExp | ((id: string) => boolean)>;
   /** Emit source maps. Defaults to true. */
@@ -21,7 +18,11 @@ export interface WhatVitePluginOptions {
   production?: boolean;
   /** Pages directory, relative to project root. Defaults to 'src/pages'. */
   pages?: string;
-  /** Enable HMR. Defaults to enabled in dev, disabled in production. */
+  /**
+   * Hot replacement in the dev server: a saved edit rebuilds the changed
+   * components in place and keeps module-scope signals and stores (README,
+   * "Hot replacement"). Defaults to enabled in dev, disabled in production.
+   */
   hot?: boolean;
   /** Resolve the `production` exports condition during build. Defaults to true. */
   prodBundles?: boolean;

@@ -90,6 +90,12 @@
       "production": "./dist/testing.min.js",
       "import": "./src/testing.js",
       "default": "./src/testing.js"
+    },
+    "./hot": {
+      "types": "./hot.d.ts",
+      "production": "./dist/hot.min.js",
+      "import": "./src/hot.js",
+      "default": "./src/hot.js"
     }
   },
   "files": [
@@ -109,6 +115,7 @@
     "server.d.ts",
     "ssr-runtime.d.ts",
     "testing.d.ts",
+    "hot.d.ts",
     "diagnostics.json",
     "skills",
     "UPGRADING.md"

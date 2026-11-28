@@ -60,6 +60,15 @@ function serializeEvent(devtools, event, data) {
       revalidated: data.revalidated.map((path) => cut(path, 200)),
     };
   }
+  if (event === 'hmr:update') {
+    return {
+      files: data.files.slice(0, 20).map((file) => cut(file, 300)),
+      components: data.components.slice(0, 50).map((name) => cut(name, 120)),
+      instances: data.instances,
+      ms: data.ms,
+      ...(data.failed ? { failed: data.failed.slice(0, 20).map((f) => ({ component: cut(f.component, 120), message: cut(f.message, 500) })) } : {}),
+    };
+  }
   if (event === 'diagnostic') {
     // The fix text is not sent: the MCP server takes it from its own catalogue,
     // so page code cannot supply instructions under a trusted label.

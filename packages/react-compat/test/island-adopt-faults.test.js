@@ -471,12 +471,14 @@ test('hydrateRoot (full compat) honours identifierPrefix and onRecoverableError'
   document.body.appendChild(box);
   const errors = [];
   const root = hydrateRoot(box, e('div', null, e(F), e('b', null, 'x')), { identifierPrefix: 'app-', onRecoverableError: (er) => errors.push(er.message) });
+  await Promise.resolve();
   assert.match(box.querySelector('input').id, /^_app-r_[0-9a-v]+_$/);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /^Hydration failed because the server rendered HTML didn't match the client/);
   root.unmount();
   box.innerHTML = '<p>same<!-- --></p>';
   const quiet = hydrateRoot(box, e('p', null, 'same'), { onRecoverableError: (er) => errors.push(er.message) });
+  await Promise.resolve();
   assert.equal(errors.length, 1, 'not called when the client renders the server\'s HTML');
   quiet.unmount();
   box.remove();

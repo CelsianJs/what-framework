@@ -241,6 +241,35 @@ describe('text the parser merged with a value is adopted without new nodes', () 
     stop();
   });
 
+  it('claims a matching whole text node with one read after checking its markers', () => {
+    const value = signal('a');
+    const tree = () => h('p', null, value);
+    const host = document.body.appendChild(document.createElement('div'));
+    host.innerHTML = server.renderToString(h(tree));
+    const node = host.firstChild.firstChild;
+    const { get, set } = Object.getOwnPropertyDescriptor(window.CharacterData.prototype, 'data');
+    let reads = 0;
+    Object.defineProperty(node, 'data', {
+      get() {
+        reads++;
+        return get.call(this);
+      },
+      set,
+    });
+    const stop = hydrate(h(tree), host);
+    try {
+      // The two cursor lookups for a marker and for content also inspect text.
+      assert.equal(reads, 3);
+      assert.equal(host.firstChild.firstChild, node);
+      value('b');
+      flushSync();
+      assert.equal(node.data, 'b');
+    } finally {
+      stop();
+      host.remove();
+    }
+  });
+
   it('a reactive child that read nothing reactive keeps no markers of its own; one that did keeps them', () => {
     const count = signal(1);
     const tree = () => h('main', null, () => h('b', null, 'static'), () => h('i', null, count()));

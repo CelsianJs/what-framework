@@ -6,15 +6,18 @@
  *    and virtual:what-routes/server (the same routes with each page's loader,
  *    getStaticPaths and page config, for the server entry)
  * 3. Watches pages directory for route changes
- * 4. Component hot updates use an installed replacement hook or reload the
- *    page; signal/utility files trigger full reload
+ * 4. Hot replacement in development (src/hot.js): a saved component is built
+ *    again in place, module-scope signals and stores keep their values, and
+ *    only a module that runs statements at its top level reloads the page
  */
 
 import path from 'path';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import * as babelCore from '@babel/core';
 import { transformSync } from '@babel/core';
 import whatBabelPlugin from './babel-plugin.js';
+import whatHotPlugin, { runsStatements } from './hot.js';
 import { generateRoutesModule, generateServerRoutesModule } from './file-router.js';
 import { IMPORT_CHANGES, SUBPATH_ONLY } from './tables/import-changes.js';
 import { runtimeMismatch } from './release.js';
@@ -80,11 +83,6 @@ async function detectViteVersion(root) {
   }
 }
 
-// Pattern: exported function starting with uppercase = component
-const COMPONENT_EXPORT_RE = /export\s+(?:default\s+)?function\s+([A-Z]\w*)/;
-// Pattern: files that are likely signal/store/utility files
-const UTILITY_FILE_RE = /(?:store|signal|state|context|util|helper|lib|config)\b/i;
-
 // --- Server builds ---
 //
 // When Vite transforms a module for the server (SSR or the 'ssr' environment),
@@ -121,20 +119,67 @@ const UTILITY_FILE_RE = /(?:store|signal|state|context|util|helper|lib|config)\b
 
 // --- What it compiles ---
 //
-// The app's own files: a JSX file `include` matches (.jsx and .tsx), and a
-// script module that declares server actions or, in development, imports
-// what-framework or what-core (its signal() and h() calls are named), unless
-// `exclude` matches it. Never a dependency's:
-//   - nothing under node_modules, whatever `include` and `exclude` say: an
-//     npm or pnpm install of a package, React's or What's;
-//   - no script file of one of What's own packages wherever it is, a
-//     workspace link included (framework-files.js): what-react, what-router,
-//     what-core in development are served from their source, which is not
-//     the app's. A JSX file What publishes (what-devtools/panel) is compiled
-//     for its JSX only, as babel-plugin.js compiles any file of What's.
-// `compileDependencies` (patterns, as `include` takes) opts a dependency's
-// files in, compiled as the app's are: a package that publishes What JSX as
-// source.
+// App JSX and scripts with server actions or development metadata, plus
+// dependency JSX when its package declares What or compileDependencies opts
+// it in. Framework sources retain their separate rules (framework-files.js).
+
+/**
+ * @param {string} file
+ * @param {string} root
+ * @param {Map<string, { name: string, declaresWhat: boolean } | null>} cache
+ */
+function dependencyPackage(file, root, cache) {
+  if (!path.isAbsolute(file)) return null;
+  const inModules = file.includes('/node_modules/');
+  if (!inModules && (!root || file.startsWith(root + '/'))) return null;
+  let dir = path.dirname(file);
+  const visited = [];
+  /** @type {{ name: string, declaresWhat: boolean } | null} */
+  let found = null;
+  while (dir !== path.dirname(dir) && !dir.endsWith('/node_modules')) {
+    const known = cache.get(dir);
+    if (known !== undefined) {
+      found = known;
+      break;
+    }
+    visited.push(dir);
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+      if (typeof pkg.name === 'string') {
+        const declaresWhat = [pkg.dependencies, pkg.peerDependencies].some(
+          (deps) => deps && (Object.hasOwn(deps, 'what-framework') || Object.hasOwn(deps, 'what-core')),
+        );
+        found = { name: pkg.name, declaresWhat };
+        break;
+      }
+    } catch { /* A module can be nested below its package manifest. */ }
+    dir = path.dirname(dir);
+  }
+  for (const dir of visited) cache.set(dir, found);
+  return found;
+}
+
+/** @returns {{ line: number, column: number } | null} */
+function dependencyJsx(code) {
+  if (!/<\s*(?:[\p{ID_Start}$]|>)/u.test(code)) return null;
+  /** @type {{ line: number, column: number } | null} */
+  let location = null;
+  try {
+    transformSync(code, {
+      ast: false, code: false, configFile: false, babelrc: false,
+      parserOpts: { plugins: ['jsx', 'typescript'] },
+      plugins: [() => ({
+        visitor: {
+          'JSXElement|JSXFragment'(jsx) {
+            location = jsx.node.loc?.start ?? null;
+            jsx.stop();
+          },
+        },
+      })],
+    });
+  } catch { /* Leave syntax errors in the dependency to the bundler. */ }
+  return location;
+}
 
 // --- Development locations ---
 //
@@ -314,10 +359,28 @@ export default function whatVitePlugin(options = {}) {
   let rootDir = '';
   let pagesDir = '';
   let isDevMode = false;
+  // Hot replacement: a dev server whose HMR is on (src/hot.js).
+  let hotServer = false;
   // @babel/plugin-transform-typescript, in development (loadTypeScriptPlugin).
   let typeScriptPlugin = null;
   let hydratableOutput = hydratable === true;
   const actionIdRegistry = new Map();
+  const dependencyPackages = new Map();
+  // Development: each browser module's hot mode (src/hot.js), by file.
+  /** @type {Map<string, string>} */
+  const hotModes = new Map();
+  // Whether an update of `mod` runs a module that runs statements at its top
+  // level again, on its way up to the modules that accept it.
+  const reachesStatements = (mod, seen) => {
+    if (mod.isSelfAccepting || seen.has(mod)) return false;
+    seen.add(mod);
+    for (const importer of mod.importers) {
+      if (importer.isSelfAccepting) continue;
+      if (importer.file && hotModes.get(importer.file) === 'reload') return true;
+      if (reachesStatements(importer, seen)) return true;
+    }
+    return false;
+  };
 
   function registerActionId(metadata) {
     const existing = actionIdRegistry.get(metadata.id);
@@ -348,7 +411,16 @@ export default function whatVitePlugin(options = {}) {
       : cleanFilename;
   }
 
-  return {
+  // A dependency pre-bundled in development no longer has its source package
+  // path by the time Vite runs ordinary transforms. Compile it in the
+  // optimizer while package metadata and the original location are available.
+  /** @this {object | undefined} */
+  function optimizeDependency(code, id) {
+    if (!SCRIPT_MODULE_RE.test(id) || !dependencyPackage(id, rootDir, dependencyPackages)) return null;
+    return plugin.transform.call(this, code, id, { optimizer: true });
+  }
+
+  const plugin = {
     name: 'vite-plugin-what',
 
     configResolved(config) {
@@ -357,8 +429,10 @@ export default function whatVitePlugin(options = {}) {
       const mismatch = runtimeMismatch(config.root, fs);
       if (mismatch) throw mismatch;
       rootDir = config.root;
+      dependencyPackages.clear();
       pagesDir = path.resolve(rootDir, pages);
       isDevMode = config.command === 'serve';
+      hotServer = hot && isDevMode && !production && !(config.server && config.server.hmr === false);
       hydratableOutput = hydratable === 'auto' ? rendersOnServer(config) : hydratable === true;
     },
 
@@ -413,18 +487,38 @@ export default function whatVitePlugin(options = {}) {
     // Transform JSX files
     transform(code, id, transformOptions) {
       const cleanId = id.replace(/[?#].*$/, '');
-      // A dependency's file is not the app's (see "What it compiles").
       const optedIn = compileDependencies !== null && patternMatches(compileDependencies, cleanId);
-      if (!optedIn && cleanId.includes('/node_modules/')) return null;
-      const frameworkFile = !optedIn && isFrameworkFile(cleanId, fs);
-      if (frameworkFile && !JSX_MODULE_RE.test(cleanId)) return null;
-      const hasJsx = patternMatches(include, cleanId);
-      const isScriptModule = !frameworkFile && SCRIPT_MODULE_RE.test(cleanId);
-      const hasServerActions = isScriptModule && SERVER_ACTION_MODULE_RE.test(code);
-      if (!optedIn && exclude && patternMatches(exclude, cleanId)) return null;
+      // A React file of a mixed app is lowered by what-react already.
       // A React file of a mixed app (what-react's plugin, MIXED.md): its JSX
-      // is lowered to what-react already and follows React's rules.
-      if (code.includes(REACT_SOURCE_MARKER)) return null;
+      // is lowered to what-react already and follows React's rules. Its hot
+      // updates are what-react's (handleHotUpdate leaves them alone).
+      if (code.includes(REACT_SOURCE_MARKER)) {
+        hotModes.delete(cleanId);
+        return null;
+      }
+      if (!optedIn && options.exclude !== undefined && patternMatches(exclude, cleanId)) return null;
+
+      const inModules = cleanId.includes('/node_modules/');
+      const frameworkFile = !optedIn && isFrameworkFile(cleanId, fs);
+      if (frameworkFile && (inModules || !JSX_MODULE_RE.test(cleanId))) return null;
+
+      const isScriptModule = !frameworkFile && SCRIPT_MODULE_RE.test(cleanId);
+      const dependency = isScriptModule ? dependencyPackage(cleanId, rootDir, dependencyPackages) : null;
+      const jsxLocation = isScriptModule && (dependency || inModules || optedIn) ? dependencyJsx(code) : null;
+      const autoCompile = jsxLocation !== null && dependency?.declaresWhat === true;
+      if (!optedIn && !autoCompile && (dependency || inModules)) {
+        if (jsxLocation === null) return null;
+        // ERROR_CODES.DEPENDENCY_JSX
+        throw Object.assign(
+          new Error(
+            `[what-compiler] ERR_DEPENDENCY_JSX: ${dependency?.name ?? cleanId} ships JSX in ${cleanId}. ` +
+            'Declare what-framework or what-core in the package manifest, or opt the file into what({ compileDependencies: … }).'
+          ),
+          { code: 'ERR_DEPENDENCY_JSX', id, plugin: 'vite-plugin-what', loc: { file: cleanId, line: jsxLocation.line, column: jsxLocation.column } },
+        );
+      }
+      const hasJsx = patternMatches(include, cleanId) || jsxLocation !== null;
+      const hasServerActions = isScriptModule && SERVER_ACTION_MODULE_RE.test(code);
 
       // A name the root entry (what-framework, what-core) no longer exports
       // fails here with the answer IMPORT_CHANGES records for it
@@ -478,6 +572,8 @@ export default function whatVitePlugin(options = {}) {
       const serverTransform = isSsrTransform(transformOptions, this);
       const generate = serverTransform && ssr !== false && ssrGuard !== false ? 'ssr' : 'dom';
       const guardSsr = serverTransform && ssr === false && ssrGuard !== false;
+      // Hot replacement drives the browser: a server module never gets it.
+      const hotModule = hotServer && !serverTransform && !frameworkFile && !transformOptions?.optimizer;
 
       try {
         const result = transformSync(code, {
@@ -493,6 +589,7 @@ export default function whatVitePlugin(options = {}) {
           configFile: false,
           babelrc: false,
           plugins: [
+            ...(hotModule ? [[whatHotPlugin, { file: actionFilenameForFile(cleanId), onMode: (mode) => hotModes.set(cleanId, mode) }]] : []),
             ...(typeScriptPlugin !== null && cleanId.endsWith('.tsx') ? [[typeScriptPlugin, { isTSX: true, allowDeclareFields: true }]] : []),
             [whatBabelPlugin, {
               generate,
@@ -504,7 +601,7 @@ export default function whatVitePlugin(options = {}) {
               verbose,
               projectRoot: rootDir || process.cwd(),
               onActionId: registerActionId,
-              appSource: optedIn,
+              appSource: optedIn || autoCompile,
             }]
           ],
           parserOpts: {
@@ -516,26 +613,14 @@ export default function whatVitePlugin(options = {}) {
           return null;
         }
 
-        let outputCode = result.code;
-
         // Decided from the OUTPUT, not the filename: `.jsx` in the include
         // pattern says the file MAY contain JSX, not that any was lowered.
         if (guardSsr && result.metadata && result.metadata.whatBuildsDom) {
           throw ssrGuardError(cleanId);
         }
 
-        // HMR: append hot boundary code for component files in dev mode. The
-        // boundary drives the browser, so a server module never gets one.
-        if (hot && isDevMode && !production && !serverTransform) {
-          const isComponentFile = isComponentModule(code, id);
-
-          if (isComponentFile) {
-            outputCode += generateHMRBoundary(id);
-          }
-        }
-
         return {
-          code: outputCode,
+          code: result.code,
           map: result.map
         };
       } catch (error) {
@@ -555,24 +640,16 @@ export default function whatVitePlugin(options = {}) {
       }
     },
 
-    // HMR: detect component vs utility files and handle accordingly
-    handleHotUpdate({ file, server: devServer}) {
-      if (!hot) return;
-
-      // Only handle files we process
-      if (!include.test(file)) return;
-      if (exclude && exclude.test(file)) return;
-
-      // Utility/signal/store files: trigger full reload
-      // These files may export signals used across multiple components
-      if (isUtilityFile(file)) {
-        devServer.ws.send({ type: 'full-reload' });
-        return [];
-      }
-
-      // Component files: let Vite handle HMR normally (our boundary code handles it)
-      // Return undefined to let Vite's default HMR proceed
-      return;
+    // Hot replacement: Vite updates the modules that accept the edit (each
+    // module's mode, src/hot.js). A module that runs statements at its top
+    // level, edited or run again on the way to the modules that accept the
+    // update, reloads the page instead: running it again would run them twice.
+    async handleHotUpdate({ file, modules, read, server: devServer }) {
+      if (!hotServer || !hotModes.has(file)) return;
+      const reload = runsStatements(babelCore, await read(), file) || modules.some((mod) => reachesStatements(mod, new Set()));
+      if (!reload) return;
+      devServer.ws.send({ type: 'full-reload' });
+      return [];
     },
 
     // Configure for development
@@ -632,7 +709,28 @@ export default function whatVitePlugin(options = {}) {
           // Vite 8's dependency scan transforms .jsx with these options, not
           // `oxc`, and defaults to React's automatic runtime: it would look for
           // react/jsx-dev-runtime and print "Failed to run dependency scan".
-          ...(jsxPreserve.oxc ? { rolldownOptions: { transform: { jsx: 'preserve' } } } : {}),
+          ...(jsxPreserve.oxc ? {
+            rolldownOptions: {
+              transform: { jsx: 'preserve' },
+              plugins: [{ name: 'what-dependency-jsx', transform: optimizeDependency }],
+            },
+          } : {
+            esbuildOptions: {
+              plugins: [{
+                name: 'what-dependency-jsx',
+                setup(build) {
+                  build.onLoad({ filter: SCRIPT_MODULE_RE }, async ({ path: id }) => {
+                    const file = id.replace(/\\/g, '/');
+                    if (!dependencyPackage(file, rootDir, dependencyPackages)) return undefined;
+                    const result = optimizeDependency.call(undefined, await fs.promises.readFile(id, 'utf8'), file);
+                    if (result === null) return undefined;
+                    const ext = /\.([jt]sx?)$/.exec(id)?.[1];
+                    return { contents: result.code, loader: ext ?? (/\.[cm]ts$/.test(id) ? 'ts' : 'js') };
+                  });
+                },
+              }],
+            },
+          }),
           // Exclude framework packages from Vite's dependency pre-bundling.
           //
           // Bug class this prevents — "dual module instance":
@@ -665,51 +763,9 @@ export default function whatVitePlugin(options = {}) {
       };
     }
   };
+  return plugin;
 }
 
-/**
- * Check if a file likely contains a component (has exported function starting with uppercase)
- */
-function isComponentModule(source, filePath) {
-  // .jsx/.tsx files with component exports
-  if (COMPONENT_EXPORT_RE.test(source)) return true;
-  // Pages are always component files
-  if (filePath.includes('/pages/') || filePath.includes('\\pages\\')) return true;
-  return false;
-}
-
-/**
- * Check if a file is a utility/signal/store file (should trigger full reload)
- */
-function isUtilityFile(filePath) {
-  const basename = path.basename(filePath, path.extname(filePath));
-  return UTILITY_FILE_RE.test(basename);
-}
-
-/**
- * Generate HMR boundary code for a component file.
- * Vite calls the accept callback after reevaluating the updated module.
- * An installed replacement runtime owns the update. Otherwise reload the page:
- * accepting the module alone leaves its already-mounted component unchanged.
- */
-function generateHMRBoundary(filePath) {
-  return `
-
-// --- What Framework HMR Boundary ---
-if (import.meta.hot) {
-  import.meta.hot.accept((newModule) => {
-    if (newModule) {
-      // Signal to the What runtime that this module was hot-updated
-      if (typeof window.__WHAT_HMR_ACCEPT__ === 'function') {
-        window.__WHAT_HMR_ACCEPT__(${JSON.stringify(filePath)}, newModule);
-      } else {
-        window.location.reload();
-      }
-    }
-  });
-}
-`;
-}
 
 // Named export for compatibility
 export { whatVitePlugin as what };

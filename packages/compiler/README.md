@@ -35,7 +35,7 @@ export default defineConfig({
 what({
   include: /\.[jt]sx$/,       // File extensions to process (default: .jsx/.tsx)
   exclude: /\/node_modules\//, // Files to exclude (default: a node_modules directory)
-  compileDependencies: null,  // A dependency's files to compile as the app's (default: none)
+  compileDependencies: null,  // Additional dependency paths to compile as app source
   sourceMaps: true,           // Enable source maps (default: true)
   production: false,          // Enable production optimizations (default: auto)
   pages: 'src/pages',         // Pages directory for file-based routing
@@ -43,25 +43,55 @@ what({
   ssr: true,                  // Compile server transforms with the server target (default: true)
   ssrGuard: true,             // false: compile every server transform for the DOM, whatever ssr says (default: true)
   hydratable: 'auto',         // Client output that hydrate() adopts server markup with (default: 'auto')
+  hot: true,                  // Hot replacement in the dev server (default: on in development)
   verbose: false,             // Also print notes on correct code: auto-selector rewrites, <For> (default: false)
 })
 ```
 
+### Hot replacement
+
+In the dev server a saved edit is applied in place, without a reload. Each
+mounted instance of a component whose code changed is built again where it
+stands, under the same parent, context and error boundaries; its parent, its
+siblings and every node outside it keep their state, and the focus and typed
+text stay. The edited component's own state starts again (Solid's approach).
+A module-scope value that is not a function (`export const count = signal(0)`,
+a store, a `new Map()`) keeps its value while its own line is unchanged, so
+editing a store's action keeps the state it acts on, and the components that
+import the action are built again with the new one. A file router page edit
+replaces the page and keeps its layouts; a layout edit replaces the layout and
+the page inside it. With the server rendering in development, the next
+request renders the new code.
+
+The page reloads only where running the new code in place cannot be correct:
+a module that runs statements at its top level (the entry that calls
+`mount()`, a module that starts an `effect()` when it loads), an update that
+would run one again on its way up, a page's `loader` or route exports, and an
+update no module above it takes (Vite's rule). An edit that fails to compile,
+or whose new code throws while it runs or renders, shows in Vite's overlay and
+as `ERR_HOT_UPDATE_FAILED`; the page keeps the code it had, and the next save
+that works applies. Each update is an `hmr:update` event in the devtools and
+in `what_events` (`types: ["hmr"]`). Nothing of it reaches a server module or
+a production build. `hot: false` turns it off: every edit then goes to Vite,
+which reloads the page.
+
 ### Dependencies
 
-The plugin compiles the app's own files, never a dependency's: nothing under
-`node_modules` (whatever `include` and `exclude` say), and no script file of
-one of What's own packages (`what-core`, `what-react`, `what-router`,
-`what-server` and the rest), wherever it sits. A workspace link resolves to the
-package's own directory, outside `node_modules`, and the package is told from
-the nearest `package.json` with a name. A JSX file What publishes
-(`what-devtools/panel`) is compiled for its JSX. `compileDependencies` takes
-patterns as `include` does and compiles what they match as the app's own: a
-package that publishes What JSX as source.
+Published files of What itself keep the framework transform rules. A
+published JSX file such as `what-devtools/panel` is compiled for its JSX when
+linked from source. Vite also compiles third-party dependency
+files containing JSX when the package declares `what-framework` or
+`what-core` in `dependencies` or `peerDependencies`. This includes linked
+packages resolved under `node_modules` with `resolve.preserveSymlinks`.
+Other dependency files containing JSX get `ERR_DEPENDENCY_JSX`. If their JSX
+is written for What, opt them in with a path matcher:
 
 ```js
 what({ compileDependencies: [/node_modules\/my-ui-kit\//] })
 ```
+
+For server builds, put source packages in Vite's `ssr.noExternal` so Vite
+passes their files through the compiler before Node loads them.
 
 ### Hydration
 

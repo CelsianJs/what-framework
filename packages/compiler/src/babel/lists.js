@@ -534,6 +534,13 @@ export function liveKey(node, state) {
   return null;
 }
 
+// The key of a `client:*` island that can change (liveKey), or null. A
+// `client:static` island never runs in the browser, so no key can start it
+// again there: building it again would only empty the server's HTML.
+export function islandKey(node, mode, state) {
+  return mode === 'static' ? null : liveKey(node, state);
+}
+
 // Whether `node` reads a keyed row's item: the server target's marked name
 // (markRowItemReads), outside any function in it.
 export function readsRowItem(node) {

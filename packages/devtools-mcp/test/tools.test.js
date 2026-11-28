@@ -275,6 +275,21 @@ describe('what_events', () => {
     assert.equal(page2.more, false);
   });
 
+  it('lists a hot update of a saved edit, with what it built again and what failed', async () => {
+    const { call, pages } = await setup();
+    const start = (await call('what_events')).parsed.next;
+    pages[0].push('component:mounted', { id: 9, name: 'Counter', parentId: 1 });
+    pages[0].push('hmr:update', { files: ['/src/Counter.jsx'], components: ['Counter'], instances: 2, ms: 1.4 });
+    pages[0].push('hmr:update', { files: ['/src/Row.jsx'], components: ['Row'], instances: 0, ms: 0.3, failed: [{ component: 'Row', message: 'missingName is not defined' }] });
+    await settle();
+    const { parsed } = await call('what_events', { after: start, types: ['hmr'] });
+    assert.deepEqual(parsed.events.map((l) => l.replace(/^#\d+ /, '')), [
+      'hot update «/src/Counter.jsx»: <«Counter»> built again in 2 places (1.4 ms)',
+      'hot update «/src/Row.jsx»: <«Row»> built again in 0 places (0.3 ms), not applied <«Row»>: «missingName is not defined»',
+    ]);
+    assert.ok(parsed.note, 'page text is marked');
+  });
+
   it('says where the bounded buffer lost events after the cursor', async () => {
     const { call, pages } = await setup();
     for (let i = 0; i < 2100; i++) {

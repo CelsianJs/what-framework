@@ -1,3 +1,4 @@
+import { resourceKey, resourceProps, acquireResource } from './host-resources.js';
 /**
  * what-react/runtime — React-semantics renderer for compat components.
  *
@@ -25,17 +26,23 @@
  *   a What component wrapper that mounts this runtime and cleans up via
  *   onCleanup.
  *
+ * - An urgent update renders and commits in one pass, in place. A
+ *   transition's update renders in the background first (concurrent.js,
+ *   which the transition APIs install): components run against copies of
+ *   their hook slots, nothing in the page changes, the render yields to the
+ *   browser, and the commit then reconciles what they returned.
+ *
  * What differs from React is listed under "Known limitations" in
- * REACT-COMPAT.md: rendering is synchronous and render and commit are one
- * pass, a server render exists only for React islands in mixed mode
- * (server.js, and hydrate.js, which adopts that HTML in the browser), and a
- * React island's top-level output holds its place with a comment when it
- * renders no node.
+ * REACT-COMPAT.md: server rendering uses dom-server.js in full compat and
+ * server.js for mixed islands (hydrate.js adopts that HTML in the browser),
+ * and a React island's top-level output holds its place with a comment when
+ * it renders no node.
  */
 
 import { untrack, effect, runWithOwner, getOwner, mount as whatMount, onCleanup as whatOnCleanup } from 'what-core';
 import { isVNode, _contextOf, isHydrating, _claimRegion, _afterWalk, _devHoldsState, __DEV__ } from 'what-core/internal';
 import { _$outside, _$componentVNode } from 'what-core/render';
+import { registerEventHost, forgetHost, registerPortal, unregisterPortal, setEvent, listenForChange, listenForSubmit } from './events.js';
 
 /**
  * The key a native What subtree finds its compat host under (what-core
@@ -92,7 +99,7 @@ export function _vnodeOf(tag, props) {
 // through its bridge, getBridge below). A mixed app installs this renderer as
 // what-core's own (mixed.js), with keyed rows of its own for a hole's arrays.
 /** @internal mixed.js */
-export const _vnodeIsland = (/** @type {any} */ vnode, /** @type {any} */ _parent, /** @type {any} */ isSvg) => _island(() => vnode, isSvg === true);
+export const _vnodeIsland = (/** @type {any} */ vnode, /** @type {any} */ _parent, /** @type {any} */ isSvg) => _island(() => vnode, isSvg === true || null);
 
 {
   const proto = Object.getPrototypeOf(_$componentVNode(null, EMPTY_OBJ, NO_CHILDREN));
@@ -167,11 +174,84 @@ export function _getHookSlot(inst) {
   return slot;
 }
 
+/** @internal concurrent.js: make `inst` the component that renders (or none). */
+export function _setCurrentInstance(inst) {
+  currentInstance = inst;
+}
+
+// =====================================================================
+// Background renders — what the urgent path needs of concurrent.js
+// =====================================================================
+// A transition's updates carry its number (hooks.js), counted from 1; an
+// urgent update carries 0. A render applies the updates numbered up to
+// `renderSeq`: an urgent render (0) none of a transition's, so the screen
+// shows what is urgent while a transition is pending. concurrent.js, which
+// the transition APIs install, renders them.
+
+/** The transitions the render in progress applies: those numbered up to it. */
+export let renderSeq = 0;
+/**
+ * The record of the component a background render is calling (concurrent.js),
+ * else null.
+ * @type {any}
+ */
+export let rendering = null;
+/**
+ * The background render being committed, else null: a component it rendered
+ * commits what it returned instead of running again.
+ * @type {any}
+ */
+export let committing = null;
+/**
+ * concurrent.js, once a transition API installed it: what the urgent path
+ * asks of it (schedule a transition, interrupt or drain a background render,
+ * adopt its results).
+ * @type {any}
+ */
+let concurrent = null;
+/** @type {((slot: any, reducer: any) => void) | null} hooks.js applyActions with lanes (concurrent.js). */
+export let applyLanes = null;
+/** @type {((updates: Array<() => void>) => void) | null} Make a transition's updates, in a lane of its own (concurrent.js). */
+export let inLane = null;
+/** The lane of an update made now (hooks.js): a transition's while concurrent.js makes its updates, else 0. */
+export let laneNow = 0;
+/** Every transition numbered up to it has committed. */
+export let committedSeq = 0;
+
+/** @internal concurrent.js */
+export function _setConcurrent(api) {
+  concurrent = api;
+  applyLanes = api.apply;
+  inLane = api.inLane;
+}
+
+/** @internal concurrent.js, hooks.js */
+export function _setLane(t) {
+  laneNow = t;
+}
+
+/** @internal concurrent.js: the component a background render calls (its record), or none. */
+export function _setRendering(record, seq) {
+  rendering = record;
+  renderSeq = seq;
+}
+
+/** @internal concurrent.js: the background render being committed, or none. */
+export function _setCommitting(pass, seq) {
+  committing = pass;
+  renderSeq = seq;
+}
+
+/** @internal concurrent.js */
+export function _setCommittedSeq(seq) {
+  committedSeq = seq;
+}
+
 // =====================================================================
 // Scheduler — batched re-renders with an update-loop guard
 // =====================================================================
 
-const dirtyQueue = new Set();
+export const dirtyQueue = new Set();
 let flushScheduled = false;
 
 // ---- Update-loop guard ----
@@ -313,12 +393,24 @@ function scheduledFlush() {
   flushUpdates();
 }
 
-export function scheduleUpdate(inst) {
+/** Render `inst` again: urgently, or with `t` (a transition's number) in the background. */
+export function scheduleUpdate(inst, t) {
   if (!inst || inst.unmounted) return;
+  // A transition's update renders in the background (concurrent.js).
+  if (t > 0) {
+    concurrent.schedule(inst, t);
+    return;
+  }
   if (currentInstance === inst) {
     // Render-phase update (setState during render of the same component):
     // re-run the component function before committing, like React.
     inst._renderPhaseUpdate = true;
+    return;
+  }
+  // Asked for as a background render renders (a context it provides
+  // changed): it renders in that render.
+  if (rendering !== null) {
+    concurrent.schedule(inst, 0);
     return;
   }
   if (inst._server) return;
@@ -361,19 +453,22 @@ export function flushUpdates() {
     } else {
       batch = [...dirtyQueue].sort((a, b) => a.depth - b.depth);
     }
-    runInCommit(() => renderBatch(batch));
+    // An urgent render interrupts a background one (concurrent.js), which
+    // starts again after it; one renders the batch itself where a class
+    // takes a snapshot of the page before the commit changes it.
+    if (concurrent === null || !concurrent.urgent(batch)) runInCommit(() => renderBatch(batch, dirtyQueue));
     // Layout effects ran on commit exit — they may have queued more updates.
   }
 }
 
-// Render the components of `batch` (parents first) that are still queued.
-function renderBatch(batch) {
+// Render the components of `batch` (parents first) that are still `due`.
+export function renderBatch(batch, due) {
   for (let i = 0; i < batch.length; i++) {
     const inst = batch[i];
     // What the renders before it removed goes first: a component they
     // removed is not rendered.
-    runAll(mutations);
-    if (dirtyQueue.has(inst) && !inst.unmounted) {
+    runMutations();
+    if (due.has(inst) && !inst.unmounted) {
       const insertionFrom = insertionQueue.length;
       const layoutFrom = layoutQueue.length;
       const passiveFrom = passiveQueue.length;
@@ -414,6 +509,55 @@ function childEffectsFirst(queue, from, inst) {
 export const EFFECT_INSERTION = 1;
 export const EFFECT_LAYOUT = 2;
 export const EFFECT_PASSIVE = 3;
+/** useSyncExternalStore's subscription: set up in the layout phase, and hidden as a passive effect is (React's is one). */
+export const EFFECT_STORE = 4;
+
+// What hides an instance's effects (`_offscreen`, from every hidden boundary
+// above it; a boundary's own `_hideMask`): content behind a Suspense
+// fallback detaches its layout effects and refs, a hidden Activity its
+// passive effects too, as React disconnects them (_setHidden).
+export const OFF_LAYOUT = 1;
+export const OFF_PASSIVE = 2;
+
+// What hides the effect of `slot`.
+function offBit(slot) {
+  return slot._effect === EFFECT_LAYOUT ? OFF_LAYOUT : OFF_PASSIVE;
+}
+
+/**
+ * Whether the effect or ref of `entry` waits for hidden content to show;
+ * installed with what hides content (index.js Offscreen). An effect keeps
+ * its function for when it sets up again.
+ * @type {((entry: any) => boolean) | null}
+ */
+let hides = null;
+
+/** @internal index.js */
+export function _installHidden() {
+  hides = (entry) => {
+    const slot = entry.slot;
+    if (slot === undefined) {
+      // A ref: attached when it shows, and once.
+      return (entry.inst != null && (offscreenOf(entry.inst) & OFF_LAYOUT) !== 0) || (entry.focus !== true && entry.rn._refAttached === entry.ref);
+    }
+    slot._fn = entry.fn;
+    if ((offscreenOf(entry.inst) & offBit(slot)) === 0) return false;
+    slot._gone = true;
+    return true;
+  };
+}
+
+// What hides the effects of `inst` (`_offscreen`), from the boundaries
+// above it: set by _setHidden on what it hides, inherited by what mounts
+// there later.
+function offscreenOf(inst) {
+  let off = inst._offscreen;
+  if (off === undefined) {
+    const parent = inst.parent;
+    off = inst._offscreen = parent != null ? offscreenOf(parent) | parent._hideMask : 0;
+  }
+  return off;
+}
 
 let commitDepth = 0;
 /** Effect queues being flushed: an effect is running. */
@@ -437,6 +581,8 @@ export function _canFlushSynchronously() {
 }
 
 export function runInCommit(fn) {
+  // An urgent render: a background render in progress starts again after it.
+  if (concurrent !== null && commitDepth === 0) concurrent.interrupt();
   commitDepth++;
   try {
     return fn();
@@ -455,6 +601,30 @@ export function runInCommit(fn) {
  * @type {Array<() => void>}
  */
 const mutations = [];
+/** How many of the mutations have run, so a place in the queue taken earlier stays its place (leave). */
+let mutationsRun = 0;
+
+function runMutations() {
+  while (mutations.length > 0) {
+    mutationsRun += mutations.length;
+    runAll(mutations.splice(0));
+  }
+}
+
+// Before a node goes into the page: what the commit has removed so far
+// leaves first (React's mutation phase removes before it places, so a
+// custom element's connectedCallback never sees a row the commit removes),
+// and the fields patched so far get their values. False when a cleanup
+// that ran unmounted `owner`, whose output was to go in: nothing is placed
+// (renderOutput takes down what it built).
+function beforeInsert(parentDom, owner) {
+  if (mutations.length > 0 && parentDom.isConnected) {
+    runMutations();
+    if (owner !== null && owner.unmounted) return false;
+  }
+  if (fields.length > 0) runAll(fields);
+  return true;
+}
 
 /**
  * The `value` a commit writes to its fields (an input, a textarea, any
@@ -469,9 +639,31 @@ const mutations = [];
  */
 const fields = [];
 
+/**
+ * The boundaries that caught an error or a suspension in this commit: each
+ * renders its fallback in the same commit, before its mutations (React
+ * unwinds to the boundary), so what rendered beside the component that threw
+ * and is replaced never sets up a ref or an effect. Installed by what makes
+ * a boundary (Suspense, a class, index.js).
+ * @type {any[]}
+ */
+const caught = [];
+/** @type {(() => void) | null} */
+let renderCaught = null;
+
+/** @internal index.js */
+export function _installBoundaries() {
+  renderCaught = () => {
+    for (let cycles = 0; caught.length > 0 && cycles < CYCLE_LIMIT; cycles++) {
+      renderBatch(caught.splice(0).sort((a, b) => a.depth - b.depth), dirtyQueue);
+    }
+  };
+}
+
 function exitCommit() {
   if (commitDepth === 1) {
-    runAll(mutations);
+    if (renderCaught !== null && caught.length > 0) renderCaught();
+    runMutations();
     runAll(fields);
   }
   if (--commitDepth !== 0) return;
@@ -483,7 +675,8 @@ function exitCommit() {
   if (mirrors.size > 0) syncMirrors();
   flushInsertionQueue();
   flushEffectQueue(layoutQueue);
-  if ((passiveQueue.length > 0 || unmountedPassive.length > 0) && !passiveScheduled) {
+  // (In development, a StrictMode tree that mounted is checked in it.)
+  if ((passiveQueue.length > 0 || unmountedPassive.length > 0 || (__DEV__ && strictMounted.length > 0)) && !passiveScheduled) {
     passiveScheduled = true;
     queueMicrotask(_flushPassive);
   }
@@ -509,6 +702,7 @@ export function _whenCommitted(fn) {
 // element was unmounted, ref nulled, or the ref swapped), or, for autoFocus,
 // it takes the focus as React gives it when it mounts.
 function commitRef(entry) {
+  if (hides !== null && hides(entry)) return;
   if (entry.focus === true) {
     if (entry.el.isConnected) {
       try { entry.el.focus(); } catch { /* not focusable */ }
@@ -539,6 +733,7 @@ export function _flushPendingPassive() {
   if (_canFlushSynchronously()) {
     runAll(unmountedPassive);
     flushEffectQueue(passiveQueue);
+    if (__DEV__ && strictMounted.length > 0) remountStrict();
   }
 }
 
@@ -585,10 +780,15 @@ function flushEffectQueue(queue) {
         }
         // Cleared here, not above: a render between the two passes (a cleanup
         // that calls flushSync) replaces this entry's function, not queues a second.
-        entry.slot._pending = null;
+        const slot = entry.slot;
+        slot._pending = null;
         if (entry.inst.unmounted) continue;
+        // Kept for a StrictMode check in development; run when it shows if
+        // its component is hidden now.
+        if (__DEV__) slot._fn = entry.fn;
+        if (hides !== null && hides(entry)) continue;
         try {
-          keepCleanup(entry.inst, entry.slot, entry.fn());
+          keepCleanup(entry.inst, slot, entry.fn());
         } catch (e) {
           effectError(entry.inst, e);
         }
@@ -715,12 +915,16 @@ function dropEntries(entries) {
 // Drain everything synchronously — used by act() and flushSync().
 export function _drainAll() {
   let guard = 0;
-  while ((dirtyQueue.size > 0 || layoutQueue.length > 0 || passiveQueue.length > 0 || unmountedPassive.length > 0) && ++guard < 100) {
-    // An update loop: the guard ended it.
-    if (!flushUpdates()) break;
-    flushEffectQueue(layoutQueue);
-    _flushPassive();
-  }
+  do {
+    while ((dirtyQueue.size > 0 || layoutQueue.length > 0 || passiveQueue.length > 0 || unmountedPassive.length > 0 || (__DEV__ && strictMounted.length > 0)) && ++guard < 100) {
+      // An update loop: the guard ended it.
+      if (!flushUpdates()) break;
+      flushEffectQueue(layoutQueue);
+      _flushPassive();
+    }
+    // A transition's render too, to its end and committed, unless it waits
+    // for what it suspended on.
+  } while (concurrent !== null && ++guard < 100 && concurrent.drain());
   if (restoring.length > 0) restoreFields();
 }
 
@@ -728,7 +932,7 @@ export function _drainAll() {
 // VNode classification & normalization
 // =====================================================================
 
-function kindOf(v) {
+export function kindOf(v) {
   // An empty string is no child to React (it makes no text node for one).
   if (v == null || typeof v === 'boolean' || v === '') return KIND_HOLE;
   const t = typeof v;
@@ -791,7 +995,7 @@ function keyOfChild(child) {
 }
 
 // The id of a child of kind `kind` at index `i` of its list.
-function idOf(v, kind, i) {
+export function idOf(v, kind, i) {
   return kind >= KIND_ELEMENT && typeof v === 'object' && v.key != null && (kind !== KIND_OPAQUE || isVNode(v)) ? '' + v.key : i;
 }
 
@@ -813,10 +1017,10 @@ export function flatten(value) {
       pushFlat(value, null, out, ids, lists);
       flatIds = ids;
       flatLists = lists;
-      return out;
+      return claim?.list ? claim.list(value, out) : out;
     }
   }
-  return value;
+  return claim?.list ? claim.list(value, value) : value;
 }
 
 function pushFlat(list, name, out, ids, lists) {
@@ -836,18 +1040,19 @@ function pushFlat(list, name, out, ids, lists) {
 // A place as one value, for a map: at the top level an index as it is and a
 // key behind '$' (a key that reads like a nested list's place, '0:0', is not
 // that place), and behind the list's name inside one.
-function slotOf(list, id) {
+export function slotOf(list, id) {
   if (list === null) return typeof id === 'string' ? '$' + id : id;
   return typeof id === 'number' ? list + id : list + '$' + id;
 }
 
 /**
  * A child list with a name for each child's place (`slots`), for code that
- * keys something of its own by it (mixed.js, a placeholder per child): the
- * index for a top-level unkeyed child, '$key' for a keyed one, and the same
- * behind the list's name ('2:0', '2:$key') in a nested array. Holes are null.
+ * keys something of its own by it (_childPlaces: mixed.js, a placeholder per
+ * child): the index for a top-level unkeyed child, '$key' for a keyed one,
+ * and the same behind the list's name ('2:0', '2:$key') in a nested array.
+ * Holes are null.
  */
-export function normalizeChildren(value) {
+function normalizeChildren(value) {
   const out = [];
   /** @type {Array<number | string>} */
   const slots = [];
@@ -864,6 +1069,29 @@ export function normalizeChildren(value) {
     slots.push(typeof value === 'object' && value.key != null && isVNode(value) ? '$' + value.key : 0);
   }
   return out;
+}
+
+/**
+ * @internal mixed.js, server.js: the children of `value` that a native
+ * component is handed one by one (a placeholder each, mixed.js createLeaf),
+ * each with the name of its place in React's list (normalizeChildren); a
+ * name that repeats gets the child's index after it. Empty children are left
+ * out.
+ * @returns {Array<{ child: any, id: string }>}
+ */
+export function _childPlaces(value) {
+  const flat = normalizeChildren(value);
+  const ids = /** @type {any} */ (flat).slots;
+  const places = [];
+  const seen = new Set();
+  for (let i = 0; i < flat.length; i++) {
+    if (flat[i] === null) continue;
+    let id = String(ids[i]);
+    if (seen.has(id)) id += '#' + i;
+    seen.add(id);
+    places.push({ child: flat[i], id });
+  }
+  return places;
 }
 
 function pushChildren(list, prefix, out, slots) {
@@ -885,16 +1113,16 @@ function pushChildren(list, prefix, out, slots) {
   }
 }
 
-function canPatch(rn, v, kind) {
+export function canPatch(rn, v, kind) {
   if (rn.kind !== kind) return false;
   switch (kind) {
     case KIND_HOLE:
     case KIND_TEXT:
       return true;
     case KIND_ELEMENT:
-      return rn.vnode.tag === v.tag;
+      return rn.vnode.tag === v.tag && (rn.resourceHost !== true || rn.resourceKey === resourceKey(v.tag, v.props || EMPTY_OBJ));
     case KIND_COMPONENT:
-      return rn.bridge === v.tag;
+      return __DEV__ && refresh !== null ? refresh.patchable(rn, v.tag) : rn.bridge === v.tag;
     case KIND_PORTAL:
       return true; // container change handled in patchPortal
     case KIND_OPAQUE: {
@@ -977,7 +1205,7 @@ function reconcile(parentDom, old, kids, ids, lists, anchor, svg, owner, inst, i
   // What leaves is queued to go before what the children that stay queue as
   // they are patched (an old ref's detach, what leaves their own lists): React
   // removes it first.
-  const mark = mutations.length;
+  const mark = mutationsRun + mutations.length;
 
   // --- The start of the list that kept its places: patched where it stands ---
   let start = 0;
@@ -1100,7 +1328,7 @@ function reconcile(parentDom, old, kids, ids, lists, anchor, svg, owner, inst, i
   // back once the list is in place, as React gives it back after its
   // mutations (restoreSelection), before an autoFocus or a layout effect.
   const had = /** @type {HTMLElement | null} */ (document.activeElement);
-  runAll(fields);
+  if (!beforeInsert(parentDom, owner)) return result;
   while (places.length > 0) placeRNode(places.pop(), parentDom, places.pop());
   if (had !== document.activeElement) had?.focus({ preventScroll: true });
   return result;
@@ -1112,7 +1340,8 @@ let reconciles = 0;
 // unmounted with the commit's mutations, once the render is done
 // (exitCommit), queued at `mark`.
 function leave(old, from, to, mark, kept) {
-  mutations.splice(mark, 0, () => {
+  // (Less what ran since the mark: the queue's place for it now.)
+  mutations.splice(Math.max(0, mark - mutationsRun), 0, () => {
     for (let i = from; i < to; i++) if (old[i]._kept !== kept) unmountRNode(old[i], true);
   });
 }
@@ -1142,7 +1371,10 @@ export function mountChildren(parentDom, kids, ids, lists, from, to, result, bef
     for (; i < to; i++) {
       const v = kids[i];
       const kind = kindOf(v);
-      const rn = mountRNode(v, kind, parentDom, before, svg, owner, into);
+      const at = claim?.at;
+      const rn = at
+        ? at(kids, i, owner, into, () => mountRNode(v, kind, parentDom, before, svg, owner, into))
+        : mountRNode(v, kind, parentDom, before, svg, owner, into);
       rn.id = ids !== null ? ids[i] : idOf(v, kind, i);
       if (lists !== null) rn.list = lists[i];
       result[i] = rn;
@@ -1188,16 +1420,15 @@ function placeOf(inst, rns, count) {
 // What `child` (a component instance, or a portal's rendered node) stands
 // in: up through what holds each list (`_in`) to the first that is not a
 // component without markers. That one is the place: an element's rendered
-// node (its element), a portal's (its container; with `through`, where the
-// portal itself stands, for an event's React path), a root (its container),
+// node (its element), a portal's (its container), a root (its container),
 // a slot (mixed.js) or an island with markers (its end marker). An island
 // without markers is where its nodes are. Sets placeParent (null when no
 // place is known: a React island whose every node a library removed) and
 // placeAnchor (the end marker, else null).
-function hostOf(child, through) {
+function hostOf(child) {
   /** @type {any} */
   let into = child._in;
-  while (into != null && (into.end === null || (through && into.kind === KIND_PORTAL && into.dom === null))) {
+  while (into != null && into.end === null) {
     child = into;
     into = into._in;
   }
@@ -1209,7 +1440,7 @@ function hostOf(child, through) {
   const end = into.end != null ? into.end : null;
   placeAnchor = end;
   placeParent = into.kind === KIND_ELEMENT ? into.dom
-    : into.kind === KIND_PORTAL ? (through ? into.dom.parentNode : into.mirror !== undefined ? into.mirror.shadow : into.container)
+    : into.kind === KIND_PORTAL ? (into.mirror !== undefined ? into.mirror.shadow : into.container)
     : end !== null ? end.parentNode : into.container;
 }
 
@@ -1219,7 +1450,7 @@ function hostOf(child, through) {
 // node after the component's entry that stands in it; else the element's
 // (or the range's) end.
 function placeFromSiblings(inst) {
-  hostOf(inst, false);
+  hostOf(inst);
   const parent = placeParent;
   /** @type {any} */
   let child = inst;
@@ -1303,7 +1534,7 @@ export function _hostParent(inst) {
   }
   // No node of its own in the document: where it stands in its parent's.
   if (inst._in != null) {
-    hostOf(inst, false);
+    hostOf(inst);
     return placeParent;
   }
   return inst._host;
@@ -1381,7 +1612,7 @@ function placeRNode(rn, parentDom, ref) {
  * a node instead, taking the server's node at its place; it returns null for
  * a node it leaves to the mount below. Called with kind -1 when a component
  * under a <Suspense> suspends (handleRenderError). Null at any other time.
- * @type {((v: any, kind: number, parentDom: any, before?: any, svg?: any, owner?: any, into?: any) => any) | null}
+ * @type {(((v: any, kind: number, parentDom: any, before?: any, svg?: any, owner?: any, into?: any) => any) & { list?: Function, at?: Function }) | null}
  */
 export let claim = null;
 
@@ -1407,7 +1638,7 @@ export function mountRNode(v, kind, parentDom, before, svg, owner, into) {
       return { kind, vnode: v, key: null, dom, id: 0, list: null, text };
     }
     case KIND_ELEMENT:
-      return mountElement(v, parentDom, before, svg, owner);
+      return mountElement(v, parentDom, before, svg, owner, into);
     case KIND_COMPONENT:
       return mountComponent(v, parentDom, before, svg, owner, into);
     case KIND_PORTAL:
@@ -1442,16 +1673,34 @@ export const MATH_NS = 'http://www.w3.org/1998/Math/MathML';
 
 // The host mode an element's children are created in (the `svg` argument
 // that mounting and patching carry): false (HTML), true (SVG), MATH (inside
-// a <math>: MathML), or the mirror of a portal into a document that is not
-// the DOM's (mountElement). As React decides it (getChildNamespace): <svg>
-// starts SVG and <math> MathML from HTML, an SVG <foreignObject>'s children
-// are HTML again, and the rest keeps the mode it is in.
+// a <math>: MathML), null (a React tree whose place native code has not
+// given it yet, and that nothing else names: HTML, and in mixed mode an
+// element only SVG has is SVG, _setPlaces), or the mirror of a portal into a
+// document that is not the DOM's (mountElement). As React decides it
+// (getChildNamespace): <svg> starts SVG and <math> MathML from HTML, an SVG
+// <foreignObject>'s children are HTML again, and the rest keeps the mode it
+// is in.
 export const MATH = 'math';
 
 // The namespace the element `tag` is created in, in host mode `mode` (not
 // a mirror): SVG_NS, MATH_NS, or null for HTML.
-function nsIn(mode, tag) {
+function namespaceIn(mode, tag) {
   return mode === true || (mode !== MATH && tag === 'svg') ? SVG_NS : mode === MATH || tag === 'math' ? MATH_NS : null;
+}
+export let nsIn = namespaceIn;
+
+// The host mode of the place `parent` an island the server rendered stands
+// in, while it hydrates (_claimIsland): mixed.js decides it.
+let placeMode = targetMode;
+
+/**
+ * @internal mixed.js: `ns(tag)` is the namespace of an element created where
+ * the place is not known (mode null), and `mode(parent)` the host mode of a
+ * tree native code places in `parent`.
+ */
+export function _setPlaces(ns, mode) {
+  nsIn = (m, tag) => (m === null ? ns(tag) : namespaceIn(m, tag));
+  placeMode = mode;
 }
 
 // A portal target may live inside an <svg> (recharts 3.x z-index layers are
@@ -1497,7 +1746,37 @@ export function setText(el, text) {
   else el.textContent = text;
 }
 
-function mountElement(v, parentDom, before, svg, owner) {
+export function isResourceTag(tag) {
+  return tag === 'title' || tag === 'meta' || tag === 'link' || tag === 'style' || tag === 'script';
+}
+
+/** @param {Element | null} [inline] */
+export function mountResource(v, parentDom, before, owner, into, inline = null) {
+  const tag = v.tag;
+  const props = v.props || EMPTY_OBJ;
+  const key = resourceKey(tag, props);
+  const doc = parentDom?.ownerDocument ?? document;
+  if (key === null || doc.head === null) return null;
+  const normalized = resourceProps(tag, props);
+  const resource = acquireResource(doc, key, tag, normalized, () => {
+    const el = doc.createElement(tag);
+    for (const name in normalized) {
+      if (name === 'children' || name === 'key' || name === 'ref') continue;
+      setProperty(el, name, normalized[name], undefined, false);
+    }
+    if (normalized.children != null) el.textContent = String(normalized.children);
+    return el;
+  }, inline);
+  const rn = {
+    kind: KIND_ELEMENT, vnode: v, key: v.key ?? null, id: 0, list: null,
+    dom: topComment(into, 'w:h', parentDom, before), children: NO_RNODES, ref: props.ref || null,
+    resourceHost: true, resourceKey: key, resource,
+  };
+  if (rn.ref) layoutQueue.push({ rn, ref: rn.ref, el: resource.node, inst: owner });
+  return rn;
+}
+
+function mountElement(v, parentDom, before, svg, owner, into) {
   const tag = v.tag;
   // `svg` is the host mode (MATH above): false, true, MATH, or the mirror of
   // a portal into a document that is not the DOM's (below).
@@ -1505,12 +1784,25 @@ function mountElement(v, parentDom, before, svg, owner) {
   const ns = mirror !== null ? null : nsIn(svg, tag);
   const isSvgEl = ns === SVG_NS;
   const childSvg = mirror !== null ? mirror : isSvgEl ? tag !== 'foreignObject' : ns !== null && MATH;
+  const props = v.props || EMPTY_OBJ;
+  const resourceHost = mirror === null && ns === null && isResourceTag(tag) && (parentDom == null || parentDom.localName !== 'template');
+  if (resourceHost) {
+    const resource = mountResource(v, parentDom, before, owner, into);
+    if (resource !== null) return resource;
+  }
   const el = ns !== null ? document.createElementNS(ns, tag) : document.createElement(tag);
   if (mirror !== null) el._compatMirror = mirror.doc.createElement(tag);
-  const props = v.props || EMPTY_OBJ;
 
-  // 'type' must be applied before 'value' on inputs (and before onChange
-  // normalization picks the native event).
+  const rn = {
+    kind: KIND_ELEMENT, vnode: v, key: v.key ?? null, dom: el, _in: into, _eventRoute: undefined, id: 0, list: null,
+    children: NO_RNODES, ref: props.ref || null, resourceHost, resourceKey: null,
+    /** @type {string | null} Its text, when its children are one string or number. */
+    text: null,
+  };
+
+  registerEventHost(rn);
+
+  // 'type' must be applied before 'value' on inputs.
   if (props.type !== undefined) setProperty(el, 'type', props.type, undefined, isSvgEl);
   let value, checked, hasValue = false, hasChecked = false;
   for (const name in props) {
@@ -1519,13 +1811,6 @@ function mountElement(v, parentDom, before, svg, owner) {
     if (name === 'checked') { checked = props[name]; hasChecked = true; continue; }
     setProperty(el, name, props[name], undefined, isSvgEl);
   }
-
-  const rn = {
-    kind: KIND_ELEMENT, vnode: v, key: v.key ?? null, dom: el, id: 0, list: null,
-    children: NO_RNODES, ref: props.ref || null,
-    /** @type {string | null} Its text, when its children are one string or number. */
-    text: null,
-  };
 
   // Children: into the element, in order, before the element is placed.
   const raw = v.children !== undefined ? v.children : props.children;
@@ -1560,8 +1845,7 @@ function mountElement(v, parentDom, before, svg, owner) {
   if (rn.ref) layoutQueue.push({ rn, ref: rn.ref, el, inst: owner });
 
   if (parentDom !== null) {
-    // The fields patched before it have their values (fields).
-    if (fields.length > 0 && parentDom.isConnected) runAll(fields);
+    if ((fields.length > 0 || mutations.length > 0) && parentDom.isConnected && !beforeInsert(parentDom, owner)) return rn;
     parentDom.insertBefore(el, before);
   }
   return rn;
@@ -1589,22 +1873,24 @@ function patchTextarea(el, props) {
 // component stands, and its place is found from those nodes, or from what
 // follows it when it has none (placeOf). It always renders at least one
 // rendered node (an empty output is a hole), so it has an entry in its list.
-export function mountComponent(v, parentDom, before, svg, owner, into) {
+export function mountComponent(v, parentDom, before, svg, owner, into, defer = false) {
   const tag = v.tag;
-  const renderFn = (typeof tag === 'function' && tag._compatType) ? tag._compatType : tag;
-  const inst = newInstance(renderFn, v.props || EMPTY_OBJ, v.key ?? null, owner, null, null, svg);
+  // The instance a background render made for this element, rendered already.
+  const inst = committing !== null && concurrent.adopt(v, svg) ||
+    newInstance((typeof tag === 'function' && tag._compatType) ? tag._compatType : tag, v.props || EMPTY_OBJ, v.key ?? null, owner, null, null, svg);
+  if (__DEV__ && refresh !== null) refresh.mount(inst, v);
   // The element it stands in, when it is mounted into one (a fragment is
   // only where it is built), and what holds its entry.
   if (parentDom !== null && parentDom.nodeType === 1) inst._host = parentDom;
   inst._in = into;
   inst._top = into != null && into._top === true;
   const rn = { kind: KIND_COMPONENT, vnode: v, key: inst.key, bridge: tag, inst, id: 0, list: null };
-  renderOutput(inst, parentDom, before, true);
+  if (!defer) renderOutput(inst, parentDom, before, true);
   return rn;
 }
 
-function newInstance(type, props, key, parent, start, end, svg) {
-  return {
+export function newInstance(type, props, key, parent, start, end, svg) {
+  const inst = {
     type,
     props,
     key,
@@ -1639,6 +1925,10 @@ function newInstance(type, props, key, parent, start, end, svg) {
     // created under (an island's: where the island stands in native code).
     _nativeOwner: undefined,
   };
+  // Inside <StrictMode>, in development (index.js): rendered twice, and its
+  // effects set up, cleaned up and set up again when it mounts.
+  if (__DEV__ && parent != null && parent._strict === true) markStrict(inst, parent);
+  return inst;
 }
 
 // A portal puts no node where it stands (a comment only at the top of an
@@ -1656,7 +1946,12 @@ export function mountPortal(v, parentDom, before, owner, into) {
     return rn;
   }
   registerPortal(rn);
-  rn.children = patchChildren(target, NO_RNODES, v.children, null, targetMode(target), owner, rn);
+  try {
+    rn.children = patchChildren(target, NO_RNODES, v.children, null, targetMode(target), owner, rn);
+  } catch (error) {
+    unregisterPortal(rn);
+    throw error;
+  }
   return rn;
 }
 
@@ -1795,6 +2090,16 @@ function patchRNode(rn, v, kind, svg, owner) {
 }
 
 function patchElement(rn, v, svg, owner) {
+  if (rn.resource !== undefined) {
+    const ref = v.props?.ref || null;
+    if (ref !== rn.ref) {
+      if (rn.ref) mutations.push(() => detachRef(rn));
+      if (ref) layoutQueue.push({ rn, ref, el: rn.resource.node, inst: owner });
+      rn.ref = ref;
+    }
+    rn.vnode = v;
+    return rn;
+  }
   const el = rn.dom;
   const oldProps = (rn.vnode && rn.vnode.props) || EMPTY_OBJ;
   const newProps = v.props || EMPTY_OBJ;
@@ -1893,7 +2198,8 @@ function patchComponent(rn, v) {
   const oldVnode = rn.vnode;
   rn.vnode = v;
 
-  const selfDirty = dirtyQueue.size > 0 && dirtyQueue.has(inst);
+  // A background render that is being committed rendered it: it commits that.
+  const selfDirty = inst._wip !== undefined || (dirtyQueue.size > 0 && dirtyQueue.has(inst));
 
   // Identical element bailout (same vnode object, no pending self update) —
   // context consumers below still update via their own subscriptions.
@@ -1958,7 +2264,7 @@ export function unmountRNode(rn, removeDom) {
       return;
     case KIND_ELEMENT:
       teardown(rn);
-      if (removeDom) rn.dom.remove();
+      if (removeDom) rn.dom?.remove();
       return;
     case KIND_COMPONENT: {
       // Its nodes are listed before the unmount empties the tree.
@@ -1987,6 +2293,9 @@ function teardown(rn) {
         try { detachRef(rn); } catch (e) { console.error('[what-react] ref cleanup error:', e); }
         rn.ref = null; // invalidates any queued mount-time ref entry
       }
+      // A hoisted resource has no event host of its own (mountResource).
+      if (rn.resource !== undefined) rn.resource.release();
+      else forgetHost(rn.dom);
       const children = rn.children;
       for (let i = 0; i < children.length; i++) {
         const child = children[i];
@@ -2092,9 +2401,9 @@ function removeRange(start, end) {
 
 // React renders a component again at most 25 times for the state it sets
 // while it renders, then throws this; an error boundary catches it.
-const RE_RENDER_LIMIT = 25;
+export const RE_RENDER_LIMIT = 25;
 
-function tooManyReRenders() {
+export function tooManyReRenders() {
   return new Error('Too many re-renders. React limits the number of renders to prevent an infinite loop.');
 }
 
@@ -2106,33 +2415,43 @@ export function renderInstance(inst) {
 // Run `inst`'s component function and commit what it returned. `mounting`:
 // its first render, into `parentDom` before `before` (`parentDom` null:
 // outside the document, for the list that mounts it to place).
-function renderOutput(inst, parentDom, before, mounting) {
+export function _setProfiler(wrap) {
+  renderOutput = wrap(renderOutput);
+}
+
+let renderOutput = function (inst, parentDom, before, mounting) {
   if (inst.unmounted) return;
   if (!mounting && dirtyQueue.size > 0) dirtyQueue.delete(inst);
 
   let out;
-  // Renders again while it sets its own state as it renders (React's render
-  // phase updates), as many times as React does before it gives up.
-  let reRenders = 0;
-  do {
-    inst._renderPhaseUpdate = false;
-    inst.hookIndex = 0;
-    const prev = currentInstance;
-    currentInstance = inst;
-    try {
-      if (reRenders > RE_RENDER_LIMIT) throw tooManyReRenders();
-      out = renderTracked(inst);
-    } catch (err) {
+  const wip = inst._wip;
+  if (wip !== undefined && concurrent.take(inst, wip)) {
+    // What the background render being committed made of it (concurrent.js).
+    out = wip.out;
+  } else {
+    // Renders again while it sets its own state as it renders (React's render
+    // phase updates), as many times as React does before it gives up.
+    let reRenders = 0;
+    do {
+      inst._renderPhaseUpdate = false;
+      inst.hookIndex = 0;
+      const prev = currentInstance;
+      currentInstance = inst;
+      try {
+        if (reRenders > RE_RENDER_LIMIT) throw tooManyReRenders();
+        out = renderTracked(inst);
+      } catch (err) {
+        currentInstance = prev;
+        dropPending(inst);
+        // A component that never rendered still needs an entry to stand at.
+        if (mounting && inst.end === null) inst.rendered = [mountHole(null, parentDom, before, inst)];
+        handleRenderError(inst, err, false);
+        return;
+      }
       currentInstance = prev;
-      dropPending(inst);
-      // A component that never rendered still needs an entry to stand at.
-      if (mounting && inst.end === null) inst.rendered = [mountHole(null, parentDom, before, inst)];
-      handleRenderError(inst, err, false);
-      return;
-    }
-    currentInstance = prev;
-    reRenders++;
-  } while (inst._renderPhaseUpdate);
+      reRenders++;
+    } while (inst._renderPhaseUpdate || (__DEV__ && reRenders === 1 && rendersTwice(inst)));
+  }
 
   try {
     let kids = flatten(out);
@@ -2158,6 +2477,13 @@ function renderOutput(inst, parentDom, before, mounting) {
     handleRenderError(inst, err, true);
     return;
   }
+  if (inst.unmounted) {
+    // A cleanup its commit ran unmounted it (it stopped the native code the
+    // tree stands in): what it built is taken down too, never set up.
+    inst.unmounted = false;
+    teardownInstance(inst);
+    return;
+  }
 
   // Queue own effects after the subtree's (children queued theirs during patch).
   let pending = inst._pendingInsertion;
@@ -2175,7 +2501,7 @@ function renderOutput(inst, parentDom, before, mounting) {
     for (let i = 0; i < pending.length; i++) passiveQueue.push(pending[i]);
     pending.length = 0;
   }
-}
+};
 
 // What `inst` rendered goes, and a hole stands where it stood (where its
 // first node is, or where a failed mount was to go), so the component keeps
@@ -2232,7 +2558,8 @@ function makeTracker(inst) {
   };
 }
 
-function renderTracked(inst) {
+/** Call `inst`'s component, its signal reads tracked; the tracker replaces the last render's. */
+export function renderTracked(inst) {
   const prev = inst._track;
   if (prev != null) {
     inst._track = null;
@@ -2284,6 +2611,7 @@ function handleRenderError(inst, err, fromChildren) {
         // mount nothing has been shown yet: the fallback takes its place.
         boundary._keepPrimary = boundary._primaryShown === true;
         scheduleUpdate(boundary);
+        caught.push(boundary);
       }
       const wake = () => {
         if (--boundary._suspendCount > 0 || boundary.unmounted) return;
@@ -2303,9 +2631,167 @@ function handleRenderError(inst, err, fromChildren) {
   while (handler && !handler._errorHandler) handler = handler.parent;
   if (handler) {
     handler._errorHandler(err, inst);
+    if (renderCaught !== null) caught.push(handler);
     return;
   }
   throw err;
+}
+
+/**
+ * Hide (`mask`: OFF_LAYOUT, with OFF_PASSIVE for an Activity) or show (0)
+ * what the boundary `inst` rendered, keeping it mounted: index.js calls it
+ * from the boundary's insertion effect, in the commit's mutation phase. As
+ * React does, hidden content's layout effects are cleaned up and its refs
+ * detach (an Activity's passive effects too, in the passive phase), parents
+ * first; when it shows they set up again, children first, ahead of the
+ * commit's other layout and passive effects. An effect queued while its
+ * component is hidden waits for it to show (flushEffectQueue).
+ */
+export function _setHidden(inst, mask) {
+  if ((inst._hideMask | 0) === mask) return;
+  inst._hideMask = mask;
+  _setRangeHidden(inst, mask !== 0);
+  /** @type {any[]} */
+  const layout = [];
+  /** @type {any[]} */
+  const passive = [];
+  visitHidden(inst.rendered, offscreenOf(inst) | mask, layout, passive);
+  if (layout.length > 0) layoutQueue.unshift(...layout);
+  if (passive.length > 0) passiveQueue.unshift(...passive);
+}
+
+// Give each instance under `rns` its new `mask`, disconnecting what it now
+// hides and queuing what it no longer does.
+function visitHidden(rns, mask, layout, passive) {
+  for (let i = 0; i < rns.length; i++) {
+    const rn = rns[i];
+    if (rn.kind === KIND_COMPONENT) {
+      const c = rn.inst;
+      const was = c._offscreen | 0;
+      c._offscreen = mask;
+      if ((mask & ~was) !== 0) disconnect(c, mask & ~was, false);
+      visitHidden(c.rendered, mask | c._hideMask, layout, passive);
+      if ((was & ~mask) !== 0) reconnect(c, was & ~mask, layout, passive);
+    } else if (rn.kind === KIND_ELEMENT) {
+      const hidden = (mask & OFF_LAYOUT) !== 0;
+      if (hidden && rn._refAttached != null) {
+        try { detachRef(rn); } catch (e) { console.error('[what-react] ref cleanup error:', e); }
+      }
+      visitHidden(rn.children, mask, layout, passive);
+      if (!hidden && rn.ref && rn._refAttached == null) layout.push({ rn, ref: rn.ref, el: rn.dom, inst: null });
+    } else if (rn.kind === KIND_PORTAL) {
+      visitHidden(rn.children, mask, layout, passive);
+    }
+  }
+}
+
+// Clean up the effects of `c` that `bits` hides, in hook order: a passive
+// one's cleanup in the passive phase, or now with `now`.
+function disconnect(c, bits, now) {
+  const hooks = c.hooks;
+  if (hooks === null) return;
+  for (let i = 0; i < hooks.length; i++) {
+    const slot = hooks[i];
+    if (slot === undefined || slot._fn === undefined || slot._gone === true || (offBit(slot) & bits) === 0) continue;
+    slot._gone = true;
+    const cleanup = slot.cleanup;
+    slot.cleanup = null;
+    if (!cleanup) continue;
+    if (slot._effect === EFFECT_PASSIVE && !now) unmountedPassive.push(cleanup);
+    else {
+      try { cleanup(); } catch (e) { console.error('[what-react] effect cleanup error:', e); }
+    }
+  }
+}
+
+// Queue the effects of `c` that `bits` no longer hides to set up again: a
+// layout one (and the store subscription) in `layout`, a passive one in
+// `passive`. One the commit queued again already runs from there.
+function reconnect(c, bits, layout, passive) {
+  const hooks = c.hooks;
+  if (hooks === null) return;
+  for (let i = 0; i < hooks.length; i++) {
+    const slot = hooks[i];
+    if (slot === undefined || slot._gone !== true || (offBit(slot) & bits) === 0) continue;
+    slot._gone = false;
+    if (slot._pending == null) (slot._effect === EFFECT_PASSIVE ? passive : layout).push({ inst: c, slot, fn: slot._fn });
+  }
+}
+
+// ---- StrictMode (development only) ----
+// A component inside <StrictMode> renders twice, and when it mounts React
+// 19 cleans up its layout effects and refs, then its passive effects, and
+// sets them all up again, after the commit's passive phase: a missing
+// cleanup shows. Each instance a commit mounts inside it is queued, the top
+// of each new subtree once (`_strictNew`: the commit that mounted it).
+
+/** @type {any[]} */
+const strictMounted = [];
+let strictCommit = 1;
+
+function markStrict(inst, parent) {
+  inst._strict = true;
+  inst._strictNew = strictCommit;
+  if (parent._strictNew !== strictCommit) strictMounted.push(inst);
+}
+
+/** @internal index.js StrictMode: what `inst` renders is checked. */
+export function _strictMode(inst) {
+  if (__DEV__ && inst._server !== true) inst._strict = true;
+}
+
+/** Whether `inst` is called twice per render (a class's wrapper calls its own methods twice). */
+function rendersTwice(inst) {
+  return inst._strict === true && inst.type._strictSelf !== true;
+}
+
+function remountStrict() {
+  const mounted = strictMounted.splice(0);
+  strictCommit++;
+  for (let i = 0; i < mounted.length; i++) {
+    const inst = mounted[i];
+    if (inst.unmounted) continue;
+    const rns = [{ kind: KIND_COMPONENT, inst }];
+    strictCleanup(rns, OFF_LAYOUT);
+    strictCleanup(rns, OFF_PASSIVE);
+    /** @type {any[]} */
+    const layout = [];
+    /** @type {any[]} */
+    const passive = [];
+    strictSetup(rns, layout, passive, false);
+    flushEffectQueue(layout);
+    flushEffectQueue(passive);
+  }
+}
+
+function strictCleanup(rns, bits) {
+  for (let i = 0; i < rns.length; i++) {
+    const rn = rns[i];
+    if (rn.kind === KIND_COMPONENT) {
+      disconnect(rn.inst, bits, true);
+      strictCleanup(rn.inst.rendered, bits);
+    } else if (rn.kind === KIND_ELEMENT || rn.kind === KIND_PORTAL) {
+      if (bits === OFF_LAYOUT && rn._refAttached != null) {
+        try { detachRef(rn); } catch (e) { console.error('[what-react] ref cleanup error:', e); }
+      }
+      strictCleanup(rn.children, bits);
+    }
+  }
+}
+
+// (`hidden`: inside content a boundary hides, whose refs stay detached.)
+function strictSetup(rns, layout, passive, hidden) {
+  for (let i = 0; i < rns.length; i++) {
+    const rn = rns[i];
+    if (rn.kind === KIND_COMPONENT) {
+      const c = rn.inst;
+      strictSetup(c.rendered, layout, passive, ((offscreenOf(c) | c._hideMask) & OFF_LAYOUT) !== 0);
+      reconnect(c, ~offscreenOf(c) & (OFF_LAYOUT | OFF_PASSIVE), layout, passive);
+    } else if (rn.kind === KIND_ELEMENT || rn.kind === KIND_PORTAL) {
+      strictSetup(rn.children, layout, passive, hidden);
+      if (!hidden && rn.ref && rn._refAttached == null) layout.push({ rn, ref: rn.ref, el: rn.dom, inst: null });
+    }
+  }
 }
 
 /**
@@ -2358,7 +2844,8 @@ export function _setRangeHidden(inst, hidden) {
  * runs, only the root's own nodes leave, and the handle takes no render
  * after it (React's error #409) and does nothing on a second unmount().
  */
-export function _createRoot(container) {
+/** @param {any} container @param {((container: any, element: any, svg: boolean, root: any) => any[]) | null} hydrate */
+export function _createRoot(container, hydrate = null) {
   const root = { container, rns: NO_RNODES };
   const svg = typeof SVGElement !== 'undefined' && container instanceof SVGElement;
   let next, queued = false, fresh = true, gone = false;
@@ -2372,9 +2859,18 @@ export function _createRoot(container) {
       _flushPendingPassive();
       queued = false;
       // React empties the container in a root's first commit.
-      if (fresh) container.textContent = '';
+      const adopt = fresh && !gone ? hydrate : null;
+      hydrate = null;
+      if (fresh && adopt === null) {
+        if (container.nodeType === 9) container.documentElement?.remove();
+        else container.textContent = '';
+      }
       fresh = false;
-      root.rns = runInCommit(() => patchChildren(container, root.rns, next, null, svg, null, root));
+      runInCommit(() => {
+        root.rns = adopt === null
+          ? patchChildren(container, root.rns, next, null, svg, null, root)
+          : adopt(container, next, svg, root);
+      });
       // Its passive phase now when it unmounted the root, or ran in the
       // passive phase of the commit that asked for it (React flushes a
       // synchronous commit's passive effects before another root renders):
@@ -2420,7 +2916,7 @@ export function _createRoot(container) {
  */
 function mountIsland(view, container, parent, nativeOwner, svg, deferred) {
   if (!deferred) {
-    const inst = newInstance(view, EMPTY_OBJ, null, parent, null, null, !!svg);
+    const inst = newInstance(view, EMPTY_OBJ, null, parent, null, null, svg);
     inst._nativeOwner = nativeOwner;
     inst._top = true;
     runInCommit(() => renderOutput(inst, container, null, true));
@@ -2430,7 +2926,7 @@ function mountIsland(view, container, parent, nativeOwner, svg, deferred) {
   const end = document.createComment('/w$');
   container.appendChild(start);
   container.appendChild(end);
-  const inst = newInstance(view, EMPTY_OBJ, null, parent, start, end, !!svg);
+  const inst = newInstance(view, EMPTY_OBJ, null, parent, start, end, svg);
   inst._nativeOwner = nativeOwner;
   // While a server page hydrates, the island is two markers until the walk
   // is over: the server wrote nothing for it, so there is nothing to claim.
@@ -2485,11 +2981,13 @@ export function _commitPlaced(node, render) {
     runInCommit(render);
     return;
   }
+  if (concurrent !== null) concurrent.interrupt();
   commitDepth++;
   try {
     render();
   } finally {
-    runAll(mutations);
+    if (renderCaught !== null && caught.length > 0) renderCaught();
+    runMutations();
     runAll(fields);
     commitDepth--;
   }
@@ -2522,7 +3020,7 @@ export function _flushWithin(root) {
     if (batch.length === 0) return;
     batch.sort((a, b) => a.depth - b.depth);
     // As a flush renders it: a row its list removed is not rendered.
-    runInCommit(() => renderBatch(batch));
+    runInCommit(() => renderBatch(batch, dirtyQueue));
   }
 }
 
@@ -2555,13 +3053,14 @@ export function _setNativeBuilder(fn) {
 
 /**
  * Hydrating a page whose server rendered the island (server.js): the
- * server's region markers become the island's own. Once the walk is done the
+ * server's region markers become the island's own (also, in mixed.js, a
+ * hole's React rows and a slot's elements, which render as one). Once the walk is done the
  * island renders over the server's HTML between them, taking its nodes
  * (hydrate.js); without that installed, the client's render replaces the
  * server's HTML, in one step, before the page paints again.
  */
-function adoptIsland(view, start, end, parent, nativeOwner, svg) {
-  const inst = newInstance(view, EMPTY_OBJ, null, parent, start, end, !!svg);
+export function _adoptIsland(view, start, end, parent, nativeOwner, svg) {
+  const inst = newInstance(view, EMPTY_OBJ, null, parent, start, end, svg);
   inst._nativeOwner = nativeOwner;
   const mount = adopter !== null ? adopter(inst, start, end) : () => {
     if (inst.unmounted || end.parentNode === null) return;
@@ -2579,12 +3078,13 @@ export function unmountIsland(inst) {
 }
 
 /**
- * How an island is placed while a page hydrates (_claimIsland below), once the
- * hydrating entry installed it (mixed.js _claimIslands, which
- * _hydrateIslands calls): what-react's Vite plugin adds the call to every
- * module what-compiler compiles for hydration, so a client build that only
- * mounts does not carry it.
- * @type {((view: any, svg: boolean, parent: any, owner: any) => any) | null}
+ * How an island is placed before it is mounted, in mixed mode (mixed.js
+ * placeIsland): on the server, as its HTML; while a page hydrates, as
+ * _claimIsland below, once the hydrating entry installed it (mixed.js
+ * _claimIslands, which _hydrateIslands calls: what-react's Vite plugin adds
+ * the call to every module what-compiler compiles for hydration, so a client
+ * build that only mounts does not carry it). Undefined: mount it.
+ * @type {((view: any, svg: any, parent: any, owner: any) => any) | null}
  */
 let islandClaim = null;
 
@@ -2596,7 +3096,8 @@ export function _setIslandClaim(fn) {
 /**
  * A native component body's half of an island: mount `view` here, under the
  * current What owner, and unmount it with that owner. Returns the fragment to
- * place.
+ * place. `svg`: the host mode of its place (true where an <svg> is written
+ * around it in the same file), or null where that is not known yet.
  */
 export function _island(view, svg) {
   // Its React state lives in React: rebuilding the island loses it.
@@ -2606,8 +3107,6 @@ export function _island(view, svg) {
   if (islandClaim !== null) {
     const claimed = islandClaim(view, svg, parent, owner);
     if (claimed !== undefined) return claimed;
-  } else if (__DEV__ && isHydrating()) {
-    console.warn('[what-react] A React island is hydrating without its hydration installed, so it is built again instead of claiming the server\'s HTML. what-react\'s Vite plugin installs it; a build without the plugin imports what-react/hydrate-islands (or what-react/claim-islands, to hydrate without adopting the server\'s HTML) before hydrate().');
   }
   const frag = document.createDocumentFragment();
   const inst = untrack(() => mountIsland(view, frag, parent, owner, svg, false));
@@ -2626,7 +3125,8 @@ export function _claimIsland(view, svg, parent, owner) {
   if (!isHydrating()) return undefined;
   const region = _claimRegion();
   if (region !== null) {
-    const adopted = adoptIsland(view, region[0], region[1], parent, owner, svg);
+    // The walk stands in the page: the island's place is known.
+    const adopted = _adoptIsland(view, region[0], region[1], parent, owner, svg === null ? placeMode(region[1].parentNode) : svg);
     whatOnCleanup(() => {
       unmountIsland(adopted);
       // What the native code around the island knows of it is the nodes
@@ -2652,10 +3152,11 @@ export function _claimIsland(view, svg, parent, owner) {
  * A compat instance for a server render: hooks get their initial values,
  * effects are queued and never run, and nothing schedules a re-render.
  */
-export function _serverInstance(type, props, parent) {
-  const inst = newInstance(type, props || EMPTY_OBJ, null, parent, null, null, false);
-  inst._server = true;
-  return inst;
+export function _serverInstance(type, props, parent, /** @type {number | bigint | undefined} */ _treeId = undefined, _idPrefix = '') {
+  return /** @type {any} */ ({
+    type, props: props || EMPTY_OBJ, parent, _server: true, hooks: null, hookIndex: 0,
+    _renderPhaseUpdate: false, _nativeOwner: undefined, _treeId, _idPrefix,
+  });
 }
 
 /** Render `inst` once on the server (a setState during render renders again, as React does, and too many times throws). */
@@ -2669,7 +3170,7 @@ export function _renderOnServer(inst) {
     const prev = currentInstance;
     currentInstance = inst;
     try {
-      out = untrack(() => inst.type(inst.props));
+      out = inst._treeId === undefined ? untrack(() => inst.type(inst.props)) : inst.type(inst.props);
     } finally {
       currentInstance = prev;
     }
@@ -2682,6 +3183,7 @@ export function _renderOnServer(inst) {
 // =====================================================================
 
 const bridgeCache = new WeakMap();
+
 
 /**
  * Returns a What-native component wrapper for a React component function.
@@ -2704,13 +3206,35 @@ export function getBridge(renderFn) {
       const props = {};
       for (const key in coreProps) props[key] = coreProps[key];
       return Object.assign(_vnodeOf(bridge, props), { type: renderFn, _compat: true });
-    }, false);
+    }, null);
   };
   bridge._compatType = renderFn;
   bridge.displayName = renderFn.displayName || renderFn.name || 'CompatBridge';
 
   bridgeCache.set(renderFn, bridge);
   return bridge;
+}
+
+// =====================================================================
+// Fast Refresh — development only (refresh.js)
+// =====================================================================
+
+/**
+ * What refresh.js installs when a React file of a dev-server page accepts
+ * its own hot update. `mount(inst, element)`: a component instance is made;
+ * it renders the newest version of its component. `patchable(rn, tag)`:
+ * whether the rendered component `rn` takes an element of `tag`, for
+ * canPatch: another version of the same component keeps the instance, and
+ * one whose hooks changed mounts again. Null outside development.
+ * @type {{ mount(inst: any, element: any): void, patchable(rn: any, tag: any): boolean } | null}
+ */
+let refresh = null;
+
+/** @internal refresh.js. False where this runtime has no development code to take it. */
+export function _setRefresh(hooks) {
+  if (!__DEV__) return false;
+  refresh = hooks;
+  return true;
 }
 
 // =====================================================================
@@ -2784,13 +3308,14 @@ function setStyle(el, value, oldValue) {
 }
 
 // React's onChange fires per keystroke — native 'input' for text-like controls.
-function changeEventFor(el) {
+export function changeEventFor(el) {
   const tag = el.tagName;
   if (tag === 'SELECT') return 'change';
   if (tag === 'TEXTAREA') return 'input';
   if (tag === 'INPUT') {
     const t = el.type;
-    if (t === 'checkbox' || t === 'radio' || t === 'file') return 'change';
+    if (t === 'checkbox' || t === 'radio') return 'click';
+    if (t === 'file') return 'change';
     return 'input';
   }
   return 'change';
@@ -2919,470 +3444,27 @@ function radioGroup(el) {
   return group;
 }
 
-// Whether a native event is React's change event for its target, decided
-// once per event: `input` (or `change`) on a text field whose value is new,
-// `change` on a checkbox or radio whose state is new, and every `change` on
-// a select, a file input or an element that is no form field (a custom
-// element's). An `input` event from a contenteditable is not one, nor any
-// event from a field what-react did not render (native What code's, inside
-// a React <form>): React makes change events only for its own fields.
-function isReactChange(native) {
-  let is = native._compatChange;
-  if (is !== undefined) return is;
-  is = false;
-  const target = native.target;
-  if (target != null && target.nodeType === 1) {
-    const tag = target.tagName;
-    if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && target._compatField !== true) {
-      is = false;
-    } else if (tag === 'INPUT' || tag === 'TEXTAREA') {
-      const kind = target.type;
-      if (kind === 'file') is = native.type === 'change';
-      else if (kind === 'checkbox' || kind === 'radio') is = native.type === 'change' && fieldChanged(target, true);
-      else is = fieldChanged(target, false);
-    } else {
-      is = native.type === 'change';
-    }
-  }
-  try { native._compatChange = is; } catch { /* a frozen event: decided per call */ }
-  return is;
-}
+// A controlled field is restored after its handlers and their updates run.
+export const restoring = [];
+let restoreQueued = false;
 
-// What a React handler is handed: a synthetic event, a plain object with the
-// native event's fields as its own properties and React's methods. Libraries
-// treat it as one: they copy it (`{ ...event }`, which takes own properties
-// only and would leave a DOM event's `key`, `target` and `clientX` behind),
-// call `isPropagationStopped()` and `persist()`, and read `nativeEvent`. One
-// object per native event and React type, as in React: onInput and onChange
-// on one `input` event each get their own, and a handler that keeps its
-// event still reads the type it was called with.
-//
-// The fields are copied when the event is made, except the four the browser
-// can only answer by laying the page out (`offsetX`, `offsetY`, `layerX`,
-// `layerY`): those are read from the native event when a handler asks, so an
-// event whose handlers never ask forces no layout. React's synthetic event
-// has no such fields at all (`e.nativeEvent.offsetX` is the React idiom), so
-// they are getters on the prototype and a copy leaves them out, as it leaves
-// out React's methods.
-/** @this {any} */
-function SyntheticEvent(native, type) {
-  this.nativeEvent = native;
-  this.type = type;
-  this.currentTarget = null;
-  this.defaultPrevented = native.defaultPrevented;
-}
-
-SyntheticEvent.prototype = {
-  constructor: SyntheticEvent,
-  preventDefault() { this.defaultPrevented = true; this.nativeEvent.preventDefault(); },
-  stopPropagation() { this.nativeEvent.stopPropagation(); },
-  isDefaultPrevented() { return this.nativeEvent.defaultPrevented; },
-  // The browser sets cancelBubble when stopPropagation() is called.
-  isPropagationStopped() { return this.nativeEvent.cancelBubble === true; },
-  persist() {},
-  isPersistent() { return true; },
-  getModifierState(key) {
-    const native = this.nativeEvent;
-    return typeof native.getModifierState === 'function' ? native.getModifierState(key) : false;
-  },
-};
-
-for (const field of ['offsetX', 'offsetY', 'layerX', 'layerY']) {
-  Object.defineProperty(SyntheticEvent.prototype, field, {
-    configurable: true,
-    /** @this {any} */
-    get() { return this.nativeEvent[field]; },
-    /** @this {any} */
-    set(value) { Object.defineProperty(this, field, { value, writable: true, enumerable: true, configurable: true }); },
-  });
-}
-
-// What a synthetic event sets itself, or reads late (above).
-const NOT_COPIED = new Set(['type', 'currentTarget', 'defaultPrevented', 'nativeEvent', 'offsetX', 'offsetY', 'layerX', 'layerY']);
-
-/**
- * The fields a native event's prototypes declare (enumerable accessors and
- * constants: for-in sees them), once per prototype. Firefox's vendor fields
- * (`mozPressure`, `mozInputSource`) are left out: they are deprecated, and
- * Firefox logs a warning when one is read. React's event has neither.
- * @type {WeakMap<object, string[]>}
- */
-const eventFields = new WeakMap();
-
-function fieldsOf(native) {
-  const proto = Object.getPrototypeOf(native);
-  let fields = eventFields.get(proto);
-  if (fields === undefined) {
-    fields = [];
-    for (const key in native) {
-      if (NOT_COPIED.has(key) || key.startsWith('moz') || Object.prototype.hasOwnProperty.call(native, key)) continue;
-      if (typeof native[key] !== 'function') fields.push(key);
-    }
-    eventFields.set(proto, fields);
-  }
-  return fields;
-}
-
-function syntheticEvent(native, type) {
-  let byType = native._compatSynthetic;
-  if (byType !== undefined) {
-    const made = byType[type];
-    if (made !== undefined) return made;
-  }
-  const event = new SyntheticEvent(native, type);
-  const fields = fieldsOf(native);
-  for (let i = 0; i < fields.length; i++) event[fields[i]] = native[fields[i]];
-  // The event's own properties: `isTrusted`, and what a script put on it (a
-  // test's `dataTransfer` on an event jsdom has no class for).
-  const own = Object.keys(native);
-  for (let i = 0; i < own.length; i++) {
-    const key = own[i];
-    // What this runtime keeps on the native event is not the event's.
-    if (NOT_COPIED.has(key) || key.startsWith('_compat') || key === '_reactPath') continue;
-    const value = native[key];
-    if (typeof value !== 'function') event[key] = value;
-  }
-  if (byType === undefined) {
-    byType = {};
-    try { native._compatSynthetic = byType; } catch { /* a frozen event: one object per call */ }
-  }
-  byType[type] = event;
-  return event;
-}
-
-// The type React reports for a native event it listens to under another name.
-const REACT_TYPE = { focusin: 'focus', focusout: 'blur' };
-
-// Call one handler: `prop` is the React prop it came in as (onChange reports
-// the type `change` whatever native event carried it), `currentTarget` the
-// element it is on, for the length of the call (React nulls it after).
-function callHandler(handler, native, currentTarget, prop) {
-  const event = syntheticEvent(native, prop === 'onChange' ? 'change' : (REACT_TYPE[native.type] || native.type));
-  event.currentTarget = currentTarget;
-  event.defaultPrevented = native.defaultPrevented;
-  try {
-    return handler(event);
-  } finally {
-    event.currentTarget = null;
-  }
-}
-
-// An element's handlers for one native event, by the React prop that set
-// them: `onInput` and `onChange` both listen to `input` on a text field, and
-// each keeps its own handler (a library passes `onInput={undefined}` next to
-// its `onChange`). React calls onChange after the others, and only when the
-// event changed its target's value.
-function callHandlers(handlers, e, currentTarget) {
-  for (const prop in handlers) {
-    if (prop !== 'onChange') callHandler(handlers[prop], e, currentTarget, prop);
-  }
-  if (handlers.onChange !== undefined && isReactChange(e)) callHandler(handlers.onChange, e, currentTarget, 'onChange');
-}
-
-/** @this {any} */
-function eventProxy(e) {
-  const handlers = this._compatListeners && this._compatListeners[e.type];
-  if (handlers) callHandlers(handlers, e, this);
-  if (e.cancelBubble === true) afterStopped(e);
-}
-
-/** @this {any} */
-function eventProxyCapture(e) {
-  const handlers = this._compatListenersCapture && this._compatListenersCapture[e.type];
-  if (handlers) callHandlers(handlers, e, this);
-  // On the target itself the bubble handlers still run after a stop.
-  if (e.cancelBubble === true && !(e.target === this && this._compatListeners && this._compatListeners[e.type])) afterStopped(e);
-}
-
-// A React handler stopped the event: it reaches no listener further on, so
-// what waits for the end of its dispatch happens here. React does both after
-// its handlers ran, stopped or not.
-function afterStopped(e) {
-  const type = e.type;
-  if (type === 'submit') runFormAction(e);
-  else if (type === 'input' || type === 'change') {
-    // A handler above the field stopped the event before the field heard it.
-    const target = e.target;
-    if (target != null && target._compatControlled === true && (type === 'change' || changeEventFor(target) === 'input')) restoring.push(target);
-    if (restoring.length > 0) restoreFields();
-  }
-}
-
-// ---- Form actions ----
-// React runs a form's function action after the submit event's handlers,
-// unless one of them called preventDefault(); a handler that only stops
-// propagation does not keep it from running. Here it runs when the event
-// reaches the document, or where a React handler stopped it (afterStopped).
-// A listener that is not React's and stops the event below the document
-// still keeps the action from running.
-
-let submitsListened = false;
 /** @type {((form: any, action: Function, data: FormData) => void) | null} */
 export let formActionRunner = null;
 
-/** hooks.js installs how an action runs (inside a transition, with the form's status). */
 export function _setFormActionRunner(runner) {
   formActionRunner = runner;
 }
 
-function runFormAction(e) {
-  if (e._compatActionRun === true) return;
-  const form = /** @type {any} */ (e.target);
-  if (form == null || form.tagName !== 'FORM') return;
-  try { e._compatActionRun = true; } catch { /* a frozen event */ }
-  if (e.defaultPrevented) return;
-  const submitter = /** @type {any} */ (e).submitter;
-  const action = submitter && typeof submitter._compatAction === 'function' ? submitter._compatAction : form._compatAction;
-  if (typeof action !== 'function' || formActionRunner === null) return;
-  e.preventDefault();
-  let data;
-  try { data = submitter ? new FormData(form, submitter) : new FormData(form); } catch { data = new FormData(form); }
-  formActionRunner(form, action, data);
-}
-
-function listenForSubmits() {
-  if (submitsListened || typeof document === 'undefined') return;
-  submitsListened = true;
-  document.addEventListener('submit', runFormAction);
-}
-
-// ---- Events through portals ----
-// In React an event inside a portal goes on through the portal's React
-// parents: a press in a popover rendered into <body> from inside a dialog
-// reaches the dialog's handlers, although the dialog is not its DOM ancestor.
-// Dismissable layers, click-away listeners and focus scopes are built on it.
-// Handlers here are native listeners on their elements, which the browser
-// calls along the DOM path only; two document listeners per event type call
-// the rest of the React path: the capture one first of all (outermost React
-// parent first), the bubble one last of all (innermost first).
-
-/** @type {WeakMap<Node, Set<any>>} portal container → the portals rendered into it */
-const portalsIn = new WeakMap();
-let portalCount = 0;
-let everPortal = false;
-/** The native event types some element has a React handler for. */
-const usedEvents = new Set();
-
-function registerPortal(rn) {
-  let set = portalsIn.get(rn.container);
-  if (set === undefined) portalsIn.set(rn.container, set = new Set());
-  set.add(rn);
-  rn._registered = true;
-  portalCount++;
-  if (!everPortal) {
-    everPortal = true;
-    for (const type of usedEvents) bridgeEvent(type);
-  }
-}
-
-function unregisterPortal(rn) {
-  if (rn._registered !== true) return;
-  rn._registered = false;
-  const set = portalsIn.get(rn.container);
-  if (set !== undefined) set.delete(rn);
-  portalCount--;
-}
-
-function bridgeEvent(type) {
-  if (typeof document === 'undefined') return;
-  document.addEventListener(type, bridgeCapture, true);
-  document.addEventListener(type, bridgeBubble, false);
-}
-
-// The portal whose children include `node`, a child of `container`.
-function portalOwning(container, node) {
-  const set = portalsIn.get(container);
-  if (set === undefined || set.size === 0) return null;
-  for (const rn of set) {
-    for (let i = 0; i < rn.children.length; i++) {
-      const nodes = domNodesOf(rn.children[i]);
-      for (let n = 0; n < nodes.length; n++) if (nodes[n] === node) return rn;
-    }
-  }
-  return null;
-}
-
-// The elements a React event at `target` passes that are not its DOM
-// ancestors: the React parents of every portal it is inside, innermost
-// first. Null when the target is in no portal.
-function reactPathOutside(target) {
-  /** @type {any[] | null} */
-  let path = null;
-  let node = target;
-  while (node != null) {
-    const parent = node.parentNode;
-    if (parent == null) break;
-    const portal = portalOwning(parent, node);
-    if (portal !== null) {
-      if (path === null) path = [];
-      // On from where the portal stands in its React parent.
-      if (portal.dom !== null) node = portal.dom;
-      else {
-        hostOf(portal, true);
-        node = placeParent;
-        if (node != null && node.nodeType === 1 && !node.contains(target)) path.push(node);
-      }
-      continue;
-    }
-    if (path !== null && parent.nodeType === 1 && !parent.contains(target)) path.push(parent);
-    node = parent;
-  }
-  return path;
-}
-
-function bridgeCapture(e) {
-  if (portalCount === 0 || e.target == null || typeof e.target.nodeType !== 'number') return;
-  const path = reactPathOutside(e.target);
-  if (path === null) return;
-  e._reactPath = path;
-  for (let i = path.length - 1; i >= 0; i--) {
-    const handlers = path[i]._compatListenersCapture && path[i]._compatListenersCapture[e.type];
-    if (handlers) {
-      callHandlers(handlers, e, path[i]);
-      if (e.cancelBubble) { afterStopped(e); return; }
-    }
-  }
-}
-
-function bridgeBubble(e) {
-  const path = e._reactPath;
-  if (path === undefined || !e.bubbles) return;
-  for (let i = 0; i < path.length; i++) {
-    const handlers = path[i]._compatListeners && path[i]._compatListeners[e.type];
-    if (handlers) {
-      callHandlers(handlers, e, path[i]);
-      if (e.cancelBubble) { afterStopped(e); return; }
-    }
-  }
-}
-
-
-function setEvent(el, name, value) {
-  let base = name.slice(2);
-  let useCapture = false;
-  if (base.endsWith('Capture')) {
-    useCapture = true;
-    base = base.slice(0, -7);
-  }
-  // The prop the handler came in as, without its Capture suffix.
-  const prop = 'on' + base;
-  let event = base.toLowerCase();
-  if (event === 'change') {
-    // React's change event: `change` for a select, a checkbox, a radio and a
-    // file input. For a text field `input`, and `change` too, which reports
-    // an edit no `input` event did (isReactChange lets one of them through).
-    // An element that is no field hears both from the fields inside it.
-    const own = changeEventFor(el);
-    const tag = el.tagName;
-    if (own === 'input' || (tag !== 'INPUT' && tag !== 'SELECT')) listen(el, 'input', prop, value, useCapture);
-    listen(el, 'change', prop, value, useCapture);
-    return;
-  }
-  if (event === 'doubleclick') event = 'dblclick';
-  else if (event === 'focus') event = 'focusin';   // React synthetic focus bubbles
-  else if (event === 'blur') event = 'focusout';
-  listen(el, event, prop, value, useCapture);
-}
-
-// Set or remove the handler the React prop `prop` has for the native `event`.
-function listen(el, event, prop, value, useCapture) {
-  const store = useCapture
-    ? (el._compatListenersCapture || (el._compatListenersCapture = {}))
-    : (el._compatListeners || (el._compatListeners = {}));
-  const proxy = useCapture ? eventProxyCapture : eventProxy;
-  let handlers = store[event];
-  if (typeof value === 'function') {
-    if (handlers === undefined) {
-      handlers = store[event] = {};
-      if (!usedEvents.has(event)) {
-        usedEvents.add(event);
-        if (everPortal) bridgeEvent(event);
-      }
-      el.addEventListener(event, proxy, useCapture);
-    }
-    handlers[prop] = value;
-  } else if (handlers !== undefined && handlers[prop] !== undefined) {
-    delete handlers[prop];
-    let left = false;
-    for (const _ in handlers) { left = true; break; }
-    if (!left) {
-      delete store[event];
-      el.removeEventListener(event, proxy, useCapture);
-    }
-  }
-}
-
-// ---- Controlled fields ----
-// A controlled field shows its prop, whatever the user did: when no handler
-// takes the edit (it validates and returns, or there is none), React puts the
-// field back, at the end of the event's dispatch, after rendering what the
-// handlers set. Handlers here are native listeners, so "the end" is found
-// three ways: a listener on the window, which the event reaches last; the
-// React handler that stopped the event (afterStopped); and, for an event
-// that reaches neither (one that does not bubble, or that a listener that is
-// not React's stopped), a microtask, or a timer when the browser is still
-// dispatching the event at that microtask.
-
-/** The controlled fields whose change event is being dispatched. */
-const restoring = [];
-let restoreQueued = false;
-let restoreTimer = false;
-/** @type {WeakMap<object, Set<string>>} window (or document) → the event types it listens to for restores */
-const restoreListeners = new WeakMap();
-
-// A capture listener on the field itself: it runs before the field's handlers
-// and its ancestors', whenever they were added.
-/** @this {any} */
-function fieldEvent(e) {
-  restoring.push(this);
-  if (restoreQueued) return;
-  restoreQueued = true;
-  queueMicrotask(() => {
-    restoreQueued = false;
-    if (restoring.length === 0) return;
-    // The dispatch is over (a script dispatched it), or goes no further.
-    if (e.eventPhase === 0 || e.cancelBubble === true) restoreFields();
-    else if (!restoreTimer) {
-      restoreTimer = true;
-      setTimeout(() => { restoreTimer = false; restoreFields(); }, 0);
-    }
-  });
-}
-
 export function controlField(el) {
-  if (el._compatControlled === true || typeof el.addEventListener !== 'function') return;
+  if (el._compatControlled === true) return;
   el._compatControlled = true;
-  // The events React's onChange listens to for this field. A checkbox fires
-  // `input` first: putting `checked` back then would hide the user's click
-  // from the handler on `change`.
-  if (changeEventFor(el) === 'input') watchField(el, 'input');
-  watchField(el, 'change');
+  listenForChange(el);
 }
 
-/**
- * @internal hydrate.js: what a claim gave a server element that stays in the
- * page without being committed (a <Suspense> whose content suspended while it
- * hydrated keeps the server's nodes as they are until it hydrates, as React's
- * does): its React handlers, the putting back of a controlled field, the
- * tracking of a field's value and a form's action. Until the boundary
- * hydrates, the element does what the server's HTML does.
- */
+/** @internal Leave a server element without React handlers until it is claimed again. */
 export function _inert(el) {
-  const own = el._compatListeners;
-  if (own !== undefined) {
-    for (const event in own) el.removeEventListener(event, eventProxy, false);
-    el._compatListeners = undefined;
-  }
-  const capture = el._compatListenersCapture;
-  if (capture !== undefined) {
-    for (const event in capture) el.removeEventListener(event, eventProxyCapture, true);
-    el._compatListenersCapture = undefined;
-  }
-  if (el._compatControlled === true) {
-    el.removeEventListener('input', fieldEvent, true);
-    el.removeEventListener('change', fieldEvent, true);
-    el._compatControlled = false;
-  }
+  forgetHost(el);
+  el._compatControlled = false;
   const track = el._compatTrack;
   if (track !== undefined) {
     delete el[track.field];
@@ -3391,19 +3473,21 @@ export function _inert(el) {
   if (typeof el._compatAction === 'function') el._compatAction = null;
 }
 
-function watchField(el, type) {
-  el.addEventListener(type, fieldEvent, true);
-  const doc = el.ownerDocument;
-  const end = (doc && doc.defaultView) || doc;
-  if (end == null || typeof end.addEventListener !== 'function') return;
-  let types = restoreListeners.get(end);
-  if (types === undefined) restoreListeners.set(end, types = new Set());
-  if (types.has(type)) return;
-  types.add(type);
-  end.addEventListener(type, restoreFields);
+export function isReactChange(native, ownTarget) {
+  const target = native.target;
+  if (target == null || target.nodeType !== 1) return false;
+  const tag = target.tagName;
+  const type = native.type;
+  if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && (!ownTarget || target._compatField !== true)) return false;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') {
+    if (target.type === 'file') return type === 'change';
+    if (isCheckable(target)) return type === 'click' && fieldChanged(target, true);
+    return (type === 'input' || type === 'change') && fieldChanged(target, false);
+  }
+  return type === 'change';
 }
 
-function restoreFields() {
+export function restoreFields() {
   if (restoring.length === 0) return;
   // Not in the middle of a render or a commit (a field event an effect
   // dispatched): once it is done.
@@ -3567,7 +3651,7 @@ export function setProperty(el, name, value, oldValue, svg) {
   if ((name === 'action' || name === 'formAction') && (typeof value === 'function' || typeof oldValue === 'function')) {
     el._compatAction = typeof value === 'function' ? value : null;
     if (typeof value === 'function') {
-      listenForSubmits();
+      listenForSubmit(el);
       el.removeAttribute(name);
       return;
     }

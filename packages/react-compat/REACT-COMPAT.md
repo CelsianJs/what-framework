@@ -14,6 +14,9 @@ export default { plugins: [reactCompat()] };
 ```
 
 The plugin:
+- Server rendering uses `what-react/dom/server` and `what-react/dom/static`
+  with the standard `react-dom/server` and `react-dom/static` aliases. Pass
+  the same `identifierPrefix` when rendering and calling `hydrateRoot`.
 - Aliases `react`, `react-dom`, `react/jsx-runtime`, `react-dom/client` and the
   `use-sync-external-store` shims to the package `what-react` (deduped to the
   app's root, so the name resolves from any importer).

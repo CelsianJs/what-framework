@@ -111,13 +111,13 @@ describe('what-compiler: server transforms use the server target', () => {
     assert.match(out.code, /what-framework\/ssr-runtime/);
   });
 
-  it('never appends the browser HMR boundary to a server module', () => {
+  it('never gives a server module the browser\'s hot replacement', () => {
     const plugin = whatVitePlugin({ production: false });
     plugin.configResolved({ root: '/proj', command: 'serve' });
     const server = transform(plugin, COMPONENT_JSX, '/proj/src/App.jsx', { ssr: true });
     const client = transform(plugin, COMPONENT_JSX, '/proj/src/App.jsx');
-    assert.doesNotMatch(server.code, /HMR Boundary/);
-    assert.match(client.code, /HMR Boundary/);
+    assert.doesNotMatch(server.code, /what-framework\/hot|import\.meta\.hot/);
+    assert.match(client.code, /from "what-framework\/hot"/);
   });
 });
 
@@ -199,8 +199,8 @@ describe('what-compiler: SSR build guard (ssr: false)', () => {
     }
   });
 
-  it('leaves excluded files alone in the SSR graph', () => {
-    const plugin = whatVitePlugin({ ssr: false });
+  it('leaves explicitly excluded files alone in the SSR graph', () => {
+    const plugin = whatVitePlugin({ ssr: false, exclude: /\/node_modules\// });
     const out = transform(plugin, COMPONENT_JSX, '/proj/node_modules/dep/App.jsx', { ssr: true });
     assert.equal(out, null);
   });

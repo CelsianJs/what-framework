@@ -1,110 +1,12 @@
 /**
  * What an island's server render and its hydration share (server.js,
- * hydrate.js): the ids useId gives, and React's rules for the attributes a
+ * hydrate.js): React's rules for the attributes a
  * host element's props write. A client build carries this file only when it
  * hydrates; server.js, which renders the island's HTML, only on the server
  * (vite-plugin.js stubs it out of a client build).
  */
 
-import { Suspense } from './index.js';
 import { SVG_ATTR_MAP } from './runtime.js';
-
-// ---- useId ----
-// React's ids name a component by its place in the tree, so the server's and
-// the browser's are the same. An island the server rendered numbers the ids
-// of its components in render order, which is the same on the server and in
-// the render that hydrates it (the client render matches the server's or
-// hydration reports it), behind the island's own place among the native
-// components of the page (its owner path, which what-core gives it the same
-// on both sides).
-//
-// What renders on one side only does not shift the ids after it:
-// - a <Suspense> takes one id of the numbering around it as it renders, on
-//   both sides, and what renders inside it is numbered behind that id. So
-//   content the server gave up on (it wrote the fallback), or that suspends
-//   while it hydrates, changes no id after the boundary; and a boundary that
-//   hydrates once its promise settles numbers its content from the start
-//   again (hydrate.js rehydrate), as the server did.
-// - a portal's content (rendered in the browser only) and a <noscript>'s
-//   (rendered on the server only) are numbered apart (`apart`), behind a
-//   segment no counter writes (P, N).
-// Still in render order, so still different on the two sides: a component
-// that renders on one side only, with no node (it returns null) and a
-// useId, before another that uses one; a component that calls useId a
-// different number of times on each side; and anything after a part whose
-// structure differs (which hydration reports).
-
-/**
- * The ids of an island at the owner path `path`. A hydrate() root that
- * what-core cannot place in the server's render (no hydration data beside
- * it) numbers its components in the same order under a prefix no server path
- * has (`~`): without it the path is the server's, as long as the two sides
- * render the same components.
- */
-export function idsOf(path) {
-  return { prefix: '_R_' + path.replace(/~/g, '') + '_', n: 0, x: 0 };
-}
-
-/** The id the next useId of `inst` gets, when it renders in an island that names its own; else ''. */
-export function islandId(inst) {
-  const ids = separate !== null ? separate : namespaceOf(inst);
-  return ids === null ? '' : ids.prefix + (ids.n++).toString(36) + '_';
-}
-
-// The numbering `inst` takes its ids from: its island's, or the nearest
-// <Suspense>'s inside it. Null outside an island that names its ids.
-function namespaceOf(inst) {
-  for (let p = inst; p != null; p = p.parent) {
-    if (p._ids !== undefined) return p._ids;
-    if (p.type === Suspense) return boundaryIds(p);
-  }
-  return null;
-}
-
-/** A <Suspense>'s own numbering, named by one id of the numbering around it (taken once). */
-export function boundaryIds(inst) {
-  if (inst._ids === undefined) {
-    const id = islandId(inst.parent);
-    inst._ids = id === '' ? null : { prefix: id, n: 0, x: 0 };
-  }
-  return inst._ids;
-}
-
-/**
- * Where the numbering of what `inst` renders stands now, to give the same
- * ids again (idsBack) to a render that replaces one thrown away (hydrate.js);
- * `from`: start that numbering there instead. Null where nothing names ids.
- */
-export function idsMark(inst, from) {
-  const ids = separate !== null ? separate : namespaceOf(inst);
-  return ids === null ? null : [ids, from === undefined ? ids.n : from, ids.x];
-}
-
-export function idsBack(mark) {
-  if (mark === null) return;
-  mark[0].n = mark[1];
-  mark[0].x = mark[2];
-}
-
-/** @type {{ prefix: string, n: number, x: number } | null} */
-let separate = null;
-
-/**
- * Run `fn` with the ids it gives numbered apart from those around `inst`
- * (behind `mark`, P or N, and a count of its own): what renders on one side
- * only (a portal's content, a <noscript>'s) shifts no id the other side
- * gives.
- */
-export function apart(inst, mark, fn) {
-  const saved = separate;
-  const ids = saved !== null ? saved : namespaceOf(inst);
-  separate = ids === null ? null : { prefix: ids.prefix + mark + (ids.x++).toString(36) + '_', n: 0, x: 0 };
-  try {
-    return fn();
-  } finally {
-    separate = saved;
-  }
-}
 
 // --- Attributes ---
 

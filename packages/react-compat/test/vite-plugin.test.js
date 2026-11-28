@@ -72,11 +72,15 @@ test('react is the package what-react, resolved from the root, and no list of Re
   assert.equal(target('react'), 'what-react');
   assert.equal(target('react-dom'), 'what-react/dom');
   assert.equal(target('react-dom/client'), 'what-react/dom');
+  for (const id of ['react-dom/server', 'react-dom/server.browser', 'react-dom/server.node', 'react-dom/server.edge']) {
+    assert.equal(target(id), 'what-react/dom/server');
+  }
+  assert.equal(target('react-dom/static'), 'what-react/dom/static');
   assert.equal(target('react/jsx-runtime'), 'what-react/jsx-runtime');
   assert.equal(target('react/jsx-dev-runtime'), 'what-react/jsx-dev-runtime');
   assert.equal(target('react/compiler-runtime'), 'what-react/compiler-runtime');
   assert.equal(target('use-sync-external-store/shim'), 'what-react');
-  assert.equal(target('react-dom/server'), undefined, 'only the exact specifiers are aliased');
+  assert.equal(target('react-dom/server-extra'), undefined, 'only the exact specifiers are aliased');
   assert.ok(config.resolve.dedupe.includes('what-react'), 'what-react resolves from the root for every importer (pnpm)');
   assert.deepEqual([...config.optimizeDeps.exclude].sort(), ['react', 'react-dom', 'use-sync-external-store', 'what-core', 'what-framework', 'what-react', 'what-router', 'what-server']);
   assert.equal(config.optimizeDeps.include, undefined);

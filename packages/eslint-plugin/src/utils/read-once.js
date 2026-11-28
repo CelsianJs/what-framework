@@ -1,10 +1,13 @@
 /**
- * The read-once shapes what-compiler reports at build time (ERR_PROP_READ_ONCE,
- * ERR_STATE_READ_ONCE, ERR_CLEANUP_READS_LIVE, packages/compiler/src/babel/
- * common.js), found on ESTree for code the compiler does not build: the
- * islands template's automatic JSX runtime and h() files. A component runs
- * once, so what its body reads outside JSX and outside a function is read
- * once, where React reads it again on every render:
+ * The read-once shapes (ERR_PROP_READ_ONCE, ERR_STATE_READ_ONCE,
+ * ERR_CLEANUP_READS_LIVE), found on ESTree for code what-compiler does not
+ * build: the islands template's automatic JSX runtime and h() files. In code
+ * it builds, the compiler lowers a return decided by a prop or by state to
+ * the branch it means and keeps the values a cleanup reads as its run saw
+ * them, and reports the shapes it cannot (packages/compiler/src/babel/
+ * common.js). Here nothing is lowered: a component runs once, so what its
+ * body reads outside JSX and outside a function is read once, where React
+ * reads it again on every render:
  *
  * - its return decided by a prop or by its own state (`if (!props.open)
  *   return null`, `if (loading()) return <Spinner />`, `return open() ? … : …`);

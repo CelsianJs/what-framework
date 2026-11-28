@@ -118,6 +118,28 @@ effect(() => { window.addEventListener('resize', handler); });`;
       assert.equal(moved[1].message, `"getCollectedErrors" is not exported by what-framework. ${answers.getCollectedErrors}`);
     });
 
+    it('passes a return or a cleanup written the React way, and reports the shapes the compiler cannot follow', async () => {
+      ({ client, server } = await setupMcp());
+      const clean = `
+import { useEffect, useState } from 'what-framework';
+import { mk } from './mk.jsx';
+export function Badge({ value }) { if (!value) return null; return <i>{value}</i>; }
+export function Users() { const [loading] = useState(true); return loading() ? <p>Loading</p> : <ul />; }
+export function Helper({ value }) { return mk({ value }); }
+export function Room({ roomId }) { useEffect(() => { join(roomId); return () => leave(roomId); }); return <h2>{roomId}</h2>; }`;
+      const { parsed: passed } = await callTool(client, 'what_lint', { code: clean, filePath: 'src/Clean.jsx' });
+      assert.deepEqual(passed.issues.filter((i) => /READ_ONCE|READS_LIVE/.test(i.code ?? '')), []);
+      const once = `
+import { useEffect } from 'what-framework';
+import { mk } from './mk.jsx';
+export function First({ items }) { for (const item of items) { if (item.on) return <b>{item.name}</b>; } return null; }
+export function Helper({ value }) { return mk(value); }
+export function Room({ roomId }) { const stop = () => leave(roomId); useEffect(() => { join(roomId); return stop; }); return <h2>{roomId}</h2>; }`;
+      const { parsed: reported } = await callTool(client, 'what_lint', { code: once, filePath: 'src/Once.jsx' });
+      assert.deepEqual(reported.issues.map((i) => i.code).filter((c) => /READ_ONCE|READS_LIVE/.test(c ?? '')).sort(),
+        ['ERR_CLEANUP_READS_LIVE', 'ERR_PROP_READ_ONCE', 'ERR_PROP_READ_ONCE']);
+    });
+
     it('returns clean for valid code', async () => {
       ({ client, server } = await setupMcp());
       const code = `

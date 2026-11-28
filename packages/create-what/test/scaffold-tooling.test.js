@@ -50,21 +50,26 @@ test('the React scaffold is a native app with a React file inside it', async () 
   const { cwd, root } = await scaffoldSpa('compat-app', 'y\n1\n');
   try {
     const main = await readFile(join(root, 'src', 'main.jsx'), 'utf8');
-    assert.match(main, /^import \{ BearCounter \} from '\.\/BearCounter\.jsx';$/m);
+    assert.match(main, /^import \{ BearCounter \} from '\.\/react\/BearCounter';$/m);
     assert.match(main, /^ {2}const count = signal\(0, 'count'\);$/m, 'the native component owns its signal');
     assert.match(main, /<output>\{count\(\)\}<\/output>/, 'and reads it as native JSX does');
     assert.match(main, /<BearCounter \/>/);
     assert.doesNotMatch(main, /from 'zustand'|useStore\(/, 'no React hook in the native file');
-    const counter = await readFile(join(root, 'src', 'BearCounter.jsx'), 'utf8');
+    const counter = await readFile(join(root, 'src', 'react', 'BearCounter.tsx'), 'utf8');
     assert.match(counter, /import \{ create \} from 'zustand';/);
     assert.match(counter, /export function BearCounter\(\)/);
-    assert.match(counter, /^\/\*\* @jsxImportSource react \*\/\n/, 'the React file carries the pragma a React .tsx file needs');
+    assert.doesNotMatch(counter, /@jsxImportSource/);
     const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
     assert.ok(pkg.devDependencies['@types/react'] && pkg.devDependencies['@types/react-dom'], 'React\'s types are installed, so `import ... from "react"` type-checks in a .tsx file');
     const vite = await readFile(join(root, 'vite.config.js'), 'utf8');
-    assert.match(vite, /plugins: \[what\(\), reactCompat\(\)/, 'the compiler for native files, what-react for React files');
+    assert.match(vite, /plugins: \[what\(\), reactCompat\(\{ react: \['src\/react\/'\] \}\)/, 'the compiler for native files, what-react for React files');
     const tsconfig = JSON.parse(await readFile(join(root, 'tsconfig.json'), 'utf8'));
     assert.deepEqual(tsconfig.compilerOptions.types, ['vite/client', 'what-react/mixed']);
+    assert.deepEqual(tsconfig.references, [{ path: './src/react' }]);
+    assert.equal(pkg.scripts.typecheck, 'tsc --build');
+    const reactTsconfig = JSON.parse(await readFile(join(root, 'src', 'react', 'tsconfig.json'), 'utf8'));
+    assert.equal(reactTsconfig.compilerOptions.jsxImportSource, 'react');
+    assert.equal(reactTsconfig.compilerOptions.emitDeclarationOnly, true);
     for (const doc of ['CLAUDE.md', 'AGENTS.md']) {
       const text = await readFile(join(root, doc), 'utf8');
       assert.match(text, /a file is a React file when it imports `react`/, `${doc} describes the mixed authoring model`);

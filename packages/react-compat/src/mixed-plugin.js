@@ -23,6 +23,8 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { addRefresh } from './refresh-transform.js';
 
 const MIXED_MODULE = 'what-react/mixed';
 // what-compiler leaves a module carrying this alone: its JSX is already lowered.
@@ -34,12 +36,12 @@ export const REACT_SOURCE_MARKER = '/* what-react: react source */';
 // survives esbuild, and a production build removes it as dead code.
 const REACT_SOURCE_TAIL = `\n${JSON.stringify(REACT_SOURCE_MARKER)};\n${REACT_SOURCE_MARKER}`;
 
-const REACT_SOURCES = new Set(['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime']);
+const REACT_SOURCES = new Set(['react', 'react-dom', 'react-dom/client', 'react-dom/server', 'react-dom/server.browser', 'react-dom/server.node', 'react-dom/server.edge', 'react-dom/static', 'react/jsx-runtime', 'react/jsx-dev-runtime']);
 const SCRIPT_RE = /\.[cm]?[jt]sx?$/;
 const HOOK_RE = /^use[A-Z0-9]/;
 const PRAGMA_RE = /@jsxImportSource\s+(\S+)/;
 
-function loadBabel(root) {
+export function loadBabel(root) {
   const attempts = [path.join(root, 'package.json'), import.meta.url];
   for (const from of attempts) {
     try {
@@ -56,7 +58,7 @@ function loadBabel(root) {
   throw new Error('[what-react] Mixed JSX needs @babel/core, which what-compiler installs. Install what-compiler (or @babel/core) in this project.');
 }
 
-function parserPlugins(file) {
+export function parserPlugins(file) {
   return /\.[cm]?tsx?$/.test(file) ? ['jsx', 'typescript'] : ['jsx'];
 }
 
@@ -170,6 +172,7 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
       }
       const decl = t.isExportNamedDeclaration(node) || t.isExportDefaultDeclaration(node) ? node.declaration : node;
       if (t.isFunctionDeclaration(decl) && decl.id) decls.set(decl.id.name, decl);
+      else if (t.isClassDeclaration(decl) && decl.id) decls.set(decl.id.name, decl);
       else if (t.isVariableDeclaration(decl)) {
         for (const d of decl.declarations) if (t.isIdentifier(d.id)) decls.set(d.id.name, d.init);
       }
@@ -214,6 +217,46 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
   function calleeRoot(callee) {
     while (t.isMemberExpression(callee)) callee = callee.object;
     return t.isIdentifier(callee) ? callee.name : null;
+  }
+
+  // The identifier the value `node` is made from: the library a component is
+  // made by calling (`styled.button\`…\``, `styled('span')(…)`,
+  // `styled(Base).attrs(…)\`…\``, `motion.create(Box)`), the object it is
+  // read from (`lib.Chart`), or the binding it names.
+  function madeFrom(node) {
+    for (;;) {
+      if (t.isTaggedTemplateExpression(node)) node = node.tag;
+      else if (t.isCallExpression(node)) node = node.callee;
+      else if (t.isMemberExpression(node) && !node.computed) node = node.object;
+      else if (t.isTSAsExpression(node) || t.isTSNonNullExpression(node) || t.isTSSatisfiesExpression(node)) node = node.expression;
+      else break;
+    }
+    return t.isIdentifier(node) ? node.name : null;
+  }
+
+  /**
+   * Whether the module-level binding `name` of `file` is a value React code
+   * made: what a React package returns (`const Button = styled.button\`…\``,
+   * Emotion's `styled('span')(…)`), a member of a React import
+   * (`const Chart = lib.Chart`), or another such binding. A component is
+   * React code where it is made, so a tag of it is a React tag.
+   */
+  function madeByReact(file, ast, name, seen) {
+    const key = file + '#made:' + name;
+    if (seen.has(key)) return Promise.resolve(false);
+    return valueIsReact(file, ast, infoOf(ast).decls.get(name), new Set(seen).add(key));
+  }
+
+  // Whether the expression `init` (a module-level value of `file`) is made
+  // by React code (madeByReact).
+  async function valueIsReact(file, ast, init, seen) {
+    if (init == null || !t.isExpression(init) || t.isArrowFunctionExpression(init) || t.isFunctionExpression(init) || t.isClassExpression(init)) return false;
+    const root = madeFrom(init);
+    if (root === null || HOOK_RE.test(root)) return false;
+    const imp = infoOf(ast).imports.get(root);
+    // `lib.Chart` of `import * as lib`: the export it names.
+    if (imp) return importIsReact(imp.source, file, imp.name === '*' && t.isMemberExpression(init) && t.isIdentifier(init.property) ? init.property.name : imp.name, seen);
+    return madeByReact(file, ast, root, seen);
   }
 
   /**
@@ -341,7 +384,7 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
     const local = async (binding) => {
       const imp = imports.get(binding);
       if (imp) return importIsReact(imp.source, file, imp.name, seen);
-      return reactFile || (HOOK_RE.test(binding) && hookIsReact(file, ast, binding, seen));
+      return reactFile || (HOOK_RE.test(binding) && hookIsReact(file, ast, binding, seen)) || madeByReact(file, ast, binding, seen);
     };
     const declares = (decl) => {
       if (!decl) return false;
@@ -352,7 +395,7 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
     const stars = [];
     for (const node of ast.program.body) {
       if (t.isExportNamedDeclaration(node) && node.exportKind !== 'type') {
-        if (declares(node.declaration)) return reactFile || (HOOK_RE.test(name) && hookIsReact(file, ast, name, seen));
+        if (declares(node.declaration)) return reactFile || (HOOK_RE.test(name) && hookIsReact(file, ast, name, seen)) || madeByReact(file, ast, name, seen);
         for (const s of node.specifiers) {
           const exported = s.exported.name ?? s.exported.value;
           if (exported !== name) continue;
@@ -363,7 +406,8 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
           return local(s.local.name);
         }
       } else if (t.isExportDefaultDeclaration(node) && name === 'default') {
-        return t.isIdentifier(node.declaration) ? local(node.declaration.name) : reactFile;
+        if (t.isIdentifier(node.declaration)) return local(node.declaration.name);
+        return reactFile || valueIsReact(file, ast, node.declaration, seen);
       } else if (t.isExportAllDeclaration(node) && node.exportKind !== 'type') {
         if (node.exported) {
           if ((node.exported.name ?? node.exported.value) === name) return importIsReact(node.source.value, file, '*', seen);
@@ -402,6 +446,16 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
         parts.push('i:' + node.source.value + ':' + node.specifiers.map((s) => s.local.name).filter((n) => HOOK_RE.test(n) || hookObjects.has(n) || REACT_SOURCES.has(node.source.value)).join(','));
       } else if ((t.isExportNamedDeclaration(node) && (node.source || node.specifiers.length > 0)) || t.isExportAllDeclaration(node)) {
         parts.push('e:' + (node.source ? node.source.value : '') + ':' + (node.specifiers || []).map((s) => s.exported.name ?? s.exported.value).join(','));
+      } else if (t.isExportDefaultDeclaration(node) && t.isExpression(node.declaration)) {
+        parts.push('m:default:' + (madeFrom(node.declaration) ?? ''));
+      }
+    }
+    // The components it makes from another binding (madeByReact):
+    // `const Button = styled.button\`…\``.
+    for (const [name, init] of infoOf(ast).decls) {
+      if (/^[A-Z]/.test(name) && t.isExpression(init) && !t.isFunction(init) && !t.isClassExpression(init)) {
+        const root = madeFrom(init);
+        if (root !== null) parts.push('m:' + name + ':' + root);
       }
     }
     return parts.join('|');
@@ -413,20 +467,64 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
     return ast ? pragmaOf(ast) : null;
   }
 
-  return { parseFile, fileIsReact, importIsReact, exportIsReact, invalidate, signature, pragma };
+  /** Whether the module-level binding `name` of `file` (parsed as `code`) is a value React code made (madeByReact). */
+  function bindingIsReact(file, code, name) {
+    const ast = parseFile(file, code);
+    return ast ? madeByReact(file, ast, name, new Set()) : Promise.resolve(false);
+  }
+
+  return { parseFile, fileIsReact, importIsReact, exportIsReact, bindingIsReact, invalidate, signature, pragma };
+}
+
+// Whether the tsconfig.json nearest a file, inside the app, sets
+// `jsxImportSource: "react"`: the scaffold's referenced React project.
+const tsconfigImportSource = new Map();
+function reactTsconfig(file) {
+  let dir = path.dirname(file);
+  for (;;) {
+    let source = tsconfigImportSource.get(dir);
+    if (source === undefined) {
+      source = null;
+      try {
+        const text = fs.readFileSync(path.join(dir, 'tsconfig.json'), 'utf8');
+        const found = /"jsxImportSource"\s*:\s*"([^"]*)"/.exec(text);
+        source = found ? found[1] : '';
+      } catch {}
+      tsconfigImportSource.set(dir, source);
+    }
+    if (source !== null) return source === 'react';
+    const up = path.dirname(dir);
+    if (up === dir || fs.existsSync(path.join(dir, 'package.json'))) return false;
+    dir = up;
+  }
 }
 
 // =====================================================================
 // Transform
 // =====================================================================
 
+// A name what-compiler and React read as a component's.
+const COMPONENT_RE = /^[A-Z]/;
+
+// The identifier a call is made on (`toast(…)`, `toast.custom(…)`), or null.
+function calleeName(t, callee) {
+  while (t.isMemberExpression(callee) && !callee.computed) callee = callee.object;
+  return t.isIdentifier(callee) ? callee.name : null;
+}
+
+
 /**
  * Lower the JSX of `ast`. `reactFile`: every element becomes a createElement
  * call. Otherwise only elements whose tag is in `reactTags` (local names of
- * React components) become islands, with their subtrees.
+ * React components) become islands, with their subtrees, and the JSX in the
+ * arguments of a call on a name in `reactCalls` (a React package's function,
+ * `toast.custom(() => <b />)`) becomes createElement calls: React code reads
+ * it. Inside React code, a name in `nativeValues` (a native component of the
+ * app) handed over as a value (`components={{ a: Link }}`) is wrapped so
+ * React renders it as the native component it is.
  * Returns whether anything changed.
  */
-export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags }) {
+export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags, reactCalls = new Set(), nativeValues = new Set() }) {
   const t = babel.types;
   const program = ast.program;
   // The Program's path: the traversal below always visits it, synchronously.
@@ -518,6 +616,29 @@ export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags }) {
     return t.callExpression(id('createElement'), args);
   };
 
+  // A native component named in `path`'s subtree as a value, for React code
+  // to render (`components={{ a: Link }}`, `rowComponent={Row}`): what-react
+  // renders it through nativeValue(), as the native component it is, which
+  // a library may also call as the plain function it is.
+  const wrapValues = (path) => {
+    if (nativeValues.size === 0) return;
+    path.traverse({
+      Identifier(q) {
+        const name = q.node.name;
+        if (!nativeValues.has(name) || !q.isReferencedIdentifier()) return;
+        const parent = q.parent;
+        if ((t.isCallExpression(parent) || t.isNewExpression(parent)) && parent.callee === q.node) return;
+        if (t.isMemberExpression(parent) && parent.object === q.node) return;
+        if (t.isUnaryExpression(parent) || t.isBinaryExpression(parent) || t.isUpdateExpression(parent)) return;
+        const binding = q.scope.getBinding(name);
+        if (binding === undefined || binding.scope.block !== program) return;
+        q.replaceWith(t.callExpression(id('nativeValue'), [q.node]));
+        q.skip();
+        changed = true;
+      },
+    });
+  };
+
   // Lower every element of `root`'s subtree to a createElement call, inside
   // out, returning the call for `root`.
   const lowerTree = (rootPath) => {
@@ -534,6 +655,7 @@ export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags }) {
   if (reactFile) {
     babel.traverse(ast, {
       'JSXElement|JSXFragment'(p) {
+        wrapValues(p);
         const call = lowerTree(p);
         p.replaceWith(t.isJSXElement(p.parent) || t.isJSXFragment(p.parent) ? t.jsxExpressionContainer(call) : call);
         p.skip();
@@ -542,16 +664,37 @@ export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags }) {
     });
   } else {
     babel.traverse(ast, {
+      CallExpression(p) {
+        const root = calleeName(t, p.node.callee);
+        if (root === null || !reactCalls.has(root)) return;
+        const binding = p.scope.getBinding(root);
+        if (binding === undefined || binding.kind !== 'module') return;
+        // JSX handed to React code: React elements, as a React file makes them.
+        const lower = (q) => {
+          wrapValues(q);
+          q.replaceWith(lowerTree(q));
+          q.skip();
+          changed = true;
+        };
+        for (const arg of p.get('arguments')) {
+          if (arg.isJSXElement() || arg.isJSXFragment()) lower(arg);
+          else arg.traverse({ 'JSXElement|JSXFragment': lower });
+        }
+      },
       JSXElement(p) {
         const tagNode = p.node.openingElement.name;
         // A bare lowercase tag is a host element, whatever variable shares its name.
         if (t.isJSXIdentifier(tagNode) && t.react.isCompatTag(tagNode.name)) return;
         const name = rootName(tagNode);
-        if (name === null || !reactTags.has(name) || p.scope.hasBinding(name) && p.scope.getBinding(name).kind !== 'module') return;
+        // A React import, or a component the module makes with one: not a
+        // local binding of the same name.
+        const binding = name === null ? undefined : p.scope.getBinding(name);
+        if (name === null || !reactTags.has(name) || (binding !== undefined && binding.scope.block !== program)) return;
         const svg = p.findParent((q) => q.isJSXElement() && t.isJSXIdentifier(q.node.openingElement.name, { name: 'svg' })) !== null;
         // A row of a native .map() list keeps its key, so what-compiler keeps
         // the row (and the React state in it) by key.
         const keyAttr = p.node.openingElement.attributes.find((a) => t.isJSXAttribute(a) && t.isJSXIdentifier(a.name, { name: 'key' }));
+        wrapValues(p);
         const call = lowerTree(p);
         const attrs = [t.jsxAttribute(t.jsxIdentifier('view'), t.jsxExpressionContainer(t.arrowFunctionExpression([], call)))];
         if (keyAttr) attrs.unshift(t.jsxAttribute(t.jsxIdentifier('key'), t.cloneNode(keyAttr.value, true)));
@@ -601,10 +744,21 @@ function optimizedSource(ctx, id) {
   return null;
 }
 
+// The re-exports in a classifier signature (createClassifier signature()).
+const reexports = (signature) => signature.split('|').filter((part) => part.startsWith('e:')).join('|');
+
+// Whether a transform is for the server (a server render): no hot updates there.
+function isServerTransform(ctx, opts) {
+  if (opts && opts.ssr) return true;
+  const env = ctx && ctx.environment;
+  return Boolean(env && env.config && env.config.consumer === 'server');
+}
+
 /**
  * The Vite plugin. `react`: files (paths relative to the root: a prefix
  * string, a RegExp, a function, or a list of them) that are React files
- * whatever they import.
+ * whatever they import. `refresh`: Fast Refresh for React files in the dev
+ * server (refresh.js).
  */
 export function mixedJsx(options = {}) {
   const include = options.include ?? /\.[jt]sx$/;
@@ -613,21 +767,31 @@ export function mixedJsx(options = {}) {
   let root = process.cwd();
   /** @type {ReturnType<typeof createClassifier> | null} */
   let classifier = null;
-  /** @type {((source: string, importer: string) => Promise<string | null>) | null} */
-  let resolveRef = null;
+  // How the classification running now resolves an import: through the
+  // context of the transform that started it (Vite's `this.resolve`, valid
+  // while that transform's hook runs). The classifier's decisions are shared:
+  // one a transform started and another awaits goes on resolving through the
+  // first, which awaits it too. Every transform sets its own, and runs at
+  // once beside the others.
+  /** @type {AsyncLocalStorage<(source: string, importer: string) => Promise<string | null>>} */
+  const resolving = new AsyncLocalStorage();
   /** @type {string | null} */
   let cacheDir = null;
   // A module Vite pre-bundled (its dependency cache, node_modules/.vite by default).
   const isOptimized = (id) => (cacheDir !== null && id.startsWith(cacheDir)) || id.includes('/node_modules/.vite/');
   const signatures = new Map();
+  /** @type {Map<string, boolean>} Whether each file was a React file when it was last compiled. */
+  const kinds = new Map();
   let serving = false;
+  // Fast Refresh: the dev server, with hot updates, in development.
+  let refresh = false;
   // The .tsx React files already told about the pragma (once each).
   const hinted = new Set();
 
   const ensure = () => {
     if (babel === null) babel = loadBabel(root);
     if (classifier === null) {
-      classifier = createClassifier({ babel, root, react: options.react, resolve: (s, i) => (resolveRef === null ? null : resolveRef(s, i)), isOptimized });
+      classifier = createClassifier({ babel, root, react: options.react, resolve: (s, i) => resolving.getStore()?.(s, i) ?? null, isOptimized });
     }
     return classifier;
   };
@@ -639,16 +803,17 @@ export function mixedJsx(options = {}) {
     configResolved(config) {
       root = config.root;
       serving = config.command === 'serve';
+      refresh = serving && options.refresh !== false && config.isProduction !== true && !(config.server && config.server.hmr === false);
       if (config.cacheDir) cacheDir = path.resolve(config.root, config.cacheDir) + path.sep;
     },
 
-    async transform(code, id) {
+    async transform(code, id, opts) {
       if (id.startsWith('\0') || id.includes('/node_modules/')) return null;
       const file = id.split('?')[0];
       if (!matches(include, file)) return null;
       const c = ensure();
       const ctx = this;
-      resolveRef = async (source, importer) => {
+      const resolveImport = async (source, importer) => {
         const r = await ctx.resolve(source, importer, { skipSelf: true });
         if (!r || r.external) return null;
         if (!isOptimized(r.id)) return r.id;
@@ -660,17 +825,26 @@ export function mixedJsx(options = {}) {
         const scanned = await ctx.resolve(source, importer, { skipSelf: true, scan: true }).catch(() => null);
         return scanned && !scanned.external && !isOptimized(scanned.id) ? scanned.id : r.id;
       };
+      // From here on, and in what the classification awaits.
+      resolving.enterWith(resolveImport);
+      // Whether `source` imported by `importer` is a file of the app (not a package).
+      const isAppFile = async (source, importer) => {
+        const r = await resolveImport(source, importer).catch(() => null);
+        const resolved = r === null ? null : r.split('?')[0];
+        return resolved !== null && path.isAbsolute(resolved) && !resolved.includes('/node_modules/') && !isOptimized(resolved);
+      };
       const ast = c.parseFile(file, code);
       if (!ast) return null; // what-compiler reports the syntax error
       signatures.set(file, c.signature(file, code));
       const t = babel.types;
 
       const reactFile = await c.fileIsReact(file, code);
+      kinds.set(file, reactFile === true);
       // TypeScript knows one thing about a file's JSX: the tsconfig's
       // jsxImportSource (What's, for native files) or the file's own pragma.
       // A React file in TypeScript without the pragma compiles here, and tsc
       // then reports its refs, styles and event handlers against What's types.
-      if (serving && reactFile && /\.[cm]?tsx$/.test(file) && c.pragma(file, code) !== 'react' && !hinted.has(file)) {
+      if (serving && reactFile && /\.[cm]?tsx$/.test(file) && c.pragma(file, code) !== 'react' && !reactTsconfig(file) && !hinted.has(file)) {
         hinted.add(file);
         this.warn(`${path.relative(root, file)} is a React file written in TypeScript. Start it with /** @jsxImportSource react */ so that tsc checks its JSX with React's types (MIXED.md, "TypeScript").`);
       }
@@ -687,20 +861,57 @@ export function mixedJsx(options = {}) {
           if (t.isJSXIdentifier(n) && n.name !== 'this' && (member || !t.react.isCompatTag(n.name))) tagNames.add(n.name);
         },
       });
-      if (!reactFile && tagNames.size === 0) return null;
+      // The names a call with JSX in its arguments is made on (`toast.custom(() => <b />)`).
+      const callees = new Set();
+      if (!reactFile) {
+        babel.traverse(ast, {
+          'JSXElement|JSXFragment'(p) {
+            for (let child = p, q = p.parentPath; q !== null; child = q, q = q.parentPath) {
+              if (q.isCallExpression() && child.listKey === 'arguments') {
+                const root = calleeName(t, q.node.callee);
+                if (root !== null) callees.add(root);
+              }
+            }
+          },
+        });
+      }
+      if (!reactFile && tagNames.size === 0 && callees.size === 0) return null;
       if (reactFile && !/<[A-Za-z>]/.test(code)) return { code: code + REACT_SOURCE_TAIL, map: null };
+      const reactCalls = new Set();
+      // Native components the file may hand React code as values
+      // (`components={{ a: Link }}`): its own (in a native file) and the ones
+      // it imports from native files of the app.
+      const nativeValues = new Set();
       for (const node of ast.program.body) {
         if (!t.isImportDeclaration(node) || node.importKind === 'type') continue;
         for (const s of node.specifiers) {
-          if (s.importKind === 'type' || !tagNames.has(s.local.name)) continue;
+          const name = s.local.name;
+          const tag = tagNames.has(name);
+          if (s.importKind === 'type' || (!tag && !callees.has(name) && !COMPONENT_RE.test(name))) continue;
           const imported = t.isImportSpecifier(s) ? (s.imported.name ?? s.imported.value) : t.isImportDefaultSpecifier(s) ? 'default' : '*';
-          const isReact = imported === '*'
-            ? await c.importIsReact(node.source.value, file, '*', new Set())
-            : await c.importIsReact(node.source.value, file, imported, new Set());
-          (isReact ? reactTags : nativeTags).add(s.local.name);
+          const isReact = await c.importIsReact(node.source.value, file, imported, new Set());
+          if (tag) (isReact ? reactTags : nativeTags).add(name);
+          if (isReact && callees.has(name)) reactCalls.add(name);
+          if (!isReact && imported !== '*' && COMPONENT_RE.test(name) && await isAppFile(node.source.value, file)) nativeValues.add(name);
         }
       }
-      if (!reactFile && reactTags.size === 0) return null;
+      // A component the file makes with a React package (`const Button =
+      // styled.button\`…\``) is React code, like one it imports.
+      for (const name of tagNames) {
+        if (!reactTags.has(name) && !nativeTags.has(name) && await c.bindingIsReact(file, code, name)) reactTags.add(name);
+      }
+      if (!reactFile) {
+        for (const node of ast.program.body) {
+          const decl = t.isExportNamedDeclaration(node) || t.isExportDefaultDeclaration(node) ? node.declaration : node;
+          if (t.isFunctionDeclaration(decl) && decl.id && COMPONENT_RE.test(decl.id.name)) nativeValues.add(decl.id.name);
+          else if (t.isVariableDeclaration(decl)) {
+            for (const d of decl.declarations) {
+              if (t.isIdentifier(d.id) && COMPONENT_RE.test(d.id.name) && (t.isArrowFunctionExpression(d.init) || t.isFunctionExpression(d.init))) nativeValues.add(d.id.name);
+            }
+          }
+        }
+      }
+      if (!reactFile && reactTags.size === 0 && reactCalls.size === 0) return null;
 
       // The classifier's parse is shared (another environment's transform of
       // this file reads it too): lower a parse of this transform's own.
@@ -708,7 +919,10 @@ export function mixedJsx(options = {}) {
         filename: file, configFile: false, babelrc: false, sourceType: 'module',
         parserOpts: { plugins: parserPlugins(file) },
       });
-      lowerJsx(babel, own, { reactFile, reactTags, nativeTags });
+      lowerJsx(babel, own, { reactFile, reactTags, nativeTags, reactCalls, nativeValues });
+      if (reactFile && refresh && !isServerTransform(this, opts)) {
+        addRefresh(babel, own, { code, moduleId: path.relative(root, file).split(path.sep).join('/') });
+      }
       // retainLines: each statement stays on its source line, so what-compiler's
       // development locations (diagnostics, devtools) name the line you wrote.
       const out = babel.transformFromAstSync(own, code, {
@@ -718,19 +932,26 @@ export function mixedJsx(options = {}) {
       return { code: reactFile ? out.code + REACT_SOURCE_TAIL : out.code, map: out.map };
     },
 
-    handleHotUpdate({ file, server }) {
+    async handleHotUpdate({ file, server }) {
       if (!signatures.has(file) || classifier === null) return;
       let code;
       try { code = fs.readFileSync(file, 'utf8'); } catch { return; }
       classifier.invalidate(file);
+      // Code that does not parse: the compile reports it (Vite's overlay),
+      // and what the file is stays what it was until it parses again.
+      if (classifier.parseFile(file, code) === null) return;
+      const prev = signatures.get(file);
       const next = classifier.signature(file, code);
-      if (next !== signatures.get(file)) {
-        // Which tags are React components may have changed in the files that
-        // import this one: start over.
-        signatures.set(file, next);
-        server.ws.send({ type: 'full-reload' });
-        return [];
-      }
+      if (next === prev) return;
+      signatures.set(file, next);
+      // A React file that stays one, exporting what it did: what the files
+      // that import it decided stands, and the edit is a hot update (Fast
+      // Refresh). A new hook import (useReducer) is such an edit.
+      if (refresh && kinds.get(file) === true && reexports(prev) === reexports(next) && await classifier.fileIsReact(file, code)) return;
+      // Which tags are React components may have changed in the files that
+      // import this one: start over.
+      server.ws.send({ type: 'full-reload' });
+      return [];
     },
   };
 }

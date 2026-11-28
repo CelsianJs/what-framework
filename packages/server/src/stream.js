@@ -86,6 +86,7 @@ import {
   runWithServerContext,
   __flushOutsideServerContext,
   isVNode,
+  _signalKeyed,
   _thrownMessage,
   __DEV__,
 } from 'what-core/internal';
@@ -159,6 +160,24 @@ class Mark {
   }
 }
 
+// These continuations are put on the stack for every compiled hole and
+// component. Construct them directly, without a second object for fields.
+class Flow extends Mark {
+  constructor(node, at) {
+    super(FLOW, undefined);
+    this.node = node;
+    this.at = at;
+  }
+}
+
+class ComponentEnd extends Mark {
+  constructor(frame, outer) {
+    super(END, undefined);
+    this.frame = frame;
+    this.outer = outer;
+  }
+}
+
 /** @returns {any} a marker, with the fields its kind carries */
 function mark($m, fields) {
   return new Mark($m, fields);
@@ -188,6 +207,7 @@ const HEAD_FUNCTION = '(self._$W=self._$W||{}).t=function(h){'
   + 'if(w)for(o=H.firstChild;o;o=o.nextSibling)if(o.nodeType===1&&o.tagName===el.tagName&&w(o)){o.replaceWith(el);return}'
   + 'H.appendChild(el)})};'
   + 'if(h.title!=null)d.title=h.title;'
+  + 'if(h.hoisted){var r=d.createRange();r.selectNodeContents(H);H.appendChild(r.createContextualFragment(h.hoisted))}'
   + 'g(h.meta,"meta",function(a){var n=a.name?"name":a.property?"property":a.httpEquiv?"http-equiv":null,'
   + 'v=String(a.name||a.property||a.httpEquiv);'
   + 'return n&&function(o){return o.getAttribute(n)===v}});'
@@ -484,6 +504,9 @@ function step(seg, node, owner) {
 }
 
 function stepVNode(seg, node, owner) {
+  // A key that is a signal: the reactive child the client builds the vnode
+  // in (what-core render.js _signalKeyed).
+  if (typeof node.key === 'function') return stepFunction(seg, _signalKeyed(node), owner, 0);
   const tag = node.tag;
   if (typeof tag === 'function') return stepComponent(seg, node, owner, 0);
 
@@ -540,7 +563,7 @@ function stepVNode(seg, node, owner) {
 function pour(seg, node, from, owner) {
   const at = node.pour(put, seg, from, owner || null, seg.r.ctx, false);
   if (at < 0) return null;
-  push(seg, mark(FLOW, { node, at: at + 1 }), owner);
+  push(seg, new Flow(node, at + 1), owner);
   enterNamespace(seg, node.childNs(seg.ns), owner);
   push(seg, node.held(at), owner);
   return null;
@@ -639,10 +662,23 @@ function stepFunction(seg, fn, owner, attempts) {
     put(seg, REGION_OPEN + REGION_CLOSE);
     return null;
   }
+  // A primitive is already complete. Keep its region in the output without
+  // putting an action to close it and a separate text item on the work stack.
+  if (typeof value === 'string' || typeof value === 'number') {
+    if (seg.option !== null) seg.option.text += value;
+    put(seg, REGION_OPEN + (typeof value === 'string' ? escapeHtml(value) : String(value)) + REGION_CLOSE);
+    return null;
+  }
+  if (value == null || typeof value === 'boolean') {
+    put(seg, REGION_OPEN + REGION_CLOSE);
+    return null;
+  }
   put(seg, REGION_OPEN);
   push(seg, mark(CLOSE, { html: REGION_CLOSE }), owner);
   // An array is the region's rows, written with their keys when they are
-  // keyed (arrayKeys).
+  // keyed (arrayKeys), and a vnode with a key the one row of such a list, as
+  // the client keeps it (what-core render.js _vnodeRows).
+  if (isVNode(value) && value.key != null) value = [value];
   if (Array.isArray(value)) {
     put(seg, ARRAY_OPEN + arrayKeys(value));
     push(seg, mark(CLOSE, { html: ARRAY_CLOSE }), owner);
@@ -673,7 +709,7 @@ function stepComponent(seg, node, owner, attempts) {
   } finally {
     _endComponentSSR(frame);
   }
-  push(seg, mark(END, { frame, outer }), frame);
+  push(seg, new ComponentEnd(frame, outer), frame);
   if (isThenable(result)) {
     const awaited = mark(AWAITED, { frame, failed: false, value: undefined, error: undefined, owner, row: openRow(seg, owner) });
     push(seg, awaited, frame);
@@ -1073,7 +1109,7 @@ function dataElement(payload, options) {
 // --- Head and island stores after the shell ---------------------------------
 
 function headSnapshot(sink) {
-  return { title: sink.title, metas: new Map(sink.metas), links: new Map(sink.links) };
+  return { title: sink.title, metas: new Map(sink.metas), links: new Map(sink.links), hoisted: new Set(sink.hoisted?.keys()) };
 }
 
 // The <Head> writes made since the last chunk, or null. Reported once per
@@ -1082,7 +1118,7 @@ function headSnapshot(sink) {
 function lateHead(r, boundaryId) {
   const sink = r.ctx.head;
   const sent = r.headSent;
-  /** @type {{ title?: string, meta?: any[], link?: any[] } | null} */
+  /** @type {{ title?: string, meta?: any[], link?: any[], hoisted?: string } | null} */
   let out = null;
   if (sink.title !== sent.title) {
     sent.title = sink.title;
@@ -1097,6 +1133,14 @@ function lateHead(r, boundaryId) {
     if (sent.links.get(key) === attrs) continue;
     sent.links.set(key, attrs);
     ((out ||= {}).link ||= []).push(attrs);
+  }
+  if (sink.hoisted !== undefined) {
+    for (const [key, markup] of sink.hoisted) {
+      if (sent.hoisted.has(key)) continue;
+      sent.hoisted.add(key);
+      const head = out ||= {};
+      head.hoisted = (head.hoisted ?? '') + markup;
+    }
   }
   if (out && _isDevMode && !r.lateHeadReported) {
     r.lateHeadReported = true;
@@ -1383,6 +1427,9 @@ function startRender(vnode, ctx, options, document) {
     shellReady: shellReady.promise,
     allReady: allReady.promise,
   };
+  // What the scripts a component writes itself carry (what-react's form
+  // capture script), as the stream's own do.
+  if (options.nonce) ctx.nonce = String(options.nonce);
   r.shell = createSegment(r, null, null, null, null, null);
   push(r.shell, vnode, null);
 

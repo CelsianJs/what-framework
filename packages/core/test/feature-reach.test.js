@@ -395,7 +395,7 @@ describe('feature reach in production bundles', () => {
     `);
     assert.ok(has(code, '_$createFn'), 'its components are plain functions');
     assert.ok(has(code, '_renderComponent'), 'the component lifecycle is there');
-    assert.ok(!has(code, '_toFunctionComponent'), 'no class component bridge');
+    assert.ok(!has(code, 'classComponent'), 'no class component bridge');
     assert.deepEqual(LAZY_PROPS.filter((name) => has(code, name)), []);
   });
 
@@ -406,7 +406,7 @@ describe('feature reach in production bundles', () => {
       mount(<Box><p>x</p></Box>, document.body);
     `);
     assert.ok(has(code, '_$createLazyFn'), 'the lazy getters are there');
-    assert.deepEqual(['_toFunctionComponent', 'asComponent', 'tagComponent'].filter((name) => has(code, name)), []);
+    assert.deepEqual(['classComponent', 'asComponent', 'tagComponent'].filter((name) => has(code, name)), []);
   });
 
   it('a component the compiler cannot tell is a plain function brings both', async () => {
@@ -415,7 +415,7 @@ describe('feature reach in production bundles', () => {
       export const App = (props) => { const Tag = props.as; return <Tag />; };
       mount(<App as="b" />, document.body);
     `);
-    assert.deepEqual(['_toFunctionComponent', 'asComponent', 'tagComponent'].filter((name) => !has(code, name)), []);
+    assert.deepEqual(['classComponent', 'asComponent', 'tagComponent'].filter((name) => !has(code, name)), []);
   });
 
   for (const [what, jsx] of [

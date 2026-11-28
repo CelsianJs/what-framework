@@ -126,8 +126,8 @@
           </div>
 
           <div class="callout callout-warning">
-            <p class="callout-title">Branch inside a thunk, never with an early return</p>
-            <p>Components run once, so <code>if (isLoading()) return &lt;p&gt;Loading...&lt;/p&gt;;</code> in the component body is evaluated a single time, while the first fetch is still in flight. The component is then pinned on "Loading..." forever. Put the branch inside a <code>{() =&gt; ...}</code> thunk (as above) or a <code>&lt;Show&gt;</code>, so it re-runs when the signals change. The same applies to every <code>useSWR</code> result on this page.</p>
+            <p class="callout-title">An early return follows the query; the code above it runs once</p>
+            <p>Components run once. Written the React way in the component body, <code>if (isLoading()) return &lt;p&gt;Loading...&lt;/p&gt;;</code> follows the query all the same: the compiler lowers the returns that depend on a query's accessors (or on a prop, or on the component's state) to the branch they mean, built when it is shown. The code above the first such return runs once, and the code between two returns runs each time its branch is shown. The thunk above is the same branch written where it renders. With <code>h()</code>, which the compiler does not build, branch inside a <code>() =&gt; ...</code> thunk or a <code>&lt;Show&gt;</code>.</p>
           </div>
 
           <h2 id="shared-cache">Shared Cache</h2>

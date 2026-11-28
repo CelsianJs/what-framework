@@ -25,10 +25,19 @@ import {
   _setFormActionRunner,
   _whatContext,
   claim,
+  renderSeq,
+  committedSeq,
+  applyLanes,
+  inLane,
+  laneNow,
+  _setLane,
   EFFECT_INSERTION,
   EFFECT_LAYOUT,
   EFFECT_PASSIVE,
+  EFFECT_STORE,
 } from './runtime.js';
+import { _installConcurrent, _nextLane } from './concurrent.js';
+import { __DEV__ } from 'what-core/internal';
 
 function depsChanged(oldDeps, newDeps) {
   if (oldDeps === undefined || newDeps === undefined) return true;
@@ -54,6 +63,10 @@ function depsChanged(oldDeps, newDeps) {
 // useReducer takes the same path with the reducer of the last render, as
 // React 17 did (React 18 runs every action at render and discards a render
 // whose state came out the same; a render is not discarded here).
+//
+// An update carries its lane (`t`): 0 when urgent, a transition's number
+// otherwise, and a render applies those its lanes take (concurrent.js
+// applies them, once a transition API installed it).
 
 function basicStateReducer(state, action) {
   return typeof action === 'function' ? action(state) : action;
@@ -63,7 +76,7 @@ function enqueueAction(inst, slot, action, reducer) {
   // The update-loop guard stopped this component (runtime.js): the update is
   // refused, so the state stays what the screen shows.
   if (_isStuck(inst)) return;
-  const update = { action, eager: false, value: undefined };
+  const update = { action, eager: false, value: undefined, t: laneNow };
   if (slot.queue.length === 0) {
     try {
       const next = reducer(slot.value, action);
@@ -72,25 +85,58 @@ function enqueueAction(inst, slot, action, reducer) {
       update.value = next;
     } catch { /* thrown again by the render */ }
   }
+  queueUpdate(inst, slot, update);
+}
+
+function queueUpdate(inst, slot, update) {
   if (inst.unmounted) return;
   slot.queue.push(update);
-  scheduleUpdate(inst);
+  scheduleUpdate(inst, update.t);
 }
 
 // The state for this render: the queued actions applied to the last one. An
 // action that throws takes the queue with it (the boundary above replaces
 // the component).
 function applyActions(slot, reducer) {
+  if (applyLanes !== null) {
+    applyLanes(slot, reducer);
+    return;
+  }
   const queue = slot.queue;
   if (queue.length === 0) return;
   slot.queue = [];
+  // StrictMode calls a reducer or an updater twice, in development.
+  const strict = __DEV__ && _getCurrentInstance()?._strict === true;
   let value = slot.value;
   for (let i = 0; i < queue.length; i++) {
     const update = queue[i];
+    if (strict) reducer(value, update.action);
     value = update.eager ? update.value : reducer(value, update.action);
   }
   slot.value = value;
 }
+
+/**
+ * @internal index.js: a class's state in `slot`, from `state`. Its updates
+ * (setState, forceUpdate, an error it caught) carry lanes as a hook's do and
+ * are applied only as it renders (never at the call: an updater reads the
+ * new props). Returns the function that queues one.
+ */
+export function _classQueue(inst, slot, state) {
+  slot.value = state;
+  slot.queue = [];
+  const enqueue = (update) => {
+    if (currentTransition !== null) {
+      currentTransition.updates.push(() => enqueue(update));
+      return;
+    }
+    if (!_isStuck(inst)) queueUpdate(inst, slot, { action: update, eager: false, value: undefined, t: laneNow });
+  };
+  return enqueue;
+}
+
+/** @internal index.js: a class's updates this render applies (applyActions). */
+export const _applyQueue = applyActions;
 
 // ---- useState ----
 
@@ -100,6 +146,8 @@ export function useState(initial) {
   if (!slot.init) {
     slot.init = true;
     slot.value = typeof initial === 'function' ? initial() : initial;
+    // StrictMode calls an initializer twice, in development.
+    if (__DEV__ && inst._strict === true && typeof initial === 'function') initial();
     slot.queue = [];
     slot.set = (next) => {
       // Inside a transition the update waits for the transition (below).
@@ -123,6 +171,7 @@ export function useReducer(reducer, initialArg, init) {
   if (!slot.init) {
     slot.init = true;
     slot.value = init ? init(initialArg) : initialArg;
+    if (__DEV__ && inst._strict === true && init) init(initialArg);
     slot.queue = [];
     slot.dispatch = (action) => {
       if (currentTransition !== null) {
@@ -147,6 +196,7 @@ export function useMemo(factory, deps) {
   if (!slot.init || depsChanged(slot.deps, deps)) {
     slot.init = true;
     slot.deps = deps;
+    if (__DEV__ && inst._strict === true) factory();
     slot.value = factory();
   }
   return slot.value;
@@ -309,7 +359,7 @@ export function useSyncExternalStore(subscribe, getSnapshot, _getServerSnapshot)
   const slot = _getHookSlot(inst);
   if (!slot.init) {
     slot.init = true;
-    slot._effect = EFFECT_LAYOUT; // unmount runs slot.cleanup (the unsubscribe)
+    slot._effect = EFFECT_STORE; // unmount runs slot.cleanup (the unsubscribe)
     slot.cleanup = null;
     slot.subscribe = undefined;
     slot._pending = null;
@@ -345,10 +395,11 @@ export function useSyncExternalStore(subscribe, getSnapshot, _getServerSnapshot)
 }
 
 // ---- useTransition / useDeferredValue / startTransition ----
-// Rendering here is not time-sliced: a transition's updates render in the
-// next flush, like any other. What a transition adds is its async form
-// (React 19 actions): while the promise its callback returned is pending,
-// useTransition reports isPending and optimistic state stays in place.
+// A transition's updates render in the background (concurrent.js, which
+// these three install): urgent updates render first, the screen keeps what
+// it shows while the transition's render suspends in content already shown,
+// and its updates commit together. Its async form (React 19 actions) holds
+// its updates until the promise its callback returned has settled.
 
 /**
  * The transition whose callback is running. State updates made while it runs
@@ -361,8 +412,13 @@ let asyncTransitions = 0;
 /** @type {Array<() => void>} */
 const heldUpdates = [];
 
+// Make `updates` (state updates, and the end of optimistic ones) as one
+// transition's: they render, and commit, together (concurrent.js). Without
+// concurrent.js (a form action in an app that uses no other transition API)
+// they are urgent.
 function applyUpdates(updates) {
-  for (let i = 0; i < updates.length; i++) updates[i]();
+  if (inLane !== null) inLane(updates);
+  else for (let i = 0; i < updates.length; i++) updates[i]();
 }
 
 // Run `fn` as a transition; `done` runs when it has finished, also when it
@@ -370,10 +426,10 @@ function applyUpdates(updates) {
 // callback returned a promise, or dispatched an action that is still
 // running), or null for a sync one.
 //
-// A sync transition's updates render in the next flush. An async one's are
-// held until it has finished, with those of every transition started
-// meanwhile (a `startTransition` after an `await`), and then render together
-// with the end of its pending and optimistic state: React commits an action's
+// A sync transition's updates are queued at once. An async one's are held
+// until it has finished, with those of every transition started meanwhile
+// (a `startTransition` after an `await`), and then queued together with the
+// end of its pending and optimistic state: React commits an action's
 // updates in one go, so the screen never shows the new state next to the
 // optimistic one.
 function runTransition(fn, done) {
@@ -394,82 +450,119 @@ function runTransition(fn, done) {
     asyncTransitions++;
     for (const update of scope.updates) heldUpdates.push(update);
     const finish = () => {
+      for (const settle of scope.settle) heldUpdates.push(settle);
       if (--asyncTransitions === 0) applyUpdates(heldUpdates.splice(0));
-      for (const settle of scope.settle) settle();
       if (done) done();
     };
     const all = Promise.all([result, ...scope.wait]);
     all.then(finish, finish);
     return all;
   }
-  // A sync transition: its updates apply now, unless an action is running
-  // (they are part of what it commits). It is over once they have rendered.
-  if (asyncTransitions > 0) for (const update of scope.updates) heldUpdates.push(update);
-  else applyUpdates(scope.updates);
-  queueMicrotask(() => {
-    for (const settle of scope.settle) settle();
-    if (done) done();
-  });
+  // A sync transition: its updates are queued now, unless an action is
+  // running (they are part of what it commits).
+  if (asyncTransitions > 0) {
+    for (const update of scope.updates) heldUpdates.push(update);
+    for (const settle of scope.settle) heldUpdates.push(settle);
+  } else {
+    applyUpdates([...scope.updates, ...scope.settle]);
+  }
+  if (done) queueMicrotask(done);
   if (thrown !== null) throw thrown.error;
   return null;
 }
 
-export function useTransition() {
-  const inst = _requireInstance('useTransition');
-  const slot = _getHookSlot(inst);
-  if (!slot.init) {
-    slot.init = true;
-    slot.pending = 0;
-    slot.start = (fn) => {
-      let counted = false;
-      const promise = runTransition(fn, () => {
-        if (counted && --slot.pending === 0) scheduleUpdate(inst);
-      });
-      if (promise !== null) {
-        counted = true;
-        if (slot.pending++ === 0) scheduleUpdate(inst);
+// Run `fn` with the updates it makes urgent, inside a transition too.
+function urgently(fn) {
+  const transition = currentTransition;
+  const lane = laneNow;
+  currentTransition = null;
+  _setLane(0);
+  try {
+    fn();
+  } finally {
+    currentTransition = transition;
+    _setLane(lane);
+  }
+}
+
+export const useTransition = /* @__PURE__ */ (() => {
+  _installConcurrent();
+  return function useTransition() {
+    const inst = _requireInstance('useTransition');
+    // Pending is state: true at once (urgent), false with the transition's
+    // own updates, so it stays true while the transition's render waits for
+    // what it suspended on.
+    const [isPending, setPending] = useState(false);
+    const slot = _getHookSlot(inst);
+    if (!slot.init) {
+      slot.init = true;
+      slot.start = (fn) => {
+        urgently(() => setPending(true));
+        const promise = runTransition(() => {
+          setPending(false);
+          return fn();
+        }, null);
         // React reports a rejected action at the nearest error boundary.
-        promise.then(undefined, (error) => { slot.error = { error }; scheduleUpdate(inst); });
+        if (promise !== null) promise.then(undefined, (error) => { slot.error = { error }; scheduleUpdate(inst); });
+      };
+    }
+    if (slot.error) {
+      const { error } = slot.error;
+      slot.error = null;
+      throw error;
+    }
+    return [isPending, slot.start];
+  };
+})();
+
+export const startTransition = /* @__PURE__ */ (() => {
+  _installConcurrent();
+  return function startTransition(fn) {
+    const promise = runTransition(fn, null);
+    if (promise !== null) promise.then(undefined, (error) => { console.error('[what-react] a transition rejected:', error); });
+  };
+})();
+
+// An urgent render returns the value the last commit showed, and a
+// background render with the new one follows; a transition's render returns
+// the new one. React 19's second argument is the value of the first render,
+// committed before a background render with `value`.
+export const useDeferredValue = /* @__PURE__ */ (() => {
+  _installConcurrent();
+  return function useDeferredValue(value, initialValue) {
+    const inst = _requireInstance('useDeferredValue');
+    const slot = _getHookSlot(inst);
+    if (!slot.init) {
+      slot.init = true;
+      if (initialValue !== undefined && !Object.is(initialValue, value)) {
+        slot.value = initialValue;
+        defer(inst);
+        return initialValue;
       }
-    };
-  }
-  if (slot.error) {
-    const { error } = slot.error;
-    slot.error = null;
-    throw error;
-  }
-  return [slot.pending > 0, slot.start];
-}
+      slot.value = value;
+      return value;
+    }
+    if (Object.is(value, slot.value)) return value;
+    if (renderSeq !== 0) {
+      slot.value = value;
+      return value;
+    }
+    defer(inst);
+    return slot.value;
+  };
+})();
 
-export function startTransition(fn) {
-  const promise = runTransition(fn, null);
-  if (promise !== null) promise.then(undefined, (error) => { console.error('[what-react] a transition rejected:', error); });
-}
-
-// React 19's second argument: the value for the first render, which commits
-// before a render with `value` follows. Later changes of `value` are not
-// deferred (rendering here is not time-sliced).
-export function useDeferredValue(value, initialValue) {
-  const inst = _requireInstance('useDeferredValue');
-  const slot = _getHookSlot(inst);
-  if (!slot.init) {
-    slot.init = true;
-    slot.initial = initialValue !== undefined && !Object.is(initialValue, value);
-  }
-  if (slot.initial) {
-    // Queued on every render until it ran (a render that suspends drops it).
-    _pushPassive(inst, slot, () => {
-      slot.initial = false;
-      scheduleUpdate(inst);
-    });
-    return initialValue;
-  }
-  return value;
+// Render `inst` again in a transition of its own.
+function defer(inst) {
+  scheduleUpdate(inst, _nextLane());
 }
 
 // ---- useOptimistic ----
 // The value with the optimistic updates applied, for as long as the
 // transition (action) that added them is running; then `passthrough` again.
+// An update's end belongs to that transition (`revert`, its lane): a render
+// that applies the transition, or one after it committed, leaves it out, so
+// the new state and the optimistic one never show together.
 
 export function useOptimistic(passthrough, reducer) {
   const inst = _requireInstance('useOptimistic');
@@ -478,23 +571,42 @@ export function useOptimistic(passthrough, reducer) {
     slot.init = true;
     slot.actions = [];
     slot.add = (action) => {
-      const entry = { action };
+      slot.actions = slot.actions.filter(live);
+      const entry = { action, revert: 0 };
       slot.actions.push(entry);
       scheduleUpdate(inst);
-      const revert = () => {
+      const drop = () => {
         const at = slot.actions.indexOf(entry);
         if (at !== -1) slot.actions.splice(at, 1);
         scheduleUpdate(inst);
       };
+      // With the transition's updates: it ends as they commit. (Urgent
+      // updates, without concurrent.js: after they have rendered.)
+      const revert = () => {
+        if (laneNow === 0) {
+          queueMicrotask(drop);
+          return;
+        }
+        entry.revert = laneNow;
+        scheduleUpdate(inst, laneNow);
+      };
       // Outside a transition React drops the update at once.
       if (currentTransition !== null) currentTransition.settle.push(revert);
-      else queueMicrotask(revert);
+      else queueMicrotask(drop);
     };
   }
   slot.reducer = reducer;
   let value = passthrough;
-  for (const entry of slot.actions) value = typeof slot.reducer === 'function' ? slot.reducer(value, entry.action) : entry.action;
+  for (const entry of slot.actions) {
+    if (!live(entry) || (entry.revert !== 0 && entry.revert <= renderSeq)) continue;
+    value = typeof slot.reducer === 'function' ? slot.reducer(value, entry.action) : entry.action;
+  }
   return [value, slot.add];
+}
+
+// An optimistic update whose transition has not committed.
+function live(entry) {
+  return entry.revert === 0 || entry.revert > committedSeq;
 }
 
 // ---- useActionState ----

@@ -4,11 +4,12 @@ Server rendering of the krausest table page (the same 1,000- and 10,000-row
 markup `benchmark/krausest/frameworks/*` render in the browser) in Node,
 in-process, for **what** (repo working tree, twice: the h()/runtime-JSX page
 through the vnode renderer, and the page compiled by what-compiler's server
-target), **solid 1.9**, **solid 2.0** and **react 19** as a reference point.
+target), **solid 1.9**, **solid 2.0**, **react 19** and **what-react**. The what-react row compiles the React fixture against the compatibility runtime.
 
 Measured: synchronous string render (plain and hydratable), streaming of the
-plain page, streaming of the page with the table inside one async boundary
-(shell-first vs in-order flushing), and heap allocated per render. A second
+page with no async boundary, streaming of the page with the table inside one
+async boundary (shell-first vs in-order flushing), and heap allocated per
+render. What's `renderToStream` always writes hydration markers. A second
 page, the component page (`frameworks/*/cards.jsx`: 200 small components, each
 a card with text from its props and a counter of its own), is string-rendered
 plain and hydratable with its heap per render: the table page has three
@@ -22,6 +23,8 @@ npm install          # isolated deps, NOT the repo root
 npm run bench        # build + full run (3 rounds), about 4 min
 npm run bench:quick  # build + smoke run (1 round, few samples), ~30 s
 npm run bench:hydrate:quick  # hydration in Chromium (5 runs per entry), ~5 s
+node --max-semi-space-size=128 compare-compat.mjs 41  # alternate React and what-react in the same process
+node bench.mjs --quick --no-write what-react react  # compare the two without replacing results
 node page.mjs --quick --before <what-fw checkout>  # an ordinary page, two checkouts
 ```
 

@@ -9,10 +9,10 @@
 // what-react installs its own (mixed.js holeRows, which a React file's
 // lowered JSX brings in), which keeps a row's island by key and type, and
 // renders the row's new props into it.
-// With one (native code calling h()) what-core's keyed rows keep the
-// elements, while their props stay the same (a row whose vnode changed is
-// built again there: render.js sameVNode). Both are built here through Vite
-// (what-compiler's what() and reactCompat()) and run in jsdom.
+// With one (native code calling h()) the regions hand such a value to the
+// same rows (vnode-renderer.js _installForeignRows), not to what-core's keyed
+// vnode rows. Both are built here through Vite (what-compiler's what() and
+// reactCompat()) and run in jsdom.
 // Run: node --test packages/react-compat/test/native-keyed-list.test.js
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -94,6 +94,7 @@ window.__unmount = mount(<App />, '#app');
   // The verifier's app: the native list next to a React tag (an island).
   'src/tagged.jsx': native(false, 'rows', true),
   'src/vnode.jsx': native(true, 'rows'),
+  'src/vnode-counted.jsx': native(true, 'countedRows'),
 };
 for (const [rel, text] of Object.entries(files)) {
   fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -121,7 +122,7 @@ async function clientBuild(entry) {
   return path.join(assets, fs.readdirSync(assets).find((f) => f.startsWith(`${entry}-`) && f.endsWith('.js')));
 }
 
-const bundles = { compiled: await clientBuild('compiled'), tagged: await clientBuild('tagged'), vnode: await clientBuild('vnode'), multi: await clientBuild('multi') };
+const bundles = { compiled: await clientBuild('compiled'), tagged: await clientBuild('tagged'), vnode: await clientBuild('vnode'), vnodeCounted: await clientBuild('vnode-counted'), multi: await clientBuild('multi') };
 
 const { installDOM } = await import(path.join(REPO, 'test-utils/dom.js'));
 installDOM();
@@ -187,13 +188,13 @@ async function drive(bundle) {
   }
 }
 
-function assertKept(r, labels, focusOnMove = true) {
+function assertKept(r, labels) {
   assert.deepEqual(r.printed, [], 'nothing printed');
   // React (react-dom 19): the same node, its state, the typed text and the focus.
   assert.deepEqual(r.inserted, {
     order: 'xab', labels, sameRow: true, sameInput: true, count: '1', value: 'typed', focused: true,
   });
-  assert.deepEqual(r.moved, { order: 'bax', sameRow: true, count: '1', focused: focusOnMove, selection: [1, 3] });
+  assert.deepEqual(r.moved, { order: 'bax', sameRow: true, count: '1', focused: true, selection: [1, 3] });
   assert.deepEqual(r.removed, { order: 'a', sameRow: true, log: ['unmount b', 'unmount x'] });
   assert.deepEqual(r.unmounted, { log: ['unmount a', 'unmount b', 'unmount x'], left: '' });
 }
@@ -213,11 +214,13 @@ test('native code that makes no vnode, next to a React tag: the native list keep
   assertKept(await drive(bundles.tagged), 'x a b');
 });
 
-test('native code that makes a vnode: what-core keeps the same list by key (production build)', async () => {
+test('native code that makes a vnode: the same list is kept by key, by React\'s rules (production build)', async () => {
   assert.ok(/String\(\w+\)\s*===\s*String\(\w+\)/.test(fs.readFileSync(bundles.vnode, 'utf8')), 'what-core vnode renderer in the bundle');
-  // what-core's keyed rows move the row, which takes its focus (what-core's
-  // part, as the changed-props rebuild there is: MIXED.md, Limits).
-  assertKept(await drive(bundles.vnode), 'x a b', false);
+  // what-core's regions hand the value to what-react's rows all the same
+  // (vnode-renderer.js _installForeignRows): a moved row keeps its focus.
+  assertKept(await drive(bundles.vnode), 'x a b');
+  // A row whose props change is kept, its new props rendered into it.
+  assertKept(await drive(bundles.vnodeCounted), 'x3 a3 b3');
 });
 
 // Two lists in one hole that share a key, and a list beside an element with

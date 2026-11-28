@@ -282,6 +282,109 @@ test('the plugin finds a React package behind a lowercase member tag in a native
   assert.match(out.code, /<section><WhatReactIsland view=\{\(\) => _createElement\(motion\.div, null\)\} \/><\/section>/);
 });
 
+test('a component made with a React package is React code where it is made: in the file, behind an export, a member of a React import', async () => {
+  const p = project({
+    ...PACKAGES,
+    'node_modules/ui-kit/index.js': 'export default function styled() {}\nexport const lib = { Chart() {} };\nexport function create() {}',
+    'src/styles.js': "import styled from 'ui-kit';\nexport const Fancy = styled.div`a`;\nexport default styled('span')({});",
+    'src/charts.js': "import * as kit from 'ui-kit';\nexport const Chart = kit.lib;\nexport const Native = () => null;",
+    'src/own.jsx': "import { signal } from 'what-framework';\nconst made = signal(0);\nexport const Counter = () => <i>{made()}</i>;",
+  });
+  const c = p.classifier();
+  assert.equal(await c.exportIsReact(p.at('src/styles.js'), 'Fancy'), true, 'styled.div`…` exported by a file of the app');
+  assert.equal(await c.exportIsReact(p.at('src/styles.js'), 'default'), true, "export default styled('span')({})");
+  assert.equal(await c.exportIsReact(p.at('src/charts.js'), 'Chart'), true, 'a member of a React import');
+  assert.equal(await c.exportIsReact(p.at('src/charts.js'), 'Native'), false, 'a function the file declares');
+  const own = 'import styled from "ui-kit";\nimport { signal } from "what-framework";\nconst Button = styled.button`x`;\nconst Big = styled(Button)`y`;\nconst Alias = Button;\nconst count = signal(0);';
+  for (const name of ['Button', 'Big', 'Alias']) assert.equal(await c.bindingIsReact(p.at('src/x.jsx'), own, name), true, name);
+  assert.equal(await c.bindingIsReact(p.at('src/x.jsx'), own, 'count'), false, "a What signal is no React component");
+  // In development, what such a component is made from is in the file's
+  // signature: an edit that makes it another way reloads the page.
+  const styles = p.at('src/styles.js');
+  const sig = (code) => c.signature(styles, "import styled from 'ui-kit';\nimport { mine } from './mine.js';\n" + code);
+  assert.notEqual(sig('export const Fancy = styled.div`a`;'), sig('export const Fancy = mine.div`a`;'), 'a component made from another import');
+  assert.notEqual(sig("export default styled('span')({});"), sig("export default mine('span')({});"), 'the default export');
+  assert.equal(sig('export const Fancy = styled.div`a`;'), sig('export const Fancy = styled.section`b`;'), 'made by the same import');
+  assert.equal(sig('export const count = mine(0);'), sig('export const count = mine(1);'));
+});
+
+test('inside React code, a native component named as a value is wrapped; other uses of the name are not', () => {
+  const { code } = lower(`
+import { Grid } from 'ui-kit';
+function Cell(props) { return <i>{props.v}</i>; }
+export function App() {
+  const Local = () => null;
+  return <Grid cell={Cell} first={Cell({ v: 1 })} kind={typeof Cell} name={Cell.name} local={Local} list={[Cell]} />;
+}`, { reactTags: new Set(['Grid']), nativeValues: new Set(['Cell', 'Local']) });
+  assert.match(code, /"cell": _nativeValue\(Cell\)/);
+  assert.match(code, /"list": \[_nativeValue\(Cell\)\]/);
+  assert.match(code, /"first": Cell\(\{/, 'a call of it');
+  assert.match(code, /"kind": typeof Cell/, 'typeof it');
+  assert.match(code, /"name": Cell\.name/, 'a member of it');
+  assert.match(code, /"local": Local/, 'a local binding of the same kind is not the module one');
+});
+
+test('JSX in the arguments of a React package\'s function is React elements; JSX in any other call stays native', () => {
+  const { code } = lower(`
+import { toast } from 'ui-kit';
+import { mount, Show } from 'what-framework';
+function Count() { return <b />; }
+export const notify = () => toast.custom((t) => <p id={t.id}>hi <Count /></p>);
+export const plain = () => toast(<span>x</span>);
+mount(<main><Show when={1}>{() => <i />}</Show></main>, '#app');`, { reactCalls: new Set(['toast']), nativeTags: new Set(['Count']) });
+  assert.match(code, /toast\.custom\(t => _createElement\("p", \{\s*"id": t\.id\s*\}, "hi ", _createElement\(_native\(Count\), null\)\)\)/);
+  assert.match(code, /toast\(_createElement\("span", null, "x"\)\)/);
+  assert.match(code, /mount\(<main><Show when=\{1\}>\{\(\) => <i \/>\}<\/Show><\/main>, '#app'\)/, 'a native call keeps its JSX');
+});
+
+// Found by lane hmrr: on a cold dev server, modules transform at once, and
+// a classification a transform started went on resolving its imports through
+// whichever transform had started last, whose Vite context resolves nothing
+// once its own hook is over (its active plugin has moved on): a React class
+// component a React file imports was compiled as a native component.
+test('concurrent transforms of a cold classifier each resolve through their own transform', async () => {
+  const p = project({
+    ...PACKAGES,
+    'src/Ticker.jsx': "import { Component } from 'react';\nexport class Ticker extends Component { render() { return <b>tick</b>; } }",
+    'src/Badge.jsx': "import { useState } from 'react';\nexport function Badge() { const [n] = useState(0); return <i>{n}</i>; }",
+    'src/Shelf.jsx': "import { useState } from 'react';\nimport { Badge } from './Badge.jsx';\nimport { Ticker } from './Ticker.jsx';\nexport function Shelf() { useState(0); return <div><Badge /><Ticker /></div>; }",
+    'src/Plain.jsx': "import { Badge } from './Badge.jsx';\nexport const Plain = () => <p><Badge /></p>;",
+  });
+  const plugin = mixedJsx();
+  plugin.configResolved({ root: p.root, command: 'serve' });
+  // A transform's context resolves while its hook runs, as Vite's does (its
+  // `this.resolve` skips the plugin active on it, which has moved on after).
+  // Shelf's first resolution waits, so Plain's transform starts and ends
+  // in between.
+  let release;
+  const waiting = new Promise((r) => { release = r; });
+  const context = (slow) => {
+    const ctx = {
+      active: true,
+      environment: null,
+      warn() {},
+      async resolve(source, importer) {
+        if (slow && source === './Badge.jsx') await waiting;
+        return ctx.active ? { id: await p.resolve(source, importer) } : null;
+      },
+    };
+    return ctx;
+  };
+  const run = async (rel, ctx) => {
+    const out = await plugin.transform.call(ctx, fs.readFileSync(p.at(rel), 'utf8'), p.at(rel));
+    ctx.active = false;
+    return out;
+  };
+  const shelf = run('src/Shelf.jsx', context(true));
+  await new Promise((r) => setTimeout(r, 0));
+  const plain = await run('src/Plain.jsx', context(false));
+  release();
+  const out = await shelf;
+  assert.match(plain.code, /WhatReactIsland view=\{\(\) => _createElement\(Badge, null\)\}/);
+  assert.match(out.code, /_createElement\(Ticker, null\)/, 'the class component is React');
+  assert.doesNotMatch(out.code, /nativeRef\(\(\) => Ticker/);
+});
+
 test('a server build bundles the React packages the app depends on, with their React dependencies', () => {
   const p = project({
     'package.json': { name: 'app', dependencies: { 'chart-kit': '1', 'plain-util': '1', 'cjs-react-thing': '1', 'what-router': '1' } },
@@ -293,4 +396,25 @@ test('a server build bundles the React packages the app depends on, with their R
     'node_modules/what-router/package.json': { name: 'what-router', type: 'module', dependencies: { 'what-core': '1' } },
   });
   assert.deepEqual(detectSsrReactPackages(p.root).sort(), ['chart-kit', 'store-bindings']);
+});
+
+test('the dev server names a React .tsx file without the pragma, unless its tsconfig sets jsxImportSource react', async () => {
+  const p = project({
+    ...PACKAGES,
+    'package.json': { name: 'app' },
+    'tsconfig.json': '{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "what-framework" } }',
+    'src/Old.tsx': "import { useState } from 'react';\nexport function Old() { return <div />; }",
+    'src/react/tsconfig.json': '{\n  // the referenced React project\n  "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "react" }\n}',
+    'src/react/Card.tsx': "import { useState } from 'react';\nexport function Card() { return <div />; }",
+  });
+  const plugin = mixedJsx();
+  plugin.configResolved({ root: p.root, command: 'serve' });
+  const warnings = [];
+  const ctx = { resolve: async (s, i) => ({ id: await p.resolve(s, i) }), environment: null, warn: (m) => warnings.push(m) };
+  const run = (rel) => plugin.transform.call(ctx, fs.readFileSync(p.at(rel), 'utf8'), p.at(rel));
+  await run('src/Old.tsx');
+  await run('src/Old.tsx');
+  await run('src/react/Card.tsx');
+  assert.equal(warnings.length, 1, warnings.join('\n'));
+  assert.match(warnings[0], /src\/Old\.tsx is a React file written in TypeScript/);
 });

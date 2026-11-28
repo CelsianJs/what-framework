@@ -42,11 +42,20 @@ export function native<P>(component: (props: P) => any): FunctionComponent<P>;
 export function nativeRef<P>(get: () => (props: P) => any, name?: string): FunctionComponent<P>;
 
 /**
+ * A native component handed to React code as a value (`components={{ a: Link }}`,
+ * `rowComponent={Row}`; the Vite plugin wraps it): `native(value)` for a native
+ * component function, which a library may also call as a plain function;
+ * anything else (a React component, a class, a value that is not a function)
+ * as it is.
+ */
+export function nativeValue<T>(value: T): T;
+
+/**
  * Hydrate React islands by adopting the server's HTML from now on: an island
  * takes the elements and text the server rendered for it instead of building
  * them again. what-react's Vite plugin calls it in the modules what-compiler
- * compiles for hydration; call it yourself, before hydrate(), in a build
- * without the plugin.
+ * compiles for hydration. The standalone ReactIsland installs this when
+ * first reached by a hydration walk.
  */
 export function _hydrateIslands(): void;
 /**

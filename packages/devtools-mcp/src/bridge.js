@@ -52,6 +52,7 @@ const EVENT_NAMES = new Set([
   'transition:open', 'transition:commit', 'transition:merged',
   'optimistic:add', 'optimistic:drop',
   'suspense:waiting', 'suspense:revealed', 'suspense:disposed', 'hydration:complete',
+  'hmr:update',
 ]);
 
 // Diagnostics fold by code and subject in the page; the bridge keeps the latest

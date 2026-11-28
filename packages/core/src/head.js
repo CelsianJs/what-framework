@@ -222,7 +222,7 @@ function writeToSink(sink, { title, meta, link }) {
 
 /** Create a fresh head sink for one render. */
 export function beginHeadCollection() {
-  return { title: null, metas: new Map(), links: new Map() };
+  return { title: null, metas: new Map(), links: new Map(), hoisted: /** @type {Map<string, string> | undefined} */ (undefined) };
 }
 
 /** Serialize a head sink into escaped <head> HTML (title + meta + link). */
@@ -232,6 +232,7 @@ export function endHeadCollection(sink) {
   if (sink.title != null) out += `<title>${escapeHtml(String(sink.title))}</title>`;
   for (const attrs of sink.metas.values()) out += renderHeadTag('meta', attrs);
   for (const attrs of sink.links.values()) out += renderHeadTag('link', attrs);
+  if (sink.hoisted !== undefined) for (const html of sink.hoisted.values()) out += html;
   return out;
 }
 

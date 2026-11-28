@@ -61,6 +61,7 @@ const EXPECTED_EXPORTS = {
     'ssrLeaf', 'ssrFragment', 'ssrIsland', 'ssrElement', 'ssrRawText',
   ],
   './testing': [],
+  './hot': ['_$hot'],
   './a11y': ['useFocusTrap', 'FocusTrap', 'announce', 'SkipLink', 'useRovingTabIndex', 'VisuallyHidden'],
   './ui': ['Skeleton', 'SkeletonText', 'Spinner', 'useSkeleton'],
   './motion': ['spring', 'tween', 'useTween', 'transitionClass', 'cssTransition'],

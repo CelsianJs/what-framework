@@ -4,7 +4,6 @@ import { mkdtemp, writeFile, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runInNewContext } from 'node:vm';
 import { chromium } from 'playwright';
 import { chromiumLaunches } from '../../../test-utils/chromium.js';
 import { createServer } from 'vite';
@@ -12,44 +11,9 @@ import what from '../src/vite-plugin.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-function hotCallback(window) {
-  const plugin = what({ production: false });
-  plugin.configResolved({ root, command: 'serve' });
-  const { code } = plugin.transform('export default function Counter() { return <h1>Counter</h1>; }', join(root, 'Counter.jsx'));
-  const boundary = code.slice(code.indexOf('// --- What Framework HMR Boundary ---'));
-  let callback;
-  runInNewContext(boundary.replaceAll('import.meta.hot', 'hot'), {
-    window,
-    hot: { accept(fn) { callback = fn; } },
-  });
-  return callback;
-}
-
-test('component update reloads when no replacement runtime is installed', () => {
-  let reloads = 0;
-  const callback = hotCallback({ location: { reload() { reloads++; } } });
-  callback({ default() {} });
-  assert.equal(reloads, 1);
-  callback(undefined);
-  assert.equal(reloads, 1, 'a removed module is left to Vite invalidation');
-});
-
-test('an installed component replacement hook is preserved', () => {
-  const updates = [];
-  const module = { default() {} };
-  const callback = hotCallback({
-    __WHAT_HMR_ACCEPT__(file, next) { updates.push([file, next]); },
-    location: { reload() { assert.fail('the custom runtime owns replacement'); } },
-  });
-  callback(module);
-  assert.equal(updates.length, 1);
-  assert.equal(updates[0][0], join(root, 'Counter.jsx'));
-  assert.equal(updates[0][1], module);
-});
-
 const browserAvailable = await chromiumLaunches(chromium);
 
-test('editing an imported component updates the visible app without a manual refresh', {
+test('editing an imported component replaces it in the page, with no reload', {
   skip: !browserAvailable,
   timeout: 60_000,
 }, async () => {
@@ -69,7 +33,7 @@ test('editing an imported component updates the visible app without a manual ref
       logLevel: 'silent',
       plugins: [what({ production: false })],
       resolve: { alias: [
-        { find: /^what-framework\/render$/, replacement: join(root, 'packages/core/src/render.js') },
+        { find: /^what-framework\/(render|hot)$/, replacement: join(root, 'packages/core/src/$1.js') },
         { find: /^what-framework$/, replacement: join(root, 'packages/core/src/index.js') },
       ] },
       server: { host: '127.0.0.1', port: 0, fs: { allow: [root, fixture] } },
@@ -93,6 +57,7 @@ test('editing an imported component updates the visible app without a manual ref
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`);
     await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'HMR baseline');
+    await page.evaluate(() => { window.__notReloaded = true; });
     // The edit, and the watcher's report of it. On a loaded machine FSEvents
     // reports a write late or not at all (rounds 6 and 11 saw the page
     // connect and no change arrive in ten seconds of writes). The watcher is
@@ -118,6 +83,7 @@ test('editing an imported component updates the visible app without a manual ref
       for (const timer of timers) clearTimeout(timer);
     }
     assert.deepEqual(errors, []);
+    assert.equal(await page.evaluate(() => window.__notReloaded), true, 'the page was not reloaded');
   } finally {
     await browser?.close();
     await server?.close();
