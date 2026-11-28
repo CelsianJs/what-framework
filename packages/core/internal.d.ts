@@ -236,6 +236,8 @@ export const _svgOnlyTag: RegExp;
 export function _devHoldsState(): void;
 /** Development: the region running now shows something else than its last run did (what-router's next route), for ERR_REBUILT_COMPONENT. */
 export function _devNewContent(): void;
+/** Development: what `render()` returns, built once and kept in `holder` under `key` across a hot update of what holds it (what-router's page inside an edited layout); `render()`'s value as it is without the dev server's hot runtime. */
+export function _hotKeep(holder: object, key: unknown, render: () => unknown): unknown;
 /**
  * Whether `value` is a vnode made by h(), the JSX runtime or a boundary: the
  * private brand those producers give it, which JSON, structuredClone and
@@ -259,7 +261,7 @@ export function _mountPortal(vnode: VNode<any>, parent?: Node): Comment;
 /** @internal Used by what-server. Installs the AsyncLocalStorage backends: one carries a render's context past an `await`, the other an async component's frame. */
 export function __installServerContextStorage(storage: unknown, frames?: unknown): void;
 /** @internal Used by what-server. Calls a server component's function in its frame, so that its code after an `await` keeps the frame as its owner. */
-export function _runComponentAsync<T>(frame: unknown, fn: () => T): T;
+export function _runComponentAsync<A, T>(frame: unknown, fn: (arg: A) => T, arg: A): T;
 /** @internal Used by what-server. Calls a server component's function in its frame, synchronously (renderToString). */
 export function _runComponentSync<A, T>(frame: unknown, fn: (arg: A) => T, arg: A): T;
 /** @internal Used by what-server. Marks a process that renders on the server with no document: outside a render, the query cache shares nothing. */

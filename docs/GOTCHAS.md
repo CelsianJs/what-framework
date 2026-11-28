@@ -217,7 +217,7 @@ A destructured prop is read where you use it, nested names (`{ style: { color } 
 
 Two shapes written the React way follow the prop, though the component runs once:
 
-- A component that picks what it returns from a prop or from its own state (`if (!open) return null`, `return on ? <A /> : <B />`, `return items.length > 0 && <List />`, a `switch` whose cases return) follows it. The compiler lowers the body, from that statement on, to the branch it means, as `<>{on ? <A /> : <B />}</>` is: the condition is memoized, a branch is built when it is shown and updates in place while it stays. The code before that statement runs once, as always. The statements of a branch, between its returns, run each time the branch is shown, untracked: a hook or a signal there is made again each time, and a value it computes is that moment's (`const label = name.toUpperCase()` there keeps the value of when the branch was shown, and is reported as below). The same goes for state a data hook returns (`const { isLoading } = useSWR(…)`, `query.isLoading()`). The compiler cannot lower a return inside a loop or a `try`, a `var` after the branch, an `if` neither arm of which ends the component with code after it, a `switch` with a `break`, or `h()` code, which it does not compile: those pick once and are reported (`ERR_PROP_READ_ONCE`, `ERR_STATE_READ_ONCE`). Branch where it renders there: `<>{() => (on ? <A /> : <B />)}</>`, or `<Show when={on}>`.
+- A component that picks what it returns from a prop or from its own state (`if (!open) return null`, `return on ? <A /> : <B />`, `return items.length > 0 && <List />`, a `switch` whose cases return) follows it. The compiler lowers the body, from that statement on, to the branch it means, as `<>{on ? <A /> : <B />}</>` is: the condition is memoized, a branch is built when it is shown and updates in place while it stays. The code before that statement runs once, as always. The statements of a branch, between its returns, run each time the branch is shown, untracked: a hook or a signal there is made again each time, and a value it computes is that moment's (`const label = name.toUpperCase()` there keeps the value of when the branch was shown, and is reported as below). The same goes for state a data hook returns (`const { isLoading } = useSWR(…)`, `query.isLoading()`), and for a `const` of the body derived from a prop or from state that the return is decided on (`const empty = items.length === 0; if (empty) return <Empty />`): the compiler makes it a memo read where it is used (`empty()`), with each such `const` it reads, so the branch follows it, and a read of it in JSX or in a handler sees its current value. An initializer that calls a hook or builds JSX stays as it is. The compiler cannot lower a return inside a loop or a `try`, a `var` after the branch, an `if` neither arm of which ends the component with code after it, a `switch` with a `break`, or `h()` code, which it does not compile: those pick once and are reported (`ERR_PROP_READ_ONCE`, `ERR_STATE_READ_ONCE`). Branch where it renders there: `<>{() => (on ? <A /> : <B />)}</>`, or `<Show when={on}>`.
 - A component that returns what a JSX helper makes of its props (`function Helper({ value }) { return mk({ value }); }`) follows them, wherever `mk` is declared: the props it hands the helper in an object literal are getters, as compiled JSX hands a component its props, so `mk`'s JSX reads each where it shows it and updates in place. The helper is a function imported from outside What or one of the module that renders JSX; any other call (`fetch(url, { body })`, `JSON.stringify(…)`) runs once with the values of then, as the component does. Writing a property of that object that is a getter throws, as writing a prop does.
 
 Two shapes still read a prop once, whether it is destructured or not, and are reported the same way:
@@ -608,11 +608,11 @@ export function LocalTime() {
 }
 ```
 
-### 29. A Saved Edit Keeps State Outside the Component You Changed
+### 29. A Saved Edit Keeps a Component's State While Its State Calls Stay the Same
 
-In the dev server a saved edit to a native file is applied in place, without a reload: each mounted instance of a component whose code changed is built again where it stands, under the same parent, context and error boundaries, and everything else keeps its state, its DOM nodes, the focus and what was typed. The component you edited starts again: a `signal()` in its body begins at its initial value, as Solid's hot replacement does, and so do the components inside it. React's Fast Refresh keeps a component's own hook state; What does not.
+In the dev server a saved edit to a native file is applied in place, without a reload: each mounted instance of a component whose code changed is built again where it stands, under the same parent, context and error boundaries, and everything else keeps its state, its DOM nodes, the focus and what was typed. The edited component keeps its own state too, as React's Fast Refresh keeps hook state: each `signal()`, `useState()`, `useSignal()` and `useReducer()` call in its body (and in the custom hooks of its file it calls) takes back its value while those calls are unchanged, in order, with what they are assigned to and their initial values. Change one of them (add one, remove one, change an initial value, rename what it is assigned to) and every one of them starts again. `// @refresh reset` anywhere in the file starts them again on every edit. The DOM inside the edited component is built again, so what was typed into a field inside it goes, and the components inside it start again.
 
-State that must survive edits to a component belongs above it or in a module: a signal or a store at module scope keeps its value across edits of its file too, as long as its line is unchanged, so editing an action does not lose the count it updates.
+State that must survive any edit belongs above the component or in a module: a signal or a store at module scope keeps its value across edits of its file, as long as its line is unchanged, so editing an action does not lose the count it updates.
 
 ```jsx
 // store.js: editing increment() keeps count's value; editing count's own
@@ -623,8 +623,8 @@ export function increment() { count((c) => c + 1); }
 ```
 
 ```jsx
-// Counter.jsx: an edit rebuilds <Counter> in place; `open` starts again,
-// `count` keeps its value.
+// Counter.jsx: an edit to the JSX rebuilds <Counter> in place with `open`'s
+// value; `signal(true)` in place of `signal(false)` starts it again.
 import { signal } from 'what-framework';
 import { count, increment } from './store.js';
 
@@ -634,8 +634,10 @@ export function Counter() {
 }
 ```
 
+A file router layout edit keeps the page and the layouts inside it, with their state and their DOM, unless the new layout gives a context the page can read another value: then the page is built again, so it never holds a value from the old layout.
+
 A module-scope `let` the module assigns again (`let clicks = 0; … clicks++`) is not kept: every edit of its file starts it again, and the components that read it are built again. Keep such state in a signal.
 
-What reloads the page instead, because running it again cannot be correct: an edit to a module that runs statements at its top level (the entry that calls `mount()`, a module that starts an `effect()` or adds a listener when it loads), and an edit whose update reaches one on its way to the modules that import it; an edit to a page's `loader` or route exports, which the routes module holds; and a change that leaves no module above it to take the update (Vite's own rule, as for a circular import). A file router layout edit builds the page inside it again, since the page lives in the layout.
+What reloads the page instead, because running it again cannot be correct: an edit to a module that runs statements at its top level (the entry that calls `mount()`, a module that starts an `effect()` or adds a listener when it loads), and an edit whose update reaches one on its way to the modules that import it; an edit to a page's `loader` or route exports, which the routes module holds; and a change that leaves no module above it to take the update (Vite's own rule, as for a circular import).
 
 A component you wrap yourself (`export default memo(Card)`, a higher-order component) is not replaced on its own: the modules that import it are built again. An edit that does not compile, or whose new code throws while it runs or renders, shows in Vite's overlay and as `ERR_HOT_UPDATE_FAILED`, and the page keeps the code it had; the next save that works is applied in place.

@@ -13,6 +13,7 @@ installDOM();
 const core = await import('../src/index.js');
 const { h, mount, hydrate, signal, flushSync, onMount, onCleanup, createContext, useContext, ErrorBoundary, getDiagnostics, clearDiagnostics } = core;
 const { _$hot } = await import('../src/hot.js');
+const { _$createComponent, insert } = await import('../src/render.js');
 const { __resetHydrationData } = await import('../src/hydration-data.js');
 const server = await import('../../server/src/index.js');
 
@@ -223,6 +224,128 @@ describe('the range of an instance', () => {
     shown(true);
     flushSync();
     assert.equal(document.querySelector('.counter').textContent, 'v2 0');
+  });
+});
+
+// A module declaring <Name>, whose output is what `render(label)` returns
+// (a DOM element, as compiled JSX returns one, or anything else).
+function shapeModule(name, label, render) {
+  return (hot) => {
+    const ctx = _$hot(hot, 1, hot.ownerPath);
+    hot.accept(ctx.accept);
+    const fn = { [name]: () => render(label) }[name];
+    ctx.component('default', fn, label, () => []);
+    ctx.done([]);
+    return { default: fn };
+  };
+}
+
+function element(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  el.textContent = text;
+  return el;
+}
+
+const paragraph = (label) => shapeModule('Para', label, (l) => element('p', 'para', l));
+const comments = (el) => [...el.childNodes].filter((n) => n.nodeType === 8).length;
+
+describe('an instance whose output is one element', () => {
+  it('is that element, with no markers, as in production, and is replaced in place', () => {
+    const client = hotClient();
+    const { default: Para } = client.load('/Para.jsx', paragraph('v1'));
+    const el = _$createComponent(Para, {});
+    assert.equal(el.nodeType, 1, '<Para /> is the element');
+    assert.equal(el.className, 'para');
+    mount(h('main', null, h('b', null, 'b'), h(Para), h('i', null, 'i')), '#app');
+    const main = document.querySelector('main');
+    assert.deepEqual([...main.childNodes].map((n) => n.nodeName), ['B', 'P', 'I']);
+    const before = main.querySelector('.para');
+    client.update('/Para.jsx', paragraph('v2'));
+    assert.deepEqual([...main.childNodes].map((n) => n.nodeName), ['B', 'P', 'I']);
+    assert.notEqual(main.querySelector('.para'), before);
+    assert.equal(main.querySelector('.para').textContent, 'v2');
+  });
+
+  it('at the top of mount(), is placed as it is', () => {
+    const client = hotClient();
+    const { default: Para } = client.load('/Para.jsx', paragraph('v1'));
+    mount(_$createComponent(Para, {}), '#app');
+    const app = document.querySelector('#app');
+    assert.deepEqual([...app.childNodes].map((n) => n.nodeName), ['P']);
+    client.update('/Para.jsx', paragraph('v2'));
+    assert.deepEqual([...app.childNodes].map((n) => n.textContent), ['v2']);
+  });
+
+  it('takes markers when a region holds it, so the region removes what a later version put there', () => {
+    const client = hotClient();
+    const { default: Para } = client.load('/Para.jsx', paragraph('v1'));
+    const shown = signal(true);
+    mount(h('section', null, () => (shown() ? _$createComponent(Para, {}) : null)), '#app');
+    const section = document.querySelector('section');
+    assert.ok([...section.childNodes].some((n) => n.nodeType === 8 && n.data === 'hot'));
+    client.update('/Para.jsx', paragraph('v2'));
+    assert.deepEqual([...section.querySelectorAll('.para')].map((p) => p.textContent), ['v2']);
+    shown(false);
+    flushSync();
+    assert.equal(section.querySelector('.para'), null);
+  });
+
+  it('a parent that returns it follows its versions, and its own versions replace it', () => {
+    const client = hotClient();
+    const { default: Para } = client.load('/Para.jsx', paragraph('i1'));
+    const outer = (label) => shapeModule('Outer', label, () => _$createComponent(Para, {}));
+    const { default: Outer } = client.load('/Outer.jsx', outer('o1'));
+    mount(h('main', null, h(Outer), h('i', null, 'after')), '#app');
+    const main = document.querySelector('main');
+    client.update('/Para.jsx', paragraph('i2'));
+    assert.deepEqual([...main.childNodes].map((n) => n.textContent), ['i2', 'after']);
+    client.update('/Outer.jsx', outer('o2'));
+    assert.deepEqual([...main.childNodes].map((n) => n.textContent), ['i2', 'after']);
+    client.update('/Para.jsx', paragraph('i3'));
+    assert.deepEqual([...main.childNodes].map((n) => n.textContent), ['i3', 'after']);
+    assert.equal(comments(main), 0);
+  });
+
+  it('becomes a range when a version renders several nodes, and the parent that returns it with it', () => {
+    const client = hotClient();
+    const shape = (label) => shapeModule('Shape', label, (l) => (l === 'two' ? [element('p', '', 'a'), element('p', '', 'b')] : element('p', '', l)));
+    const { default: Shape } = client.load('/Shape.jsx', shape('one'));
+    const holder = (label) => shapeModule('Holder', label, () => _$createComponent(Shape, {}));
+    const { default: Holder } = client.load('/Holder.jsx', holder('h1'));
+    mount(h('main', null, h(Holder), h('i', null, 'after')), '#app');
+    const main = document.querySelector('main');
+    client.update('/Shape.jsx', shape('two'));
+    assert.deepEqual([...main.children].map((n) => n.textContent), ['a', 'b', 'after']);
+    client.update('/Shape.jsx', shape('three'));
+    assert.deepEqual([...main.children].map((n) => n.textContent), ['three', 'after']);
+    client.update('/Holder.jsx', holder('h2'));
+    assert.deepEqual([...main.children].map((n) => n.textContent), ['three', 'after']);
+    client.update('/Shape.jsx', shape('four'));
+    assert.deepEqual([...main.children].map((n) => n.textContent), ['four', 'after']);
+  });
+
+  it('cached, it is placed again as the version its instance shows now', () => {
+    const client = hotClient();
+    const { default: Para } = client.load('/Para.jsx', paragraph('v1'));
+    const shown = signal(true);
+    let cached = null;
+    function App() {
+      cached = _$createComponent(Para, {});
+      return h('div', null, () => (shown() ? cached : null));
+    }
+    mount(h(App), '#app');
+    shown(false);
+    flushSync();
+    client.update('/Para.jsx', paragraph('v2'));
+    shown(true);
+    flushSync();
+    assert.deepEqual([...document.querySelectorAll('.para')].map((p) => p.textContent), ['v2']);
+    // And through a place that keeps nothing.
+    const other = document.createElement('div');
+    client.update('/Para.jsx', paragraph('v3'));
+    insert(other, cached, null);
+    assert.deepEqual([...other.querySelectorAll('.para')].map((p) => p.textContent), ['v3']);
   });
 });
 

@@ -1,0 +1,17 @@
+{
+  "name": "what-react-reconciler-fixture",
+  "private": true,
+  "type": "module",
+  "description": "Renderers built on react-reconciler (ink, @react-pdf/renderer, react-three-fiber), run on real React and on what-react by ../../reconciler-packages.mjs. npm ci here first.",
+  "dependencies": {
+    "@react-pdf/renderer": "4.9.2",
+    "@react-three/fiber": "9.8.2",
+    "@react-three/test-renderer": "9.1.1",
+    "ink": "8.0.0",
+    "ink-testing-library": "4.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-reconciler": "0.34.0",
+    "three": "0.187.0"
+  }
+}

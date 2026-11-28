@@ -156,7 +156,7 @@ const FLOW = 11;      // the rest of compiled markup, after a part the stream re
 class Mark {
   constructor($m, fields) {
     this.$m = $m;
-    Object.assign(this, fields);
+    if (fields !== undefined) Object.assign(this, fields);
   }
 }
 
@@ -403,6 +403,12 @@ function leaveRow(seg, marker, owner) {
 // Process work items until the segment is finished (returns null) or has to
 // wait outside any <Suspense> (returns the thenable; the blocked item is back
 // on the stack).
+//
+// Work that finishes as it runs does not go through the stack: a component's
+// output, and a part of compiled markup that is a reactive child or a
+// component, run in place (runInPlace), up to INLINE_DEPTH of them inside one
+// another. What one of them leaves to do is on the stack above the
+// continuation of what holds it, as the loop would have it.
 function runSegment(seg) {
   const { r, items, owners } = seg;
   while (items.length) {
@@ -421,6 +427,37 @@ function runSegment(seg) {
     if (blocker && !detach(seg, blocker)) return blocker;
   }
   return null;
+}
+
+// How many nested runInPlace calls may be under way: deeper work goes on the
+// stack, so no tree is too deep to stream.
+const INLINE_DEPTH = 64;
+let inPlace = 0;
+
+// `node` run now, as the loop runs an item it pops: the thenable it waits
+// for, or null. A blocker goes back to the loop, which detaches or waits.
+function runInPlace(seg, node, owner) {
+  inPlace++;
+  try {
+    return step(seg, node, owner);
+  } catch (error) {
+    if (error instanceof BoundaryFailure) throw error;
+    _claimThrow(error);
+    handleError(seg, error, node);
+    return null;
+  } finally {
+    inPlace--;
+  }
+}
+
+// Whether what was run in place over `top` (the item now last on the stack)
+// left nothing else to do: then `top` comes off the stack, to be done here.
+function takeBack(seg, top) {
+  const items = seg.items;
+  if (items[items.length - 1] !== top) return false;
+  items.pop();
+  seg.owners.pop();
+  return true;
 }
 
 function step(seg, node, owner) {
@@ -448,9 +485,7 @@ function step(seg, node, owner) {
     const marker = /** @type {any} */ (node);
     switch (marker.$m) {
       case CLOSE: put(seg, marker.html); return null;
-      case END:
-        if (seg.key === marker.frame._ownerPath) seg.key = marker.outer;
-        return null;
+      case END: componentEnded(seg, marker); return null;
       case SCOPE_END: seg.scopes.pop(); return null;
       case NS_END: seg.ns = marker.ns; return null;
       case SELECT_END: seg.select = marker.outer; return null;
@@ -558,15 +593,30 @@ function stepVNode(seg, node, owner) {
 // Compiled markup that writes itself (ssr-runtime.js Markup): its HTML goes
 // straight to the segment, its reactive attributes and its keyed rows' edges
 // where they stand, up to the first part rendered here (a reactive child, a
-// component, markup of another kind). That part is pushed, and under it the
-// rest of the markup, so nothing is queued for HTML that is already finished.
+// component, markup of another kind). That part runs in place over the rest
+// of the markup (Flow), which pours on when the part is done; a part in
+// another namespace, or past INLINE_DEPTH, is pushed over it instead. So
+// nothing is queued for HTML that is already finished.
 function pour(seg, node, from, owner) {
-  const at = node.pour(put, seg, from, owner || null, seg.r.ctx, false);
+  const frame = owner || null;
+  const ctx = seg.r.ctx;
+  let at = node.pour(put, seg, from, frame, ctx, false);
   if (at < 0) return null;
-  push(seg, new Flow(node, at + 1), owner);
-  enterNamespace(seg, node.childNs(seg.ns), owner);
-  push(seg, node.held(at), owner);
-  return null;
+  const flow = new Flow(node, at + 1);
+  for (;;) {
+    push(seg, flow, owner);
+    const ns = node.childNs(seg.ns);
+    if (ns !== seg.ns || inPlace >= INLINE_DEPTH || seg.r.aborted || seg.cancelled) {
+      enterNamespace(seg, ns, owner);
+      push(seg, node.held(at), owner);
+      return null;
+    }
+    const blocker = runInPlace(seg, node.held(at), owner);
+    if (blocker !== null || !takeBack(seg, flow)) return blocker;
+    at = node.pour(put, seg, at + 1, frame, ctx, false);
+    if (at < 0) return null;
+    flow.at = at + 1;
+  }
 }
 
 function stepElement(seg, tag, props, children, owner) {
@@ -701,7 +751,7 @@ function stepComponent(seg, node, owner, attempts) {
   let result;
   try {
     // In its frame for its code after an `await` too (an async component).
-    result = _runComponentAsync(frame, () => node.tag(_componentProps(node)));
+    result = _runComponentAsync(frame, callComponent, node);
   } catch (error) {
     seg.key = outer;
     if (isThenable(error)) return suspend(seg, node, owner, attempts, [children, resources], error);
@@ -709,7 +759,8 @@ function stepComponent(seg, node, owner, attempts) {
   } finally {
     _endComponentSSR(frame);
   }
-  push(seg, new ComponentEnd(frame, outer), frame);
+  const end = new ComponentEnd(frame, outer);
+  push(seg, end, frame);
   if (isThenable(result)) {
     const awaited = mark(AWAITED, { frame, failed: false, value: undefined, error: undefined, owner, row: openRow(seg, owner) });
     push(seg, awaited, frame);
@@ -718,8 +769,24 @@ function stepComponent(seg, node, owner, attempts) {
       (error) => { awaited.failed = true; awaited.error = error; },
     );
   }
-  push(seg, result, frame);
-  return null;
+  if (inPlace >= INLINE_DEPTH) {
+    push(seg, result, frame);
+    return null;
+  }
+  const blocker = runInPlace(seg, result, frame);
+  if (blocker === null && takeBack(seg, end)) componentEnded(seg, end);
+  return blocker;
+}
+
+// A component's output is finished: a hydration key it never placed goes
+// back to the one it was handed (the component's own output had none).
+function componentEnded(seg, end) {
+  if (seg.key === end.frame._ownerPath) seg.key = end.outer;
+}
+
+// A component vnode's call, which stepComponent makes in its frame.
+function callComponent(node) {
+  return node.tag(_componentProps(node));
 }
 
 // Something suspended: wait for it, then run the same node again in place.
@@ -827,7 +894,7 @@ function detach(seg, blocker) {
 
   const r = seg.r;
   const scope = seg.scopes[index];
-  const id = `${r.idPrefix}${r.nextId++}`;
+  const id = boundaryId(r);
   // Its options decide their marks on the select scope it opened in, the one
   // the options after it use too: a value names one option however the page
   // streams (one the boundary opens itself goes with it). The fallback renders
@@ -1354,6 +1421,13 @@ function randomIdPart() {
   return words[0].toString(36) + words[1].toString(36);
 }
 
+// A boundary's id: the render's prefix, its random part, drawn when the
+// render detaches its first boundary, and a count.
+function boundaryId(r) {
+  if (r.idRandom === null) r.idRandom = randomIdPart();
+  return `${r.idPrefix}${r.idRandom}-${r.nextId++}`;
+}
+
 /** The validated idPrefix option. @param {unknown} idPrefix */
 function idPrefixOf(idPrefix) {
   if (idPrefix === undefined) return 'wb';
@@ -1395,7 +1469,9 @@ function startRender(vnode, ctx, options, document) {
     document,
     buffered: !!document.buffered,
     onError: options.onError || defaultOnError,
-    idPrefix: `${idPrefix}${randomIdPart()}-`,
+    idPrefix,
+    /** @type {string | null} */
+    idRandom: null,
     nextId: 0,
     sent: new Set(),
     pending: 0,

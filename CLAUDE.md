@@ -179,7 +179,7 @@ Each page load that connects is a session (`s1`, `s2`, …) with its own ids, ev
 
 **`<!--fn-->` in DOM output**: markers around reactive function children, whose effects take part in the dependency graph.
 
-**`<!--hot-->` in DOM output (dev server)**: markers around each instance of a component the dev server can replace when its file is saved. A saved edit rebuilds the instances between them in place; their component ids change.
+**`<!--hot-->` in DOM output (dev server)**: markers around an instance of a component the dev server can replace when its file is saved, where its output is more than one element or a region, a list row or a component's output of several nodes holds it. An instance that renders one element placed in an element has none, as in production, and `<Comp />` is that element. A saved edit rebuilds the instances in place with the state of their `signal()`/`useState` calls while those calls are unchanged; their component ids change.
 
 **`what_signal_trace`**: each write shows `by` (the effect running when it wrote; absent for a write from an event handler or `what_set_signal`) and `ran` (the effects it re-ran).
 
@@ -224,7 +224,7 @@ Read-only, safe to call in parallel: `what_connection_status`, `what_errors`, `w
 5. **`what_look` before `what_screenshot`**: 10x cheaper, usually sufficient
 6. **`what_signals` with `filter` and `named_only: true`**: never dump all signals unfiltered
 7. **`what_lint` before saving**: the project's own lint rules plus a real compile, offline
-8. **Re-fetch ids after state changes**: component ids change on remount (a hot update rebuilds the components it changed: `what_events {types: ["hmr"]}` lists them), all ids on reload
+8. **Re-fetch ids after state changes**: component ids change on remount (a hot update rebuilds the components it changed, and a React file's Fast Refresh renders them again: `what_events {types: ["hmr"]}` lists both), all ids on reload
 9. **`what_set_signal` can cascade**: its `events`, `what_snapshot` diff or `what_events` shows the full impact
 
 ### Troubleshooting

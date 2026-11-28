@@ -12,6 +12,10 @@ It is used two ways:
   (`<BarChart data={rows()} />`). Only the files that import `react` or call a
   React package's hook are React code. Rules:
   [packages/react-compat/MIXED.md](packages/react-compat/MIXED.md).
+  `reactCompat({ translate: true })` also compiles the components of your
+  React files as native What components where they behave as React's, and
+  keeps the others on what-react, per component (MIXED.md, "Translate
+  mode").
 - **Full compat** (`reactCompat()` alone): every JSX file is React code and
   the whole app runs on what-react.
 
@@ -307,11 +311,11 @@ React bindings, and everything else not in the tables above.
 
 | What | Why |
 |---|---|
-| react-three-fiber, react-konva, ink, @react-pdf/renderer, anything built on `react-reconciler` | They bring their own renderer and drive it through React's reconciler package, which what-react does not implement. |
 | React Server Components and packages that need them (`server-only`, the Next.js app router) | what-react is a client runtime. |
 | `react-dom/server` | String and stream rendering from `what-react/dom/server`. The aliases include `server.browser`, `server.node` and `server.edge`. |
 | `react-dom/static` | `prerender` from `what-react/dom/static` waits for Suspense and returns a `prelude` stream. |
-| Packages that read React's internals (`__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE`, fibers on DOM nodes, React DevTools hooks) | There are no fibers. The React 18 internals object exists with empty dispatchers only. |
+| Packages that read React's internals (`__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE`, fibers on DOM nodes, React DevTools hooks) | There are no fibers on DOM nodes and no DevTools hooks. The React 18 internals object exists with empty dispatchers only. A renderer's context bridge reads a fiber view (Custom renderers, below). |
+| react-konva 19 | It checks `React.version` for 19.3 and refuses the 18.3.1 what-react reports, before it renders. |
 
 ## What the matrix found, by cause
 
@@ -431,16 +435,64 @@ explanation of three messages (`ERR_HOOK_OUTSIDE_RENDER` and the two of the
 update-loop guard): each keeps its first sentence (and the error its code,
 whose fix what-core's error catalogue has); development shows them whole.
 
+## Custom renderers (`react-reconciler`)
+
+A renderer for a host that is not the DOM hands its host config to
+`react-reconciler`. `reactCompat()` aliases `react-reconciler` (and
+`react-reconciler/constants`) to `what-react/reconciler`, whose components
+are what-react's: the same hooks, scheduler, effects, Suspense, error
+boundaries, refs and transitions as in the page, rendered into the host
+config's instances in React 19's mutation mode. A package that bundles its
+own copy of React's reconciler instead of importing it (react-three-fiber
+9 does, and @react-pdf/reconciler) gets what-react's: the plugin rewrites
+the copy's factory to hand its host config over
+(`src/reconciler-transform.js`).
+
+Context reaches into a renderer's root as it does with React: through
+its-fine's bridge (react-three-fiber's `<Canvas>`), which walks React's
+fiber tree from the component that renders the canvas up to its providers.
+what-react has a read-only view of that tree for it (`src/fibers.js`): a
+class's `this._reactInternals`, a root's `current`, each fiber's `child`,
+`sibling`, `return`, `type`, `stateNode` and hook list.
+
+Run on React 19.3.1 (the control) and on what-react, with the same checks
+(`packages/react-compat/test/reconciler-packages.mjs`, fixture
+`test/fixtures/reconciler`):
+
+| Package | Version | Checks |
+|---|---|---|
+| ink, with ink-testing-library | 8.0.0, 4.0.0 | A counter driven by `useInput` (stdin), and a list that grows, reorders and shrinks, read from `lastFrame()` |
+| @react-pdf/renderer | 4.9.2 | `renderToBuffer` of a document with state and a list: the text is in the PDF's content streams |
+| @react-three/fiber, with @react-three/test-renderer | 9.8.2, 9.1.1 | A scene graph with state, `useFrame`, a ref to the three.js mesh, a pointer event, an update that keeps the object; a list with context and `useThree`; Suspense content hidden (`visible = false`) and shown |
+| @react-three/fiber in Chromium | 9.8.2, three 0.187.0 | `<Canvas>` with real WebGL, in a production build and in Vite's dev server (which pre-bundles it): the pixels show the color a DOM context gives, the color after a DOM button changes it (its-fine's bridge), and after a click on the mesh sets state in the scene; `useFrame` runs; the mesh's ref is the three.js object; no page errors |
+
 ## What an app carries
 
 Production builds through Vite, gzip, as `npm run check:size` measures them
 (Node 22.13.1), beside what React 19.3.1 ships for the same app:
 
-| Scenario | what-react now | at `90c91c40` | React 19.3.1 |
-|---|---|---|---|
-| `react-counter`: a counter, `reactCompat()` alone | 16,379 B | 22,160 B | 67,599 B |
-| `mixed-recharts`: a native What page that draws a recharts chart; the chunk that holds what-core and what-react, recharts' own code apart | 24,412 B | 29,074 B | 67,383 B (React and ReactDOM) |
-| `mixed-hydrate`: a native page with one React island, hydrating | 44,027 B | 44,964 B | (none) |
+| Scenario | what-react now (`033a2656`) | at `4c10ba18` | at `90c91c40` | React 19.3.1 |
+|---|---|---|---|---|
+| `react-counter`: a counter, `reactCompat()` alone | 18,751 B | 16,379 B | 22,160 B | 67,599 B |
+| `mixed-recharts`: a native What page that draws a recharts chart; the chunk that holds what-core and what-react, recharts' own code apart | 31,162 B | 24,412 B | 29,074 B | 67,383 B (React and ReactDOM) |
+| `mixed-hydrate`: a native page with one React island, hydrating | 48,460 B | 44,027 B | 44,964 B | (none) |
+
+The bytes since `4c10ba18` pay for React behaviour the counter gets whether
+it uses it or not: React 19's head resources (a `<title>`, `<meta>` or
+precedence stylesheet recognised, hoisted and deduplicated, and its
+metadata kept up to date; about 1,130 B), events delegated from each root
+and portal (about 870 B), and the urgent path's hand-off to the background
+renderer, with commits that remove before they insert (about 300 B).
+`mixed-recharts` carries every export, because recharts reads React through
+its namespace: the background renderer for transitions (about 2.7 kB of
+its +6,750 B), the hidden-content walk, and the rest. `mixed-hydrate` adds
+positional `useId` ids, the streamed-boundary claim, and the adoption of
+the React elements a native component or a hole places. The background
+renderer, the hidden-content walk, `Profiler`'s timing, the explicit hints
+and the standalone server renderer are left out of an app that uses no
+transition API (and no class with `getSnapshotBeforeUpdate`), no
+`Suspense`, no `Profiler`, no hint and no server render, and Fast Refresh
+adds nothing to a production build.
 
 `node benchmark/size/why.mjs <scenario>` lists what is in a scenario's
 bundle, declaration by declaration, with what keeps each one there.
@@ -501,6 +553,36 @@ one React component per row is 1.29 times an all-native one (1.27 before;
 1.31 and 1.31 in the earlier run).
 
 ## Known limitations
+
+- **Custom renderers (`react-reconciler`).** What differs from React's
+  reconciler:
+  - A commit's removals run with its mutations, after the placements and
+    updates of the same commit (React removes first), as in what-react's
+    DOM renderer. `detachDeletedInstance` runs in the passive phase, as in
+    React.
+  - An update is rendered and applied to the host in one pass:
+    `prepareForCommit` comes before the commit's first change, which can be
+    before a later component's `createInstance`. `resetAfterCommit` comes
+    once the commit's changes are done (content a boundary hides
+    included), before refs attach and layout effects run, as in React.
+  - `updateContainer` on a legacy root renders at once (React 18's legacy
+    mode, which renderers made for it rely on: @react-pdf/renderer picks
+    its React 18 build, since what-react reports 18.3.1). React 19
+    schedules it; a concurrent root's `updateContainer` is scheduled here
+    too, with the page's updates.
+  - Persistence mode (`supportsMutation: false`, React Native's Fabric) is
+    refused with `ERR_RECONCILER_PERSISTENCE`; hydration
+    (`createHydrationContainer`) and the test selectors API
+    (`findAllNodes` and the rest) are not there. `onRecoverableError` is
+    never called, and `injectIntoDevTools` does nothing.
+  - A DOM node, a react-dom portal or a native What component inside a
+    renderer's tree is `ERR_RECONCILER_CHILD`; a function child renders
+    nothing, with a development warning, as in React.
+  - The fiber view is read-only and has no alternate tree (`alternate` is
+    null); it is made as it is read, so a fiber object a package keeps
+    shows the instance's state at the time of each read.
+  - `commitMount` of an element that mounts inside a hidden `<Activity>`
+    does not run when it shows.
 
 - **Transitions.** A transition's updates (`startTransition`,
   `useTransition`, `useDeferredValue`'s background render) render in the
@@ -739,9 +821,8 @@ one React component per row is 1.29 times an all-native one (1.27 before;
   on, with an error in the console and no update lost, so the page stays
   responsive (React's scheduler yields the same way). Updates made in
   separate tasks are never counted, however fast they come.
-- **What Fast Refresh does not do.** A tree that an error no boundary caught
-  emptied outside an edit (a click) stays empty after the next save: reload.
-  A component exported as `export default () => …` has no name, so its file
+- **What Fast Refresh does not do.** A component exported as
+  `export default () => …` has no name, so its file
   is not a refresh boundary and the files that import it take the update
   (React's rule too). A `lazy()` in an edited file keeps the component it
   loaded. A class component always mounts fresh, as in React.
@@ -771,6 +852,12 @@ npm run test:browser:matrix -- --serve=ssr  # a production server build, hydrate
 
 # Mixed mode end to end: production build, dev server, server render and hydration
 npm run test:browser:mixed
+
+# Custom renderers (react-reconciler) on React and on what-react: ink,
+# @react-pdf/renderer and react-three-fiber in Node, react-three-fiber's
+# <Canvas> in Chromium. Install the fixture's packages once.
+npm ci --prefix packages/react-compat/test/fixtures/reconciler
+npm run test:reconciler
 ```
 
 CI runs the three as the `react-matrix` job, one leg per `--serve`

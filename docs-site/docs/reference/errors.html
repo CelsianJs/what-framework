@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Error codes · What Framework</title>
-  <meta name="description" content="Every code in the What Framework error catalogue, with the suggestion and worked example for each of the 83 codes.">
+  <meta name="description" content="Every code in the What Framework error catalogue, with the suggestion and worked example for each of the 86 codes.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -64,7 +64,7 @@
       <div class="content-wrapper">
         <div class="content-inner">
           <h1>Error codes</h1>
-          <p class="subtitle">Every code in What's error catalogue, all 83 of them: 46 errors and 37 warnings.</p>
+          <p class="subtitle">Every code in What's error catalogue, all 86 of them: 48 errors and 38 warnings.</p>
 
           <p>Each code carries a suggestion and a worked example. The same catalogue backs
           the <code>what_errors</code> MCP tool, so an agent debugging your app reads exactly
@@ -121,6 +121,7 @@
             <li><a href="#ERR_NESTED_FLUSH_SYNC">ERR_NESTED_FLUSH_SYNC</a></li>
             <li><a href="#ERR_NO_SECURE_RANDOM">ERR_NO_SECURE_RANDOM</a></li>
             <li><a href="#ERR_NO_VNODE_RENDERER">ERR_NO_VNODE_RENDERER</a></li>
+            <li><a href="#ERR_NOT_TRANSLATED">ERR_NOT_TRANSLATED</a></li>
             <li><a href="#ERR_OPTIMISTIC_OUTSIDE_TRANSITION">ERR_OPTIMISTIC_OUTSIDE_TRANSITION</a></li>
             <li><a href="#ERR_ORPHAN_EFFECT">ERR_ORPHAN_EFFECT</a></li>
             <li><a href="#ERR_PAGE_NO_DEFAULT_EXPORT">ERR_PAGE_NO_DEFAULT_EXPORT</a></li>
@@ -131,6 +132,8 @@
             <li><a href="#ERR_PROP_READ_ONCE">ERR_PROP_READ_ONCE</a></li>
             <li><a href="#ERR_QUERY_OUTSIDE_RENDER">ERR_QUERY_OUTSIDE_RENDER</a></li>
             <li><a href="#ERR_REBUILT_COMPONENT">ERR_REBUILT_COMPONENT</a></li>
+            <li><a href="#ERR_RECONCILER_CHILD">ERR_RECONCILER_CHILD</a></li>
+            <li><a href="#ERR_RECONCILER_PERSISTENCE">ERR_RECONCILER_PERSISTENCE</a></li>
             <li><a href="#ERR_REDIRECT_CYCLE">ERR_REDIRECT_CYCLE</a></li>
             <li><a href="#ERR_REDIRECT_NOT_CAUGHT">ERR_REDIRECT_NOT_CAUGHT</a></li>
             <li><a href="#ERR_RUNTIME">ERR_RUNTIME</a></li>
@@ -828,6 +831,32 @@ import { mount } from 'what-framework';
 const App = () =&gt; &lt;p&gt;Hello&lt;/p&gt;;
 mount(&lt;App /&gt;, document.body);</code></pre>
 
+          <h2 id="ERR_NOT_TRANSLATED">ERR_NOT_TRANSLATED</h2>
+          <p class="subtitle">[what-react] &lt;component&gt; stays a React component on what-react: reason.</p>
+          <p><span class="badge badge-warning">warning</span></p>
+          <p>With `reactCompat({ translate: true })`, the function components of the app's React files compile to native What components that run once, where the result behaves as React's: state is an accessor read where it is used, a value the body derives is a memo, props are read live, and useEffect, useLayoutEffect, useMemo and useCallback keep their deps. A component the compiler cannot show to behave the same stays a React component, rendered by what-react, and keeps React's rules and speed; the rest of its file is translated. What keeps one: a hook it does not translate (a React package's, useSyncExternalStore, useTransition, useImperativeHandle, a custom hook of another file), a `let` assigned again while it renders, a statement that runs while it renders (`console.log(…)`, `items.push(…)`), state set while it renders, `ref.current` read while it renders, `this`, a tag held in a value (`&lt;Icon /&gt;` with `Icon` a prop), `forwardRef()`, `memo()` with a comparison function, an event handler that builds JSX, and an effect that hands on a function of the component (a listener, an interval) that reads a value missing from its deps, whose React closure keeps the old value. Rewrite the construct the reason names if the component is on a hot path, or leave it: a component that stays React works as it did.</p>
+<pre><code>// vite.config.js: reactCompat({ translate: true })
+import { useState } from 'react';
+
+// Bad - stays React: the body pushes to a value while it renders:
+function Tags({ items }) {
+  const shown = [];
+  for (const item of items) shown.push(&lt;li key={item}&gt;{item}&lt;/li&gt;);
+  return &lt;ul&gt;{shown}&lt;/ul&gt;;
+}
+
+// Good - translated: the same list, derived where it renders:
+function Tags({ items }) {
+  return &lt;ul&gt;{items.map((item) =&gt; &lt;li key={item}&gt;{item}&lt;/li&gt;)}&lt;/ul&gt;;
+}
+
+// Good - translated: state read where it is used, a derived value:
+function Counter({ step }) {
+  const [count, setCount] = useState(0);
+  const label = `${count} clicks`;
+  return &lt;button onClick={() =&gt; setCount(count + step)}&gt;{label}&lt;/button&gt;;
+}</code></pre>
+
           <h2 id="ERR_OPTIMISTIC_OUTSIDE_TRANSITION">ERR_OPTIMISTIC_OUTSIDE_TRANSITION</h2>
           <p class="subtitle">addOptimistic() was called outside a transition, so the optimistic value drops at once instead of lasting until the action finishes.</p>
           <p><span class="badge badge-warning">warning</span> Raised by <code>what-core</code>.</p>
@@ -1013,6 +1042,34 @@ const counts = computed(() =&gt; countByKind(query.data()));
     &lt;Chart counts={counts()} /&gt;
   &lt;/Show&gt;
 &lt;/div&gt;</code></pre>
+
+          <h2 id="ERR_RECONCILER_CHILD">ERR_RECONCILER_CHILD</h2>
+          <p class="subtitle">[what-react] A custom renderer's tree cannot render what.</p>
+          <p><span class="badge badge-error">error</span> Raised by <code>what-react</code>.</p>
+          <p>A renderer built on react-reconciler (react-three-fiber, ink, @react-pdf/renderer) holds its own host's elements, texts and React components. A DOM node, a react-dom portal or a native What component has no place in a 3D scene or a terminal. Render it beside the renderer's root, outside &lt;Canvas&gt;, or with the renderer's own way into the page (drei's &lt;Html&gt; for react-three-fiber).</p>
+<pre><code>// Bad: a native What component inside the scene
+&lt;Canvas&gt;
+  &lt;Score /&gt;
+&lt;/Canvas&gt;
+
+// Good: beside the canvas, in the page
+&lt;&gt;
+  &lt;Canvas&gt;
+    &lt;Ship /&gt;
+  &lt;/Canvas&gt;
+  &lt;Score /&gt;
+&lt;/&gt;</code></pre>
+
+          <h2 id="ERR_RECONCILER_PERSISTENCE">ERR_RECONCILER_PERSISTENCE</h2>
+          <p class="subtitle">[what-react] This renderer uses persistence mode (supportsMutation: false), which what-react's react-reconciler does not support.</p>
+          <p><span class="badge badge-error">error</span> Raised by <code>what-react</code>.</p>
+          <p>what-react's react-reconciler renders in mutation mode, which React DOM, ink, react-three-fiber, react-konva and @react-pdf/renderer use. A renderer whose host config sets supportsMutation to false and supportsPersistence to true (React Native's Fabric) needs React's own reconciler: leave `react` and `react-reconciler` unaliased for it.</p>
+<pre><code>// A host config what-react can drive: mutation mode
+const reconciler = createReconciler({
+  supportsMutation: true,
+  createInstance: (type, props) =&gt; ({ type, props, children: [] }),
+  appendChild: (parent, child) =&gt; parent.children.push(child),
+});</code></pre>
 
           <h2 id="ERR_REDIRECT_CYCLE">ERR_REDIRECT_CYCLE</h2>
           <p class="subtitle">[what-router] Redirect loop (kind): cycle. Guards of: guards.</p>

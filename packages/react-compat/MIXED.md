@@ -188,6 +188,149 @@ in place.
 A What signal read while a React component renders re-renders that component
 when it changes, so React files can read native state directly.
 
+## Translate mode
+
+`reactCompat({ translate: true })` compiles the function components of the
+app's React files as native What components, which run once, where the
+result behaves as React's. A component it cannot show to behave the same
+stays a React component on what-react, as in a React file without it: the
+choice is per component, so a file can hold both. `translate` also takes
+the files it applies to, as the `react` option does
+(`translate: ['src/screens/']`).
+
+```js
+// vite.config.js
+export default defineConfig({ plugins: [what(), reactCompat({ translate: true })] });
+```
+
+```jsx
+// src/Counter.jsx: a React file, compiled as a native What component
+import { useState, useEffect } from 'react';
+
+export function Counter({ step }) {
+  const [count, setCount] = useState(0);
+  const label = `${count} clicks`;
+  useEffect(() => { document.title = label; }, [label]);
+  return <button onClick={() => setCount(count + step)}>{label}</button>;
+}
+```
+
+What it compiles that to, in React's terms:
+
+- **State.** `count` is What's accessor, and each read of it is a call
+  where it stands, so `{label}` is a binding and a click updates that one
+  text node. The setter is What's: a value or an updater, `Object.is`
+  equality, and the DOM updates when the task's microtasks run, as React's
+  do.
+- **Values the body derives.** A `const` that reads state, a prop, context
+  or another such value (`const total = count * 2`, `const { name } =
+  user`, `items.filter(…)`) is a lazy memo read where it is used. A
+  destructured prop is read as `props.<key>` where it is used, defaults
+  included.
+- **Branches.** An early return or a returned conditional on those values
+  follows them (the compiler's branch lowering, GOTCHAS.md section 12).
+- **Hooks with deps.** `useEffect` and `useLayoutEffect` run again, and
+  `useMemo` and `useCallback` compute again, only when a dependency changes
+  by `Object.is`, as React's do. Without deps a memo follows what it reads,
+  and an effect runs again when a value it read changes.
+- **Functions React would call later** (an event handler, an effect, a
+  callback) see the values of the render they came from: each reads the
+  values it uses when it starts, and what it makes (a timer's callback, a
+  promise's continuation, the cleanup an effect returns) reads those.
+  `setCount(count + 1)` twice in one handler adds one, a timeout reads the
+  count of the click, and a cleanup undoes what its run did. A function that
+  renders (JSX, a row of `.map()`) reads them where they are used.
+- **useRef, useContext, useReducer, useId** are What's, and so is a custom
+  hook the file declares, with the components that call it: its arguments
+  are handed to it as accessors and its result is one. `useContext` reads a
+  React context from the nearest React provider above (a provider in a React
+  tree, or in a translated component's JSX) and follows it.
+- **memo()** around a translated component is dropped: it renders once.
+- **Host elements** keep React's DOM rules: a `style` number is pixels
+  (React's unitless properties excepted), `strokeWidth` on an SVG element is
+  `stroke-width`, `onFocus` and `onBlur` bubble with React's types, a
+  callback ref's cleanup runs (or the ref is called with `null`) when the
+  element goes, and a handler handed in (a prop, a React package's
+  callback) gets React's event methods (`isPropagationStopped`,
+  `isDefaultPrevented`, `persist`, `nativeEvent`).
+
+A translated component works in both directions with React code. React code
+that renders it (an element of it, by value, `memo()` of it, on the server
+and while hydrating) mounts it once as a native component, keeps its state
+and hands it each render's props in place. JSX of a translated component
+whose tag is React's (a package's component, a component of the file that
+stays React, a React context's provider) is a React island, as in a native
+file; the `children` it hands such a tag are built where React mounts them,
+so the native components among them find the React context around them.
+Another file imports a translated component as a native one: a native file
+renders it without an island. An error an effect or a reducer of a
+translated component throws inside a React tree goes to the React error
+boundary above, and React's `flushSync` shows a native component's new
+props before it returns.
+
+What keeps a component on what-react, and the reason a development build
+reports for it (`ERR_NOT_TRANSLATED` with the construct's location, on the
+page and in `what_errors`):
+
+- a hook it does not translate: a React package's (`useForm()`), a custom
+  hook of another file, `useSyncExternalStore`, `useTransition`,
+  `useDeferredValue`, `useImperativeHandle`, `useOptimistic`,
+  `useActionState`, `use`, `useInsertionEffect`, `useEffectEvent`;
+- a call of React's own API in it (`createPortal`, `cloneElement`,
+  `Children.map`, `startTransition`, `flushSync`), which works on React's
+  elements and tree;
+- a `let` assigned again while it renders, a statement that runs while it
+  renders (`console.log(…)`, `items.push(…)`, a loop), state set while it
+  renders, a `ref.current` read while it renders, `this`, `arguments`;
+- a tag held in a value (`<Icon />` with `Icon` a prop);
+- `forwardRef()`, and `memo()` with a comparison function;
+- an event handler that builds JSX;
+- a ternary that switches between two `<input>` (or `<textarea>`,
+  `<select>`) elements in one place, which React keeps as one element;
+- an effect, memo or callback with deps that hands on a function of the
+  component (a listener, an interval) that reads a value missing from those
+  deps: React's keeps the value of the render that made it;
+- JSX that what-compiler does not compile as React renders it (a static
+  `data:` URL, a `<tr>` written straight in a `<table>`): the reason quotes
+  what-compiler's code (`ERR_UNSAFE_STATIC_MARKUP`,
+  `ERR_INVALID_HTML_NESTING`).
+
+Measured on 2026-11-28 (Chromium): the React-habit suite passes 16 of 16
+patterns in translate mode with every component translated, where swapping
+the import to native What passes 3. The unmodified js-framework-benchmark
+React app scores 1.45 (script time, geomean against vanilla JS) in translate
+mode, against 1.44 for native What with a component per row, 1.33 for
+native What with the rows inline, 3.32 on what-react and 5.53 on React 19.
+
+What is not the same as React:
+
+- A function a component keeps from an earlier render (a callback a child
+  stored in a ref, a listener an effect with `[]` registered from a
+  function the component declares when that function's values are in the
+  deps) reads the latest values: React's stale closure, where it does not
+  matter for the result, is not kept. The shapes where it does are kept on
+  what-react (above).
+- An effect without deps runs again when a value it read changes, not after
+  every render; a translated component has no renders to count.
+- `useLayoutEffect` runs with the passive effects, in the order they are
+  written, before the browser paints; React runs every layout effect of a
+  commit before any passive one.
+- `useCallback` returns the same function for the component's life, which
+  calls the callback of the latest deps; React returns a new one when they
+  change, so an effect that lists it runs again there.
+- An inline callback ref is called once; React calls it again on every
+  render, with `null` and then the element.
+- In the dev server an edit to a file that has translated components
+  reloads the page (Fast Refresh is for React files that translate
+  nothing).
+- A component exported as `export default () => …` or
+  `export default function () {}` has no name: it is not translated.
+
+Tests: `test/translate.test.js` (the rules above, kept components and their
+reasons, both directions, server rendering and hydration),
+`test/matrix-browser.mjs --translate` (the 40 package fixtures with their
+own components translated).
+
 ## Context
 
 React context crosses native layers: a React component inside a native
@@ -447,6 +590,13 @@ renders again with the new code.
   renders it again. An error boundary that caught an error (after an edit or
   not) is mounted again by the next save, so it tries its children again
   with the new code.
+- A render error no boundary catches outside an edit (a click) empties the
+  React tree that was rendering, as React's does; the next save renders it
+  again, with the state its components kept, and a first render that threw
+  at the top of a root renders on the next save too.
+- Each refresh is a hot update in the devtools: `what_events { types:
+  ["hmr"] }` lists it as `fast refresh` with the components that rendered
+  again with their state, those mounted fresh, and what failed.
 
 The plugin registers each component of a React file under its file and name,
 with the hooks it calls (`src/refresh-transform.js`), and adds the module's
@@ -651,8 +801,7 @@ dev server, in Chromium, WebKit and Firefox).
 - In development an edit to a React file is a hot update (Fast Refresh,
   above). A change to what makes a file a React file or a native one
   (removing its `react` import, a re-export other files' tags depend on)
-  reloads the page. Fast Refresh does not bring back a React tree that an
-  error no boundary caught emptied outside an edit (a click): reload. A
+  reloads the page. A
   component exported as `export default () => …` or
   `export default function () {}` has no name to be found by, so its file is
   not a refresh boundary and its importers take the update (React's rule
@@ -661,8 +810,9 @@ dev server, in Chromium, WebKit and Firefox).
 - In development a saved edit to a native file is applied in place, as in an
   app with no React file (what-compiler's README, "Hot replacement"): each
   instance of a native component whose code changed is built again where it
-  stands, inside a React tree too, and the React components and islands
-  around it keep their state and their nodes. what-compiler leaves a React
+  stands, with its own state while its state calls are unchanged, inside a
+  React tree too, and the React components and islands around it keep their
+  state and their nodes. what-compiler leaves a React
   file's output alone (it carries what-react's marker), so a native edit
   never touches a React file.
 - Inside a React tag the cost is React's; outside, What's.
@@ -720,6 +870,12 @@ dev server, in Chromium, WebKit and Firefox).
   out of pre-bundling; its CommonJS dependencies then have to be in
   `optimizeDeps.include`, as Vite's documentation says for any excluded
   package.
+- A renderer built on `react-reconciler` (react-three-fiber's `<Canvas>`,
+  ink) renders React components into its own host, and a native What
+  component has no place there: one inside the renderer's tree (a native
+  file's component in a `<Canvas>`) is `ERR_RECONCILER_CHILD`. Place it
+  beside the renderer's root. The renderer itself works in a React file of
+  a mixed app as in full compat (REACT-COMPAT.md, "Custom renderers").
 
 ## How it works
 

@@ -1,0 +1,246 @@
+/**
+ * What a React component translate mode made native calls (translate.js,
+ * MIXED.md "Translate mode"): React's deps and context on What's engine.
+ * Re-exported by what-react/mixed; an app that translates nothing does not
+ * import them.
+ */
+
+import { signal, computed, effect, untrack, useEffect, onCleanup } from 'what-core';
+import { _contextOf } from 'what-core/internal';
+import { _hostInstance, _effectError } from './runtime.js';
+import { unitless } from './markup.js';
+
+// React's comparison of two deps arrays: the same length, each `Object.is`.
+function sameDeps(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
+}
+
+/**
+ * useEffect and useLayoutEffect with React's deps. `deps` is a function that
+ * returns the deps array (`() => [count(), props.id]`), null for `[]` (one
+ * run), or undefined (no array: a run whenever a value the callback read
+ * changes). The callback runs untracked when the deps change by `Object.is`,
+ * after the previous run's cleanup, in What's user phase.
+ * @param {() => any} fn
+ * @param {(() => any[]) | null} [deps]
+ */
+export function _$effect(fn, deps) {
+  // Inside a React tree, an error the callback throws goes to React's error
+  // boundary above, as a React effect's does.
+  const host = _hostInstance();
+  if (host !== null) {
+    const run = fn;
+    fn = () => {
+      try {
+        return run();
+      } catch (error) {
+        // Once What's flush is done: the boundary renders in a commit of its own.
+        queueMicrotask(() => _effectError(host, error));
+        return undefined;
+      }
+    };
+  }
+  if (deps === null) return useEffect(fn, []);
+  if (deps === undefined) return useEffect(fn);
+  /** @type {any[] | null} */
+  let last = null;
+  let version = 0;
+  const changed = computed(() => {
+    const next = deps();
+    if (last === null || !sameDeps(last, next)) {
+      last = next;
+      version++;
+    }
+    return version;
+  });
+  useEffect(() => {
+    changed();
+    return untrack(fn);
+  });
+}
+
+/**
+ * useMemo with React's deps, as the function a computed() evaluates: `fn`
+ * runs again, untracked, only when the deps change by `Object.is`.
+ * @template T
+ * @param {() => T} fn
+ * @param {() => any[]} deps
+ * @returns {() => T}
+ */
+export function _$memo(fn, deps) {
+  /** @type {any[] | null} */
+  let last = null;
+  /** @type {any} */
+  let value;
+  return () => {
+    const next = deps();
+    if (last === null || !sameDeps(last, next)) {
+      last = next;
+      value = untrack(fn);
+    }
+    return value;
+  };
+}
+
+/**
+ * useCallback with React's deps: `make` returns the callback of the render
+ * where the deps last changed (it reads the values it uses when it is made),
+ * made again when they change. The function returned is the same one each
+ * time and calls the latest; a binding that calls it while it renders runs
+ * again when that changes, as React renders with the new callback.
+ * @param {() => Function} make
+ * @param {() => any[]} deps
+ */
+export function _$callback(make, deps) {
+  /** @type {any[] | null} */
+  let last = null;
+  /** @type {any} */
+  const current = signal(null);
+  effect(() => {
+    const next = deps();
+    if (last === null || !sameDeps(last, next)) {
+      last = next;
+      const made = untrack(make);
+      current(() => made);
+    }
+  });
+  /** @this {unknown} */
+  return function (...args) {
+    return current().apply(this, args);
+  };
+}
+
+/**
+ * useContext: the context's value as an accessor. A What context (made by
+ * what-core's createContext) is read from the What providers above; a React
+ * context from the nearest provider in the React tree this native code
+ * renders in (a translated component inside a React island or tree), and the
+ * accessor follows the provider's value.
+ * @param {any} context
+ * @returns {() => any}
+ */
+export function _$context(context) {
+  if (typeof context === 'function') {
+    const map = _contextOf(context);
+    if (map === null) return () => context._defaultValue;
+    /** @type {any} */
+    const held = map.get(context);
+    return held && held._signal ? () => held() : () => held;
+  }
+  for (let p = /** @type {any} */ (_hostInstance()); p != null; p = p.parent) {
+    const provided = p._ctxProvided;
+    if (provided != null && provided.has(context)) {
+      const signals = p._ctxSignals ?? (p._ctxSignals = new Map());
+      let held = signals.get(context);
+      if (held === undefined) {
+        held = signal(provided.get(context));
+        signals.set(context, held);
+      }
+      const read = held;
+      return () => read();
+    }
+  }
+  return () => context._defaultValue;
+}
+
+/**
+ * A `style` value as React writes it: a number is pixels, except for React's
+ * unitless properties, custom properties and 0.
+ * @param {any} value
+ */
+export function _$style(value) {
+  if (value == null || typeof value !== 'object') return value;
+  /** @type {Record<string, any>} */
+  let out = value;
+  for (const key in value) {
+    const v = value[key];
+    if (typeof v !== 'number' || v === 0 || key[0] === '-' || unitless(key)) continue;
+    if (out === value) out = { ...value };
+    out[key] = v + 'px';
+  }
+  return out;
+}
+
+// React's SyntheticEvent methods, given to a DOM event once.
+const SYNTHETIC = Symbol.for('what-react.synthetic');
+/** @param {any} e */
+function synthetic(e) {
+  if (e == null || typeof e !== 'object' || e[SYNTHETIC] === true) return e;
+  Object.defineProperties(e, {
+    [SYNTHETIC]: { value: true },
+    nativeEvent: { value: e.nativeEvent ?? e, configurable: true, writable: true },
+    persist: { value() {}, configurable: true },
+    isDefaultPrevented: { value() { return e.defaultPrevented; }, configurable: true },
+    isPropagationStopped: { value() { return e.cancelBubble; }, configurable: true },
+  });
+  return e;
+}
+
+/**
+ * An event handler of a translated component's host element that hands its
+ * event on (a prop, a React package's callback): called with the DOM event
+ * carrying React's SyntheticEvent methods (`persist`, `isDefaultPrevented`,
+ * `isPropagationStopped`, `nativeEvent`); `type`, React's for a focusin or
+ * focusout handler of onFocus or onBlur (`focus`, `blur`).
+ * @param {any} fn
+ * @param {string} [type]
+ */
+export function _$handler(fn, type) {
+  if (typeof fn !== 'function') return fn;
+  if (type === undefined) {
+    /** @this {unknown} */
+    return function (/** @type {any} */ e) {
+      return fn.call(this, synthetic(e));
+    };
+  }
+  // A focusin or focusout handler of React's onFocus or onBlur reads the
+  // event as React's type while it runs.
+  /** @this {unknown} */
+  return function (/** @type {any} */ e) {
+    Object.defineProperty(e, 'type', { value: type, configurable: true });
+    try {
+      return fn.call(this, synthetic(e));
+    } finally {
+      delete e.type;
+    }
+  };
+}
+
+/**
+ * A `ref` of a translated component's host element, as React 19 keeps it: a
+ * callback is called with the element, and when the element goes, its
+ * cleanup runs (the function it returned) or it is called with null; a ref
+ * object holds the element until then.
+ * @param {any} ref
+ */
+export function _$ref(ref) {
+  if (ref == null || (typeof ref !== 'function' && typeof ref !== 'object')) return ref;
+  return (/** @type {Element} */ el) => {
+    const cleanup = typeof ref === 'function' ? ref(el) : (ref.current = el, undefined);
+    onCleanup(() => {
+      if (typeof cleanup === 'function') cleanup();
+      else if (typeof ref === 'function') ref(null);
+      else if (ref.current === el) ref.current = null;
+    });
+  };
+}
+
+/**
+ * useReducer's dispatch: inside a React tree, an error the reducer throws
+ * goes to React's error boundary above, as React runs a reducer while it
+ * renders; elsewhere, dispatch throws it.
+ * @param {(action: any) => void} dispatch
+ */
+export function _$dispatch(dispatch) {
+  const host = _hostInstance();
+  if (host === null) return dispatch;
+  return (/** @type {any} */ action) => {
+    try {
+      dispatch(action);
+    } catch (error) {
+      queueMicrotask(() => _effectError(host, error));
+    }
+  };
+}

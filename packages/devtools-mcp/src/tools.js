@@ -163,9 +163,15 @@ export function formatEvent(entry, names) {
     case 'action':
       return `#${seq} action ${pageText(data.name, 160)} ${data.outcome === 'ok' ? 'ok' : 'error'}`;
     case 'hmr:update': {
-      const built = (data.components || []).map((name) => `<${pageText(name, 80)}>`).join(', ');
-      const failed = (data.failed || []).map((f) => `<${pageText(f.component, 80)}>: ${pageText(f.message, 160)}`).join('; ');
-      return `#${seq} hot update ${(data.files || []).map((f) => pageText(f, 120)).join(', ')}: ${built || 'no component changed'} built again in ${data.instances} place${data.instances === 1 ? '' : 's'} (${data.ms} ms)${failed ? `, not applied ${failed}` : ''}`;
+      const names = (list) => (list || []).map((name) => `<${pageText(name, 80)}>`).join(', ');
+      const failed = (data.failed || []).map((f) => `${f.component ? `<${pageText(f.component, 80)}>: ` : ''}${pageText(f.message, 160)}`).join('; ');
+      const files = (data.files || []).map((f) => pageText(f, 120)).join(', ');
+      const places = `${data.instances} place${data.instances === 1 ? '' : 's'}`;
+      if (data.kind === 'refresh') {
+        const done = [data.components?.length ? `${names(data.components)} rendered again with its state` : '', data.remounted?.length ? `${names(data.remounted)} mounted fresh` : ''].filter(Boolean).join(', ');
+        return `#${seq} fast refresh ${files}: ${done || 'no component changed'} in ${places} (${data.ms} ms)${failed ? `, not applied: ${failed}` : ''}`;
+      }
+      return `#${seq} hot update ${files}: ${names(data.components) || 'no component changed'} built again in ${places}${data.kept > 0 ? `, ${data.kept === data.instances ? 'state kept' : `state kept in ${data.kept}`}` : ''} (${data.ms} ms)${failed ? `, not applied ${failed}` : ''}`;
     }
     case 'page:connected': return `#${seq} page connected`;
     case 'page:reconnected': return `#${seq} page reconnected (events while disconnected are missing)`;

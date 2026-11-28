@@ -43,6 +43,15 @@ export interface ReactCompatOptions {
    * with false, the edit reloads the page.
    */
   refresh?: boolean;
+  /**
+   * Mixed mode: translate mode (MIXED.md, "Translate mode"). The function
+   * components of the app's React files (all of them with true, or the files
+   * given as for `react`) compile to native What components that run once,
+   * where the result behaves as React's; a component that cannot stays a
+   * React component on what-react, and development reports why
+   * (ERR_NOT_TRANSLATED). Defaults to false.
+   */
+  translate?: boolean | FileMatcher | FileMatcher[];
 }
 
 // Structural Vite plugin shape — assignable to Vite's `PluginOption` without

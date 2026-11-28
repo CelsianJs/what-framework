@@ -22,6 +22,12 @@
 //   one's builds each live instance again in place (render.js _hotSwap), once
 //   every module of the update has run. The others keep running the code
 //   they have, and their state.
+// - An instance's state (each `signal()`, `useState()`, `useSignal()` and
+//   `useReducer()` call in its body and in the module's custom hooks it
+//   calls, which the compiler wraps as `_$h.state(site, () => call)`) goes
+//   to the instance its new version builds while the component's state
+//   signature (the source of those calls, in order) is unchanged, as React
+//   keeps hook state (render.js _hotState).
 // - A module-scope value that is not a function (`const count = signal(0)`,
 //   `createStore(...)`, `new Map()`) is kept: the new version gets the old
 //   value while its initializer's source and what it reads are unchanged, so
@@ -38,7 +44,7 @@
 // the page keeps the code it had.
 
 import { __DEV__, __devtools } from './reactive.js';
-import { _installHot, _hotSwap } from './render.js';
+import { _installHot, _hotSwap, _hotState } from './render.js';
 import { report, recordObservation } from './diagnostics.js';
 
 const HOT = Symbol('what.hot');
@@ -82,6 +88,7 @@ function readDeps(deps) {
 const INERT = {
   accept() {},
   component: (_name, fn) => fn,
+  state: (_site, init) => init(),
   fn() {},
   keep: (_name, _sig, _deps, init) => init(),
   done() {},
@@ -122,7 +129,7 @@ function hotModule(hot, accepts, file) {
   /** @type {any} */
   const prev = hot.data.what;
   const next = { records: new Map(), values: new Map(), fns: new Map(), verdict: 'accept' };
-  /** @type {Array<{ record: any, fn: Function, sig: string | null, deps: () => any[] }>} */
+  /** @type {Array<{ record: any, fn: Function, sig: string | null, deps: () => any[], state: string | null }>} */
   const registered = [];
 
   return {
@@ -133,18 +140,23 @@ function hotModule(hot, accepts, file) {
       if (verdict === 'invalidate') hot.invalidate('an export changed; its importers update');
     },
 
-    /** `key`: the name it is exported under, else its own. */
-    component(key, fn, sig, deps) {
+    /**
+     * `key`: the name it is exported under, else its own. `state`: its state
+     * signature; null (or left out) keeps none.
+     */
+    component(key, fn, sig, deps, state = null) {
       let record = prev ? prev.records.get(key) : undefined;
-      if (record === undefined) record = { name: fn.name || key, file, impl: fn, sig, deps: null, slots: new Set() };
+      if (record === undefined) record = { name: fn.name || key, file, impl: fn, sig, deps: null, state, slots: new Set() };
       try {
         Object.defineProperty(fn, HOT, { value: record, configurable: true });
       } catch { /* a frozen function renders as it is */ }
       if (fn.name === '') Object.defineProperty(fn, 'name', { value: key, configurable: true });
       next.records.set(key, record);
-      registered.push({ record, fn, sig, deps });
+      registered.push({ record, fn, sig, deps, state });
       return fn;
     },
+
+    state: _hotState,
 
     fn(name, sig, deps) {
       next.fns.set(name, { sig, deps, read: /** @type {any[] | null} */ (null) });
@@ -176,7 +188,7 @@ function hotModule(hot, accepts, file) {
      * @param {string[]} exported
      */
     done(exported) {
-      for (const { record, fn, sig, deps } of registered) {
+      for (const { record, fn, sig, deps, state } of registered) {
         const read = readDeps(deps);
         if (record.impl === fn) {
           record.deps = read;
@@ -187,6 +199,7 @@ function hotModule(hot, accepts, file) {
         record.name = fn.name;
         record.sig = sig;
         record.deps = read;
+        record.state = state;
         changed.add(record);
       }
       for (const entry of next.fns.values()) entry.read = readDeps(entry.deps);
@@ -219,7 +232,7 @@ function flush(payload) {
   const files = payload && Array.isArray(payload.updates) ? payload.updates.map((u) => u.path) : [...updated];
   updated.clear();
   const started = performance.now();
-  const { swapped, failed } = _hotSwap(records);
+  const { swapped, kept, failed } = _hotSwap(records);
   const ms = Math.round((performance.now() - started) * 10) / 10;
   for (const { record, error } of failed) runFailed(error, record.file, `rendering <${record.name}>`);
   if (__devtools) {
@@ -227,10 +240,23 @@ function flush(payload) {
       files,
       components: records.map((r) => r.name),
       instances: swapped,
+      kept,
       ms,
       ...(failed.length ? { failed: failed.map(({ record, error }) => ({ component: record.name, message: messageOf(error) })) } : {}),
     });
   }
+}
+
+/**
+ * @internal what-react's Fast Refresh (refresh.js): a refresh of React files
+ * it applied, recorded as a hot update is (`hmr:update`, read with
+ * what_events { types: ["hmr"] }): `files`, the components that rendered
+ * again with their state and those `remounted` fresh, the `instances` either
+ * touched, `ms`, and what `failed`.
+ * @param {{ files: string[], components: string[], remounted: string[], instances: number, ms: number, failed?: Array<{ component: string, message: string }> }} record
+ */
+export function _hotUpdated(record) {
+  if (__DEV__ && __devtools) recordObservation(__devtools, 'hmr:update', null, { kind: 'refresh', ...record });
 }
 
 function messageOf(error) {

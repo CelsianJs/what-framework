@@ -52,6 +52,9 @@ benchmark/results/
 # The size workflow installs the mixed fixture with `npm ci` for the
 # mixed-recharts scenario, so its lockfile is tracked too.
 !/packages/react-compat/test/fixtures/mixed/package-lock.json
+# The renderers that test:reconciler runs (ink, @react-pdf/renderer,
+# react-three-fiber) are pinned the same way.
+!/packages/react-compat/test/fixtures/reconciler/package-lock.json
 
 .npmrc
 

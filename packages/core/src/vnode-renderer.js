@@ -53,7 +53,9 @@ export class VNode {
     if (typeof value !== 'object' || value === null) return false;
     if (#brand in value) return true;
     const brands = /** @type {any} */ (globalThis)[BRANDS];
-    if (brands !== undefined) {
+    // Another copy's brand is in the set only when it holds more than this
+    // copy's own: nothing else is asked then (an iterator per object asked).
+    if (brands !== undefined && brands.size > (registered ? 1 : 0)) {
       for (const own of brands) if (own !== VNode.own && own(value)) return true;
     }
     return false;

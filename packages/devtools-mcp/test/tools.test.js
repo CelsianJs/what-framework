@@ -290,6 +290,23 @@ describe('what_events', () => {
     assert.ok(parsed.note, 'page text is marked');
   });
 
+  it('lists a native update that kept the state, and a React file\'s Fast Refresh, under the same type', async () => {
+    const { call, pages } = await setup();
+    const start = (await call('what_events')).parsed.next;
+    pages[0].push('hmr:update', { files: ['/src/Counter.jsx'], components: ['Counter'], instances: 2, kept: 2, ms: 0.4 });
+    pages[0].push('hmr:update', { files: ['/src/Rows.jsx'], components: ['Row'], instances: 3, kept: 1, ms: 0.6 });
+    pages[0].push('hmr:update', { kind: 'refresh', files: ['/src/Panel.jsx'], components: ['Panel'], remounted: ['Ticker'], instances: 2, ms: 0.9 });
+    pages[0].push('hmr:update', { kind: 'refresh', files: ['/src/Panel.jsx'], components: ['Panel'], remounted: [], instances: 1, ms: 0.2, failed: [{ component: '', message: 'boom' }] });
+    await settle();
+    const { parsed } = await call('what_events', { after: start, types: ['hmr'] });
+    assert.deepEqual(parsed.events.map((l) => l.replace(/^#\d+ /, '')), [
+      'hot update «/src/Counter.jsx»: <«Counter»> built again in 2 places, state kept (0.4 ms)',
+      'hot update «/src/Rows.jsx»: <«Row»> built again in 3 places, state kept in 1 (0.6 ms)',
+      'fast refresh «/src/Panel.jsx»: <«Panel»> rendered again with its state, <«Ticker»> mounted fresh in 2 places (0.9 ms)',
+      'fast refresh «/src/Panel.jsx»: <«Panel»> rendered again with its state in 1 place (0.2 ms), not applied: «boom»',
+    ]);
+  });
+
   it('says where the bounded buffer lost events after the cursor', async () => {
     const { call, pages } = await setup();
     for (let i = 0; i < 2100; i++) {

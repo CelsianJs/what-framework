@@ -25,7 +25,19 @@
  * component is never part of another's signature: it renders through its
  * record. A binding that reads a `let` the module assigns again has no
  * signature (null): it always counts as changed.
+ *
+ * A component's state carries over to the instance its new version builds
+ * while its state signature is unchanged, React's hook signature: the
+ * source of each state call in its body (`signal()`, `useState()`,
+ * `useSignal()`, `useReducer()`, with what it is assigned to), in order,
+ * and of the state calls of the module's own custom hooks (`use…`
+ * functions) it calls. Each such call is wrapped as
+ * `_$h.state(site, () => call)`, `site` being its place and source, so a
+ * value only ever goes back to the call that made it. `// @refresh reset`
+ * anywhere in the file starts every component's state again on each edit.
  */
+
+import { isWhatModuleSource } from './babel/common.js';
 
 const RUNTIME = '_$hot';
 
@@ -40,9 +52,30 @@ function hash(text) {
 }
 
 const COMPONENT_NAME = /^[A-Z]/;
+const CUSTOM_HOOK = /^use[A-Z0-9]/;
+// What's state primitives whose value an instance keeps (`useReducer`'s by
+// its value: its dispatch calls the reducer of the version that made it).
+const STATE_CALLS = new Set(['signal', 'useState', 'useSignal', 'useReducer']);
 
 function isFunctionNode(t, node) {
   return t.isFunctionExpression(node) || t.isArrowFunctionExpression(node);
+}
+
+// The function a component or function binding declares, or null.
+function functionOf(t, b) {
+  const node = b.node;
+  if (t.isFunctionDeclaration(node) || isFunctionNode(t, node)) return node;
+  if (t.isVariableDeclarator(node) && isFunctionNode(t, node.init)) return node.init;
+  return null;
+}
+
+// The name `binding` imports from What's own packages, or null.
+function whatImport(t, binding) {
+  if (binding === undefined || binding.kind !== 'module' || !t.isImportSpecifier(binding.path.node)) return null;
+  const decl = binding.path.parent;
+  if (!t.isImportDeclaration(decl) || !isWhatModuleSource(decl.source.value)) return null;
+  const imported = binding.path.node.imported;
+  return t.isIdentifier(imported) ? imported.name : imported.value;
 }
 
 // An `await` in a module-scope initializer (top-level await), which cannot
@@ -261,7 +294,75 @@ function analyze(t, path, code) {
     b.sig = sign.volatile ? null : hash(sign.text);
     b.deps = sign.deps;
   }
-  return { mode, bindings, exports };
+  const reset = (path.parent.comments || []).some((c) => /@refresh reset/.test(c.value));
+  return { mode, bindings, exports, sites: stateSites(t, path, code, bindings, reset) };
+}
+
+// The state calls of each component and of the module's own custom hooks,
+// in source order, and each component's state signature (`b.state`, null
+// with `// @refresh reset`). Returns the calls to wrap, by node. A call in
+// a loop is made again by every version: it is not wrapped.
+function stateSites(t, path, code, bindings, reset) {
+  /** @type {Map<any, any>} */
+  const bodies = new Map();
+  for (const b of bindings.values()) {
+    if (b.kind !== 'component' && !(b.kind === 'function' && CUSTOM_HOOK.test(b.name))) continue;
+    const fn = functionOf(t, b);
+    if (fn === null) continue;
+    b.calls = [];
+    bodies.set(fn, b);
+  }
+  /** @type {Map<any, { site: string, reducer: boolean, path: any }>} */
+  const sites = new Map();
+  if (bodies.size === 0) return sites;
+  // The calls, found from the module's bindings that can be them: What's
+  // state primitives, and custom hooks (its own `use…` functions and the ones
+  // it imports), in source order.
+  const calls = [];
+  for (const [name, binding] of Object.entries(path.scope.bindings)) {
+    const primitive = whatImport(t, binding);
+    if (primitive !== null ? !STATE_CALLS.has(primitive) : !CUSTOM_HOOK.test(name)) continue;
+    for (const ref of binding.referencePaths) {
+      if (ref.parentPath.isCallExpression({ callee: ref.node })) calls.push({ call: ref.parentPath, primitive, name });
+    }
+  }
+  calls.sort((a, b) => a.call.node.start - b.call.node.start);
+  for (const { call, primitive, name } of calls) {
+    const fn = call.getFunctionParent();
+    const owner = fn === null ? undefined : bodies.get(fn.node);
+    if (owner === undefined) continue;
+    if (primitive === null) {
+      owner.calls.push({ hook: name });
+      continue;
+    }
+    if (call.findParent((p) => p.node === fn.node || p.isLoop()).node !== fn.node) continue;
+    const declarator = t.isVariableDeclarator(call.parent) && call.parent.init === call.node ? call.parent : null;
+    // useReducer's reducer is not part of it (React's rule): the new one runs on the state kept.
+    const args = primitive === 'useReducer' ? call.node.arguments.slice(1) : call.node.arguments;
+    const text = (declarator === null ? '' : code.slice(declarator.id.start, declarator.id.end) + '=')
+      + `${primitive}(${args.map((a) => code.slice(a.start, a.end)).join(', ')})`;
+    const site = hash(`${owner.name}:${owner.calls.length}:${text}`);
+    owner.calls.push({ text });
+    sites.set(call.node, { site, reducer: primitive === 'useReducer', path: call });
+  }
+  const signs = new Map();
+  const stateText = (b) => {
+    if (signs.has(b)) return signs.get(b);
+    signs.set(b, '');
+    const text = b.calls.map((c) => {
+      if (c.hook === undefined) return c.text;
+      const local = bindings.get(c.hook);
+      return local !== undefined && local.calls !== undefined ? `${c.hook}{${stateText(local)}}` : c.hook;
+    }).join('\n');
+    signs.set(b, text);
+    return text;
+  };
+  for (const b of bodies.values()) {
+    if (b.kind !== 'component') continue;
+    const text = stateText(b);
+    b.state = reset ? null : text === '' ? undefined : hash(text);
+  }
+  return sites;
 }
 
 // The top-level binding whose declaration holds `ref`, or null.
@@ -315,6 +416,17 @@ function signature(b, bindings) {
   return { text: texts.join('\n'), deps: [...deps].sort(), volatile };
 }
 
+// Whether `p` still stands for `node` in the program, every level of it in place.
+function inPlace(p, node) {
+  if (p.node !== node) return false;
+  let q = p;
+  for (; q.parentPath !== null; q = q.parentPath) {
+    const container = q.container;
+    if (container == null || container[q.key] !== q.node) return false;
+  }
+  return q.isProgram();
+}
+
 function uniqueName(path, base) {
   let name = base;
   for (let i = 2; path.scope.hasBinding(name) || path.scope.hasGlobal(name); i++) name = `${base}${i}`;
@@ -335,7 +447,27 @@ function emit(t, path, hot, file) {
   const call = (method, args) => t.callExpression(t.memberExpression(ctx, t.identifier(method)), args);
   const depsOf = (b) => t.arrowFunctionExpression([], t.arrayExpression(b.deps.map((d) => t.identifier(d))));
   const sigOf = (b) => (b.sig === null ? t.nullLiteral() : t.stringLiteral(b.sig));
+  const registration = (key, fn, b) => call('component', [key, fn, sigOf(b), depsOf(b), ...(b.state === undefined ? [] : [b.state === null ? t.nullLiteral() : t.stringLiteral(b.state)])]);
   const accepts = hot.mode === 'accept';
+
+  const wrap = (state, at) => state.replaceWith(call('state', [t.stringLiteral(at.site), t.arrowFunctionExpression([], state.node), ...(at.reducer ? [t.numericLiteral(1)] : [])]));
+  // Each call where the analysis found it, unless the JSX transform moved it
+  // since: those are found again.
+  for (const [node, at] of [...hot.sites]) {
+    if (!inPlace(at.path, node)) continue;
+    hot.sites.delete(node);
+    wrap(at.path, at);
+  }
+  if (hot.sites.size > 0) {
+    path.traverse({
+      CallExpression(state) {
+        const at = hot.sites.get(state.node);
+        if (at === undefined) return;
+        hot.sites.delete(state.node);
+        wrap(state, at);
+      },
+    });
+  }
 
   const head = [
     t.importDeclaration([t.importSpecifier(runtime, t.identifier(RUNTIME))], t.stringLiteral(runtimeSource(path))),
@@ -356,10 +488,10 @@ function emit(t, path, hot, file) {
       if (b.anonymous) {
         const decl = b.node;
         const fn = t.isFunctionDeclaration(decl) ? t.functionExpression(null, decl.params, decl.body, decl.generator, decl.async) : decl;
-        b.statement.node.declaration = call('component', [t.stringLiteral('default'), fn, sigOf(b), depsOf(b)]);
+        b.statement.node.declaration = registration(t.stringLiteral('default'), fn, b);
         continue;
       }
-      const register = t.expressionStatement(call('component', [t.stringLiteral(b.recordKey ?? b.name), t.identifier(b.name), sigOf(b), depsOf(b)]));
+      const register = t.expressionStatement(registration(t.stringLiteral(b.recordKey ?? b.name), t.identifier(b.name), b));
       if (b.hoisted) head.push(register);
       else later(b.statement.node, register);
     }

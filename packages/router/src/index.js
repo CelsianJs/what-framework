@@ -11,7 +11,7 @@
 // A newer navigation supersedes one still preparing.
 
 import { signal, effect, computed, batch, untrack, flushSync, startTransition, createRoot, runWithOwner, getOwner, onCleanup, h, ErrorBoundary, getResponse } from 'what-core';
-import { _tagQueries, _pathLoaded, _urgent, _currentTransition, _onCommit, _contextOf, _provide, _isServerProcess, __DEV__, getServerContext, reportDiagnostic, _thrownMessage, _devNewContent, __ownerPath } from 'what-core/internal';
+import { _tagQueries, _pathLoaded, _urgent, _currentTransition, _onCommit, _contextOf, _provide, _isServerProcess, __DEV__, getServerContext, reportDiagnostic, _thrownMessage, _devNewContent, _hotKeep, __ownerPath } from 'what-core/internal';
 import { matchRoute, parseQuery, _comparable } from './match.js';
 
 // --- URL Sanitization ---
@@ -1437,7 +1437,9 @@ export function Router({ routes, fallback, globalLayout, url = null }) {
   // props object with no prototype: what-core dom.js _isLiveProp), so JSX in
   // it that reads `props.params.id` or `props.query.tab` follows the URL. A
   // page whose middleware declines it, a 404 and a route with no layout
-  // render `content` as they are.
+  // render `content` as they are. In the dev server, what a level shows is
+  // kept across a hot update of the layout around it (what-core _hotKeep): an
+  // edited layout keeps the page and the layouts inside it, with their state.
   const layoutsFor = () => {
     const { route: r, verdict } = view();
     return r && verdict === true ? buildLayoutChain(r, routes) : null;
@@ -1452,7 +1454,9 @@ export function Router({ routes, fallback, globalLayout, url = null }) {
     const at = server ? layoutAt : computed(layoutAt);
     return () => {
       const layout = at();
-      return layout === undefined ? content() : h(layout, layoutProps, level(i + 1));
+      const show = () => (layout === undefined ? content() : h(layout, layoutProps, level(i + 1)));
+      // The level's accessor, made once for it, holds what it keeps.
+      return __DEV__ && !server ? _hotKeep(at, layout === undefined ? view() : layout, show) : show();
     };
   };
   const routed = level(0);

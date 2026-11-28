@@ -140,15 +140,16 @@ function inBody(frame, fn, arg) {
 }
 
 /**
- * Call a server component's function `fn` in its `frame` so that the code it
- * runs after an `await` still has the frame as its owner (renderOwner).
+ * Call `fn(arg)`, which runs a server component's function, in its `frame` so
+ * that the code it runs after an `await` still has the frame as its owner
+ * (renderOwner).
  *
  * @internal
  */
-export function _runComponentAsync(frame, fn) {
+export function _runComponentAsync(frame, fn, arg) {
   const frames = store().frames;
-  const run = __DEV__ ? () => inBody(frame, fn) : fn;
-  return frames === null ? run() : frames.run({ engine: _engine, frame }, run);
+  if (__DEV__) return frames === null ? inBody(frame, fn, arg) : frames.run({ engine: _engine, frame }, inBody, frame, fn, arg);
+  return frames === null ? fn(arg) : frames.run({ engine: _engine, frame }, fn, arg);
 }
 
 /**

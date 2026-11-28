@@ -104,10 +104,10 @@ async function save(server, file, text) {
   if (!(await Promise.race([seen, timer]))) server.watcher.emit('change', file);
 }
 
-const counterSource = (label, body = `<h2 id="label">${label}</h2>`) => `import { signal } from 'what-framework';
+const counterSource = (label, body = `<h2 id="label">${label}</h2>`, initial = 0) => `import { signal } from 'what-framework';
 import { count, increment } from './store.js';
 export default function Counter() {
-  const local = signal(0, 'local');
+  const local = signal(${initial}, 'local');
   return <section id="counter">${body}<button id="local" onClick={() => local((v) => v + 1)}>local {local()}</button><button id="store" onClick={increment}>store {count()}</button></section>;
 }
 `;
@@ -160,7 +160,7 @@ function pageSource(title) {
   return `import { signal } from 'what-framework';
 export default function Home() {
   const n = signal(0, 'pageClicks');
-  return <article><p id="page-title">${title}</p><button id="page" onClick={() => n((v) => v + 1)}>page {n()}</button></article>;
+  return <article><p id="page-title">${title}</p><button id="page" onClick={() => n((v) => v + 1)}>page {n()}</button><input id="page-field" /></article>;
 }
 `;
 }
@@ -212,7 +212,17 @@ async function appScenario(browserType) {
     const components = () => page.evaluate(() => window.__WHAT_DEVTOOLS__.getSnapshot().components.map((c) => c.name).sort());
     const mounted = await components();
 
-    // 1. A component edit: replaced in place.
+    // Each component renders one element: no markers of hot replacement, as
+    // in production, and `<Counter />` is its element.
+    const markers = () => page.evaluate(() => {
+      const walker = document.createTreeWalker(document.querySelector('#app'), NodeFilter.SHOW_COMMENT);
+      let found = 0;
+      while (walker.nextNode()) if (walker.currentNode.data === 'hot' || walker.currentNode.data === '/hot') found++;
+      return found;
+    });
+    assert.equal(await markers(), 0);
+
+    // 1. A component edit: replaced in place, its own state kept.
     await save(server, join(dir, 'Counter.jsx'), counterSource('Count v2'));
     await waitText(page, '#label', 'Count v2');
     const after1 = await page.evaluate(() => ({
@@ -225,17 +235,28 @@ async function appScenario(browserType) {
       store: document.querySelector('#store').textContent,
       local: document.querySelector('#local').textContent,
     }));
-    assert.deepEqual(after1, { marker: 'still here', field: 'typed', focused: 'field', siblingKept: true, appKept: true, app: 'app 1', store: 'store 2', local: 'local 0' });
+    assert.deepEqual(after1, { marker: 'still here', field: 'typed', focused: 'field', siblingKept: true, appKept: true, app: 'app 1', store: 'store 2', local: 'local 1' });
+    assert.equal(await markers(), 0, 'and none after it');
     assert.deepEqual(await components(), mounted, 'devtools holds the new instances and no disposed one');
     // One update, or two when the watcher reported the save after save()
     // delivered it; the second finds nothing changed.
     const event = await page.evaluate(() => window.__hmr[0]);
     assert.deepEqual(event.components, ['Counter']);
     assert.equal(event.instances, 1);
+    assert.equal(event.kept, 1);
+
+    // A changed state declaration starts the state again.
+    await save(server, join(dir, 'Counter.jsx'), counterSource('Count v2b', undefined, 5));
+    await waitText(page, '#label', 'Count v2b');
+    assert.equal(await text(page, '#local'), 'local 5');
+    await page.click('#local');
 
     // 2. A store's action edited: its signal keeps its value, the new action runs.
+    const updates = await page.evaluate(() => window.__hmr.length);
     await save(server, join(dir, 'store.js'), storeSource(10));
-    await page.waitForFunction(() => window.__hmr.length >= 2, null, { timeout: 20_000 });
+    // The store hands its update to Counter.jsx, which builds <Counter> again
+    // with the new action (a repeated report of the last save changes nothing).
+    await page.waitForFunction((n) => window.__hmr.some((u, i) => i >= n && u.components.includes('Counter')), updates, { timeout: 20_000 });
     await page.click('#store');
     await waitText(page, '#store', 'store 12');
     assert.equal(await page.evaluate(() => window.__marker), 'still here');
@@ -251,7 +272,7 @@ async function appScenario(browserType) {
       codes: window.__WHAT_DEVTOOLS__.getSnapshot ? (window.__WHAT_CORE__.getDiagnostics().events.map((e) => e.code)) : [],
     }));
     assert.equal(failed.marker, 'still here');
-    assert.equal(failed.label, 'Count v2');
+    assert.equal(failed.label, 'Count v2b');
     assert.ok(failed.codes.includes('ERR_HOT_UPDATE_FAILED'), `diagnostics: ${failed.codes}`);
     await save(server, join(dir, 'Counter.jsx'), counterSource('Count v3'));
     await waitText(page, '#label', 'Count v3');
@@ -318,21 +339,35 @@ async function routedScenario(browserType) {
     await page.click('#page');
     await page.fill('#layout-field', 'kept');
 
-    // A page edit: the page is replaced, the layout keeps its state.
+    // A page edit: the page is replaced with its state, the layout keeps its state.
     await save(server, join(dir, 'src/pages/index.jsx'), pageSource('Home v2'));
     await waitText(page, '#page-title', 'Home v2');
     assert.deepEqual(await page.evaluate(() => ({
       marker: window.__marker,
       layout: document.querySelector('#layout').textContent,
       field: document.querySelector('#layout-field').value,
-    })), { marker: 'still here', layout: 'layout 1', field: 'kept' });
+      page: document.querySelector('#page').textContent,
+    })), { marker: 'still here', layout: 'layout 1', field: 'kept', page: 'page 1' });
 
-    // A layout edit: the layout is replaced (the page inside it is built again).
+    // A layout edit: the layout is replaced with its state, and the page
+    // inside it is kept: its state, its nodes and what was typed into it.
     await page.click('#page');
+    await page.fill('#page-field', 'typed in the page');
+    await page.evaluate(() => { window.__pageNode = document.querySelector('#page'); });
     await save(server, join(dir, 'src/pages/_layout.jsx'), layoutSource('Layout v2'));
     await waitText(page, '#layout-title', 'Layout v2');
-    const after = await page.evaluate(() => ({ marker: window.__marker, title: document.querySelector('#page-title').textContent }));
-    assert.deepEqual(after, { marker: 'still here', title: 'Home v2' });
+    const after = await page.evaluate(() => ({
+      marker: window.__marker,
+      title: document.querySelector('#page-title').textContent,
+      page: document.querySelector('#page').textContent,
+      same: window.__pageNode === document.querySelector('#page'),
+      field: document.querySelector('#page-field').value,
+      layout: document.querySelector('#layout').textContent,
+      pages: document.querySelectorAll('article').length,
+    }));
+    assert.deepEqual(after, { marker: 'still here', title: 'Home v2', page: 'page 2', same: true, field: 'typed in the page', layout: 'layout 1', pages: 1 });
+    await page.click('#page');
+    await waitText(page, '#page', 'page 3');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -467,13 +502,31 @@ async function mixedScenario(browserType) {
   }
 }
 
+function reactPanelSource(label) {
+  return `import { useState } from 'react';
+export function Panel() {
+  const [n, setN] = useState(0);
+  return <button id="react-panel" onClick={() => setN(n + 1)}>{'${label} ' + n}</button>;
+}
+`;
+}
+
 // What an agent reads: the devtools-mcp client, its bridge and the tools.
 async function mcpScenario(browserType) {
   const devtoolsPlugin = (await import(join(root, 'packages/devtools-mcp/src/vite-plugin.js'))).default;
   const { createBridge } = await import(join(root, 'packages/devtools-mcp/src/bridge.js'));
   const { registerAgentTools } = await import(join(root, 'packages/devtools-mcp/src/tools-agent.js'));
   const { connectTools } = await import(join(root, 'packages/devtools-mcp/test/helpers/fake-page.js'));
-  const files = { ...APP, 'main.jsx': "import { mount } from 'what-framework';\nimport App from './App.jsx';\nmount(<App />, '#app');\n" };
+  // A native app with a React file in it (mixed mode): both kinds of update.
+  const files = {
+    ...APP,
+    'main.jsx': "import { mount } from 'what-framework';\nimport App from './App.jsx';\nmount(<App />, '#app');\n",
+    'App.jsx': `import Counter from './Counter.jsx';
+import { Panel } from './Panel.jsx';
+export default function App() { return <main><Counter /><Panel /></main>; }
+`,
+    'Panel.jsx': reactPanelSource('panel v1'),
+  };
   // Under the repository: the devtools plugin injects its client where
   // what-devtools is installed above the app.
   const dir = await fixtureDir(files, join(root, 'packages/compiler/test/fixtures'));
@@ -485,7 +538,7 @@ async function mcpScenario(browserType) {
   const tools = await connectTools(bridge);
   registerAgentTools(tools.server, bridge);
   const call = async (name, args) => (await tools.call(name, args)).parsed;
-  const server = await serve(dir, [what({ production: false }), devtoolsPlugin({ port: bridgePort })]);
+  const server = await serve(dir, [what({ production: false }), reactCompat(), devtoolsPlugin({ port: bridgePort })]);
   const browser = await browserType.launch();
   try {
     const page = await browser.newPage();
@@ -506,10 +559,23 @@ async function mcpScenario(browserType) {
       if (lines.length === 0) await new Promise((r) => setTimeout(r, 100));
     }
     assert.equal(lines.length, 1, JSON.stringify(lines));
-    assert.match(lines[0], /^#\d+ hot update «\/Counter\.jsx»: <«Counter»> built again in 1 place \([\d.]+ ms\)$/);
+    assert.match(lines[0], /^#\d+ hot update «\/Counter\.jsx»: <«Counter»> built again in 1 place, state kept \([\d.]+ ms\)$/);
     const after = (await call('what_components', { filter: 'Counter' })).components;
     assert.equal(after.length, before.length, 'one Counter before and after: the disposed one is gone');
     assert.notEqual(after[0].id, before[0].id, 'the new instance has a new id');
+
+    // A React file's Fast Refresh is a hot update too.
+    await page.click('#react-panel');
+    const { seq: beforeRefresh } = await call('what_events');
+    await save(server, join(dir, 'Panel.jsx'), reactPanelSource('panel v2'));
+    await waitText(page, '#react-panel', 'panel v2 1');
+    let refreshed = [];
+    for (let end = Date.now() + 30_000; refreshed.length === 0 && Date.now() < end;) {
+      refreshed = (await call('what_events', { after: beforeRefresh, types: ['hmr'] })).events;
+      if (refreshed.length === 0) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(refreshed.length, 1, JSON.stringify(refreshed));
+    assert.match(refreshed[0], /^#\d+ fast refresh «\/Panel\.jsx»: <«Panel»> rendered again with its state in 1 place \([\d.]+ ms\)$/);
   } finally {
     await browser.close();
     await server.close();

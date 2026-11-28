@@ -10,12 +10,18 @@ and call shapes now run on a new engine: push-pull signals with an owner tree,
 async values in the graph, a compiled server target with out-of-order
 streaming, hydration that adopts the server's DOM, data and actions built on
 transitions, a router whose navigations are transitions, and one coded
-diagnostics channel behind 25 MCP tools.
+diagnostics channel behind 25 MCP tools. The dev server replaces an edited
+native component in place and gives React files Fast Refresh, and what-react
+renders transitions in the background and server-renders on its own.
 
 [docs/UPGRADING.md](docs/UPGRADING.md) is the upgrade guide. It lists every
 moved, renamed and removed name, and each behaviour change below with its
 migration. `npx eslint --fix .` with eslint-plugin-what 0.15 rewrites the
-moved imports. `docs/releases/v0.15.0.md` has the release summary.
+moved imports. `docs/releases/v0.15.0.md` has the release summary. The
+entries for hot replacement, Fast Refresh, the compiler following React's
+early returns and effect cleanups, and what-react's background transitions,
+root events and full-compat server rendering carry their migration notes
+here; UPGRADING.md does not list them yet.
 
 ### Breaking: upgrading and imports
 
@@ -374,6 +380,98 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
 - **An array literal of JSX, or a `.map()` returning JSX, passed in a prop is
   lazy** like any JSX prop. *Migration:* none for a component that places it;
   one that inspects it inspects it during its run.
+- **what-react renders transitions in the background, as React 18 and 19
+  do** (REACT-COMPAT.md, "Transitions").
+  - `startTransition`, `useTransition` and `useDeferredValue` updates render
+    in a pass of their own, after urgent updates. The pass yields to the
+    browser every 5 ms, starts again after an urgent update, and commits once
+    it is done. After 5 s pending, a transition renders to its end without
+    yielding (React's expiry).
+  - Content already on screen that suspends in a transition keeps the old
+    screen, with `isPending` true, until it has loaded; then the
+    transition's updates commit together. `useDeferredValue` renders the old
+    value first and the new one in the background, and a deferred render
+    that suspends keeps the old value.
+  - State updates carry lanes, so an urgent render shows only urgent state:
+    `setText(v); startTransition(() => setQuery(v))` shows the text at once
+    and the query when the transition commits.
+  - The background renderer (`concurrent.js`, about 2.7 kB gzip) is
+    installed by those three APIs and by a class with
+    `getSnapshotBeforeUpdate`; an app without them does not carry it.
+  - Content a `<Suspense>` hides after it was shown detaches its refs and
+    layout effects (a class's `componentWillUnmount` and `componentDidMount`
+    included) while hidden, and sets them up again when it shows. A boundary
+    that catches an error or a suspension renders its fallback in the same
+    commit, so the siblings it replaces set up no ref or effect.
+  - `<Activity mode="hidden">` keeps its tree, its state and its DOM, with
+    its effects cleaned up until it shows (React 19.2).
+  - `StrictMode` checks in development: components render twice;
+    initializers, updaters, reducers and `useMemo` run twice; classes are
+    constructed and rendered twice; and a mount sets up, cleans up and sets
+    up again its effects and refs (React 19). Production builds carry none
+    of it. It does not warn about legacy APIs.
+  - Where a class with `getSnapshotBeforeUpdate` is mounted, an update
+    renders first, takes every snapshot, then commits, so the snapshot sees
+    none of the commit's changes. A commit removes what leaves before it puts
+    a node into the page, so a custom element's `connectedCallback` never
+    sees a row the commit removes.
+  - Differences from React: `root.render()` inside `startTransition` is
+    urgent; in mixed mode a native component inside a React tree, and the
+    React elements it places, render when the transition commits; there is
+    one background render for the page, not one per root; a form action's
+    updates are a transition's only in an app that also uses one of the
+    three transition APIs; a hidden `Activity` tree's updates render at
+    normal priority.
+  - `packages/react-compat/test/concurrent.test.js`,
+    `strict-mode-production.test.js`, and `npm run test:browser:rconc`
+    (Chromium, WebKit, Firefox).
+  - *Migration* (behaviour, no API change):
+    - `isPending` from `useTransition` is true from the call until the
+      transition commits, also for a synchronous callback; it was true only
+      while an async action ran.
+    - `useDeferredValue` lags one render behind on every change.
+    - `StrictMode` runs effects twice on mount in development, so an effect
+      without a correct cleanup shows it, as on React.
+    - `<Activity mode="hidden">` no longer resets its children's state.
+    - A class's `setState` callback runs when its update commits, so one
+      queued in a transition runs when the transition commits.
+- **what-react delegates events from each root and portal container**, as
+  React does (REACT-COMPAT.md). Capture and bubble follow React's
+  tree, across portals too; `onMouseEnter`/`onMouseLeave` and the pointer
+  pair use the nearest common React ancestor; `onWheel` and the touch events
+  are passive; a checkbox's or radio's `onChange` runs during the click, a
+  text field's during `input`; `onFocus` and `onBlur` bubble; `onScroll`
+  calls the target's and the capture handlers. Each handler sees its own
+  `currentTarget`, and one that throws is reported through the browser while
+  the dispatch goes on. Separate roots keep their own event paths, and
+  native What delegation is unchanged. A 1,000-row React list now registers
+  two root listeners where it registered 2,006 element listeners.
+  `packages/react-compat/test/events.test.js` and
+  `npm run test:browser:revents` (MUI Portal and ClickAwayListener, with
+  React as the control, in Chromium, WebKit and Firefox).
+  *Migration:* drive a checkbox or radio change with `.click()` or a bubbling
+  click event. Cancel a wheel or touch default with your own native listener
+  added with `passive: false`. A test that asserts the order of native
+  listeners meets the root or portal container as the delegation boundary.
+- **Full-compat `hydrateRoot` adopts the server's HTML on its first commit,
+  and `useId` is numbered by tree position** (what-react). `hydrateRoot`
+  returns before its first commit, as React's does. That commit adopts the
+  matching nodes, keeps the focus and what was typed into fields, attaches
+  refs and handlers, and the returned root owns later updates and the
+  unmount. An early render or a recoverable mismatch calls
+  `onRecoverableError`, and development's attribute report keeps the
+  server's attributes. `useId` gives positional tree ids in full compat and
+  in mixed hydration (mixed islands prefix them with their native owner's
+  path, and each slot a native component places takes its own prefix), so a
+  client-only component with a `useId` and no node no longer shifts the ids
+  after it, and `identifierPrefix` also applies to fresh client mounts under
+  a hydrated root. `packages/react-compat/test/rserver.test.js`,
+  `benchmark/ssr/compat-corpus.mjs` (byte for byte against React 19.3.1 for
+  text, fields, completed Suspense markers and ids) and
+  `npm run test:browser:rserver`.
+  *Migration:* work that needs the first hydration commit goes in a ref or a
+  layout effect. Deploy the server and the client together, and pass the
+  same `identifierPrefix` to both: server-rendered ids changed.
 
 ### Breaking: server rendering
 
@@ -610,9 +708,13 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   *Migration:* none for code written as React writes it; tests that match
   compiled output of rest elements, spreads or destructured defaults change.
 
-- **The Vite plugin compiles the app's files, never a dependency's.** No
-  script file of one of What's own packages is compiled, wherever it sits,
-  and nothing under `node_modules` is, whatever `include` and `exclude` say.
+- **The Vite plugin compiles the app's files, and a dependency's only when
+  the dependency is built for What.** No script file of one of What's own
+  packages is compiled, wherever it sits, and nothing under `node_modules`
+  is, whatever `include` and `exclude` say, except the JSX of a package that
+  declares `what-framework` or `what-core` in its `dependencies` or
+  `peerDependencies`, or that `compileDependencies` names (Added, "JSX a
+  dependency publishes").
   A workspace link (npm, pnpm or Yarn workspaces, `file:`, `npm link`)
   resolves outside `node_modules`, so the dev server compiled what-react's,
   what-router's and what-core's source there as the app's: what-react's
@@ -765,6 +867,58 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   for the DOM's change event on a field the user owns
   (`<input defaultValue={x} ref={(el) => on(el, 'change', commit)} />`, `on`
   from `what-framework/render`). New code wires `register('x').onchange`.
+- **Code written the React way follows the props and state it reads**
+  (what-compiler).
+  - A component that decides what it returns from a prop or from its own
+    state follows it: `if (!value) return null`, `return open() ? <Dialog />
+    : null`, a `&&`, `||` or `??`, a chain of guards, if/else, a `switch` of
+    returns, and `if (isLoading()) return <Spinner />` on `useQuery`,
+    `useSWR`, `useInfiniteQuery` or `useFetch`. From that statement on, the
+    compiler lowers the body to the branch it means, as
+    `<>{value ? … : null}</>`, on the client and the server, and hydration
+    adopts it. The code before it runs once; the code of a branch runs each
+    time the branch is shown, untracked, with its hooks (GOTCHAS.md,
+    sections 12 and 14).
+  - A component that returns what a JSX helper makes of its props
+    (`return mk({ value })`) follows them, wherever `mk` is declared: the
+    object's props are getters, as compiled JSX hands a component its props,
+    so `mk`'s own bindings update in place. Calls in the body, globals,
+    member calls and What's own API are left as written.
+  - A `useEffect` cleanup sees the props and state of the run that made it,
+    with or without deps, so `return () => leave(roomId)` leaves the old
+    room, as in React. A read the run itself does not make is untracked, so
+    the effect gains no dependency. Native `effect()` is unchanged
+    (GOTCHAS.md, section 27).
+  - A static `xlinkHref` (`<use xlinkHref="#icon" />`), `xlinkTitle`,
+    `xmlLang` and `xmlSpace` are written under their qualified names
+    (`xlink:href`) in compiled templates and in server markup, compiled JSX
+    and `h()` alike, and draw in Chromium, WebKit and Firefox.
+  - Shapes the compiler cannot lower are reported in development, now
+    including a return in a loop, a `try` or a `switch`, and a prop handed to
+    an imported helper as a value (`ERR_PROP_READ_ONCE`,
+    `ERR_STATE_READ_ONCE`). `ERR_CLEANUP_READS_LIVE` now covers only a
+    cleanup the component made once and the effect returns
+    (`const stop = () => leave(roomId); … return stop;`).
+  - The output of every other component is byte-identical:
+    `packages/compiler/test/unchanged-output.test.js` compares 50 outputs
+    (the krausest apps, the size apps, the SSR bench app and a 40-case
+    reactivity module, in five modes) with the previous compiler's, and of
+    the repo's 306 JSX and TSX files exactly one, a types fixture written in
+    the early-return shape, compiles differently.
+  - *Migration:*
+    - A component that meant to decide its return once reads the test with
+      `untrack(() => props.x)`.
+    - A cleanup that meant to read the latest prop
+      (`return () => props.onClose?.()`) now sees the run's value, as in
+      React. Read it through a function declared in the component, outside
+      the effect.
+    - A helper that writes to a property of the object it is handed
+      (`opts.value = …`) now throws for a property that reads a prop. Copy
+      it first (`{ ...opts }`).
+    - A lowered component's output is a reactive region between
+      `<!--c:start-->`/`<!--c:end-->` markers instead of a lone element, so
+      code that reads `host.firstChild` may see a comment.
+    - The server writes `xlink:href` where it wrote `xlinkHref`.
 
 ### Breaking: tools
 
@@ -806,9 +960,12 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   a destructured prop the compiler reads once, when the component runs (one
   assigned again, a computed key, one destructured twice, a default that
   reads another prop or calls something, a nested rest or array pattern, a
-  `var` pattern), a component that picks what it returns from a prop
-  (`return on ? <A /> : <B />`, `if (!open) return null`), one that hands
-  its props to a JSX helper as a value (`return mk({ value })`), and a value
+  `var` pattern), a component that picks what it returns from a prop in a
+  shape the compiler cannot lower (a return inside a loop or a `try`; the
+  usual shapes, `return on ? <A /> : <B />` and `if (!open) return null`,
+  now follow the prop: Breaking: compiler), one that hands a prop to a JSX
+  helper as a value (`return mk(value)`; `return mk({ value })` now follows
+  it), and a value
   computed from a prop in the body and shown in JSX
   (`const label = name.toUpperCase()`, then `{label}`; a route page's
   `params` and `query`, a hook's seed and a handle called or spread are not
@@ -817,8 +974,9 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   repo's 184 app files reports one new case, a real one.
   `packages/compiler/test/derived-prop-read-once.test.js`.
 - **`ERR_STATE_READ_ONCE`**, the same compile-time warning for state: a
-  component that picks what it returns from its own state
-  (`if (loading()) return <p>Loading…</p>`, which showed "Loading…" forever)
+  component that picks what it returns from its own state in a shape the
+  compiler cannot lower (`if (loading()) return <p>Loading…</p>`, which
+  showed "Loading…" forever, is now lowered and follows the state)
   and a value derived from state in the body and shown in JSX
   (`const valid = name().length > 0; … disabled={!valid}`, a button that
   never enabled). State is an accessor a What hook or primitive returns and
@@ -829,12 +987,14 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   `packages/compiler/test/state-read-once.test.js`.
 - **`ERR_CLEANUP_READS_LIVE`**, a compile-time warning in development
   builds for a `useEffect` cleanup that reads a prop or calls a state
-  accessor its run also reads, in an effect that can run again (no `[]`):
-  `return () => leave(roomId)` leaves the new room, since a component runs
-  once and the cleanup reads the prop when it runs. It is matched in the
-  source, so it costs nothing at run time; a value reached through a helper
-  or an object is not seen (GOTCHAS.md, section 27). The same 188 files
-  report nothing. `packages/compiler/test/cleanup-reads-live.test.js`.
+  accessor when it runs. A cleanup the effect writes and returns now sees
+  its run's values (Breaking: compiler), so the warning covers the shape
+  that still reads live values: a function the component made once and the
+  effect returns (`const stop = () => leave(roomId); … return stop;`),
+  which leaves the new room. It is matched in the source, so it costs
+  nothing at run time; a value reached through a helper or an object is not
+  seen (GOTCHAS.md, section 27). The same 188 files report nothing.
+  `packages/compiler/test/cleanup-reads-live.test.js`.
 - **The page reports what the compiler found.** `ERR_PROP_READ_ONCE`,
   `ERR_STATE_READ_ONCE` and `ERR_CLEANUP_READS_LIVE` reached only the dev
   server's terminal. A development DOM build now ends such a module with
@@ -1031,9 +1191,11 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   hydration (`_hydrateIslands()` from `what-react/mixed`; off with
   `reactCompat({ hydrateIslands: false })`): a client-only build does not
   carry it (`react-counter` grows 40 B for the hooks the runtime keeps for
-  it, and an empty string child that renders no node). Not adopted yet: what native What
-  renders inside an island, which is built again in place of its server
-  nodes.
+  it, and an empty string child that renders no node). A native component
+  a React tree renders, the React elements it places and the React elements
+  native code places in a hole are adopted too; a What accessor or boundary
+  placed in React elements is still built again in place of its server
+  nodes (MIXED.md, Limits).
 - **A browser matrix of 47 popular React packages** (`npm run
   test:browser:matrix`, `REACT-COMPAT.md`): Radix, MUI with Emotion, Ant
   Design, react-aria-components, Headless UI, react-router, Redux Toolkit,
@@ -1045,9 +1207,10 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   native What app, and (19 of them) rewritten as a native What file. All pass.
 - **what-react has React 19's API**: `useOptimistic`, `useActionState`,
   `useEffectEvent`, `useFormStatus`, a function as a form's `action`, async
-  transitions (`isPending` while the action runs, its updates committed
-  together), `<Context value>` as a provider, callback refs that return a
-  cleanup, `Profiler`, `Activity`, `cache`, and `react/compiler-runtime` for
+  transitions (their updates committed together; transitions render in the
+  background: Breaking: rendering, lists and hydration), `<Context value>`
+  as a provider, callback refs that return a cleanup, `Profiler` (measuring
+  real render times), `Activity`, `cache`, and `react/compiler-runtime` for
   packages built with React Compiler.
 
 - **`ERR_COMPILER_RUNTIME_MISMATCH`**: what-compiler/vite and the Babel plugin
@@ -1189,7 +1352,7 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
 - **Diagnostics.** One coded channel: `getDiagnostics()`,
   `subscribeDiagnostics()`, `clearDiagnostics()`, `getErrorDefinition()` and
   `WhatError` on the root entry, `captureDiagnostics()` in
-  `what-framework/testing`. A catalogue of 79 codes, each with a fix and an
+  `what-framework/testing`. A catalogue of 83 codes, each with a fix and an
   example, rendered as [docs/ERRORS.md](docs/ERRORS.md), the site's errors
   page, and the `diagnostics.json` and generated `skills/` that ship in
   what-framework. New development codes include `ERR_ASYNC_COMPONENT`,
@@ -1199,7 +1362,8 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   `[() => props.count]`: it is never called, so the effect ran once, and
   until now nothing said so). The production build's catalogue keeps each
   code's severity and message and leaves the fix and example to `what_fix` and
-  docs/ERRORS.md (5.3 KB gzip instead of 22.1 KB).
+  docs/ERRORS.md (5.3 KB gzip instead of 22.1 KB when this was measured;
+  `dist/errors.min.js` is 6,088 B gzip with all 83 codes).
 - **MCP tools.** `what_events` (a cursor over lifecycle, async, transition,
   Suspense and action events) and `what_why` (why a run, a skipped effect or a
   mount happened, back to the write or landing). Async flight details and
@@ -1307,6 +1471,144 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   and hydrated: URL-driven filters and editor, loaders, one query cache, an
   optimistic action that redirects, a sign-in guard and a 2,000-row table,
   in every browser and in dev mode.
+- **Hot replacement for native files in the dev server** (what-compiler,
+  what-core; what-compiler's README, "Hot replacement"). Saving a native What
+  file updates the page in place, without a reload.
+  - Each mounted instance of a component whose code changed is built again
+    where it stands, under the same owner, context and error boundaries. Its
+    parent, its siblings, the DOM around it, the focus and typed text keep
+    their state. The new code is built first; code that throws leaves the old
+    instance running.
+  - Module-scope signals, stores and other values keep their instances
+    across edits of their own file (`import.meta.hot.data`) while their line
+    is unchanged, so editing a store's action keeps its state, and the
+    components that import it pick up the new action.
+  - It works with server rendering and hydration (the next request renders
+    the new code), with the file router (a page edit keeps its layouts), and
+    in mixed apps (native components inside React trees; a native edit never
+    reloads a React file).
+  - An edit that fails to compile, or whose new code throws while it runs or
+    renders, shows in Vite's overlay and as the new `ERR_HOT_UPDATE_FAILED`.
+    The page keeps the code it had, and the next good save applies. An error
+    boundary that caught an error from replaced code retries on the next
+    save.
+  - Each update is an `hmr:update` devtools event, read with
+    `what_events { types: ["hmr"] }`.
+  - Development only: no hot code in a production build or a server module,
+    and none when `server.hmr` is false. The compiled dev code imports the
+    new `what-framework/hot` (`what-core/hot`).
+  - `npm run test:browser:hmr` (an app, the file router, SSR and hydration,
+    and a mixed app, in Chromium, WebKit and Firefox; the MCP events in
+    Chromium), also run in CI.
+  - *Migration:*
+    - the edited component's own local state (a `signal()` in its body)
+      starts again, as in Solid, and so do the components inside it;
+    - a file router layout edit builds the page inside it again;
+    - files named like `store`, `util`, `config` or `context` no longer
+      reload the page on every edit;
+    - a module that runs statements at its top level (the entry's `mount()`,
+      a top-level `effect()`) reloads the page when edited, as does an edit to
+      a page's `loader`;
+    - in development a hot component's instance stands between
+      `<!--hot-->`/`<!--/hot-->` comments, and `<Comp />` is a
+      DocumentFragment even where the component returns one element, so
+      `const el = <Comp />; el.focus()` and code that reads `childNodes`
+      behave differently from production;
+    - the undocumented `window.__WHAT_HMR_ACCEPT__` hook is gone;
+    - `what({ hot: false })` restores reload-on-edit.
+- **Fast Refresh for React files** (what-react; MIXED.md, "Fast Refresh"). In
+  the dev server an edit to a React file renders its components again with
+  the new code, with no reload, in mixed mode (`plugins: [what(),
+  reactCompat()]`) and in full compat (`reactCompat()` alone).
+  - A function component keeps its state when it calls the same hooks, by
+    React's rules: their order, what they are assigned to, the initial state
+    of `useState`/`useReducer`, and the custom hooks it calls. With other
+    hooks, for a class component, or in a file marked `// @refresh reset`,
+    it mounts fresh.
+  - `memo`, `forwardRef` and `lazy` refresh the component inside them. A
+    file that exports anything but components hands the update to the files
+    that import it.
+  - A render error after an edit shows in Vite's overlay, and the next good
+    save recovers. An error boundary that caught an error retries after the
+    next save.
+  - Native components inside an edited React tree, and React islands in a
+    native page, keep their state.
+  - In mixed mode, an edit that adds a hook import to a React file, and a
+    saved file that does not parse, no longer reload the page; the parse
+    error shows in Vite's overlay.
+  - Development only: what-react's production bundle is byte-identical.
+    `reactCompat({ refresh: false })` turns it off. Full compat needs
+    `@babel/core` (an optional peer dependency); without it the dev server
+    warns once and an edit reloads. The transform is what-react's own and
+    follows react-refresh/babel's rules.
+  - `npm run test:browser:refresh` (Chromium, WebKit, Firefox).
+- **what-react server-renders on its own** (`what-react/dom/server`,
+  `what-react/dom/static`; REACT-COMPAT.md, "Server rendering").
+  `renderToString` and `renderToStaticMarkup`, `renderToReadableStream`
+  (a web stream with `allReady`) and `renderToPipeableStream` (`pipe`,
+  `abort`), and `prerender`, which waits for every `<Suspense>`. A suspended
+  boundary sends its fallback in the shell and swaps its content in as soon
+  as it is ready. Bootstrap scripts and modules, `nonce`, the readiness and
+  error callbacks, an `AbortSignal` and Node's abort are supported. Vite and
+  the manual alias maps resolve `react-dom/server` (and its `.browser`,
+  `.node` and `.edge` variants) and `react-dom/static` to them.
+  - React 19's resources: `<title>`, `<meta>`, `<link rel="stylesheet"
+    precedence>`, `<style precedence>` and async scripts go to the head,
+    deduplicated, with image preloads; `preload`, `preinit`, `preconnect`,
+    `prefetchDNS`, `preloadModule` and `preinitModule` add a browser hint or
+    are collected during a server render.
+  - `Profiler` reports real render times through `onRender` (`mount` and
+    `update` phases). It installs its timing on its first render, so an app
+    without one carries none of it.
+  - `benchmark/ssr/compat-corpus.mjs` compares the output with React 19.3.1;
+    the stream's wire format differs from React's (nonce-bearing patches).
+- **React packages reach native code natively, and native code reaches them**
+  (what-react mixed mode; MIXED.md).
+  - A component a native file makes with a React package is a React tag:
+    `styled.button\`…\``, `styled(Button)\`…\``, `.attrs()`, Emotion's
+    `styled('span')({…})`, `motion.create(Box)`, `connect(…)(View)` and a
+    member of a React import (`lib.Chart`), also when another file of the app
+    makes and exports it.
+  - A native component given to a React package as a value inside its tag
+    (`components={{ a: Link }}`, `rowComponent={Row}`) renders natively:
+    once, keeping its state, with live props. React files get the same for
+    native imports. The plugin emits the new `nativeValue()` from
+    `what-react/mixed` for it.
+  - JSX in the arguments of a React package's function
+    (`toast.custom(() => <b />)`) is React elements.
+  - Native code that renders a React component object it holds in a binding
+    (a `memo()`, `forwardRef()`, `lazy()`, a context or its provider, a class
+    marked `isReactComponent`) renders it as an island.
+  - A native component inside a React tree takes a prop its React parent
+    passes on a later render, in place: no rebuild, and the development
+    warning is gone.
+  - A React tree native code places takes the namespace of where it mounts,
+    so a React component that renders bare `<g>`/`<path>` draws as SVG inside
+    another file's `<svg>` or a native component's `<svg>`. MathML likewise.
+  - *Migration:* none. The workarounds the release notes gave (passing every
+    prop from the first render; `styled` components, row components and toast
+    JSX in a React file; the `<svg>` in the same file) still work and are no
+    longer needed. The hydration markers for slots changed, so the server and
+    the browser come from the same build, as they always do.
+- **TypeScript checks a mixed app's React files with React's types, without
+  a pragma** (create-what; MIXED.md, "TypeScript"). The mixed TypeScript
+  scaffold keeps React TSX in `src/react/`, a referenced project with React's
+  `jsxImportSource`, and `npm run typecheck` runs `tsc --build`. The native
+  project still reports native JSX type errors (`<input checked="yes" />` is
+  TS2322). *Migration:* an existing mixed project can move its React TSX into
+  a referenced directory and update its Vite `react` path and typecheck
+  script, or keep the single project with per-file pragmas; the dev server
+  still names a React TSX file that has neither the pragma nor a nearest
+  `tsconfig.json` setting `jsxImportSource: "react"`.
+- **JSX a dependency publishes** (what-compiler). The Vite plugin compiles
+  the JSX of a package that declares `what-framework` or `what-core` in its
+  `dependencies` or `peerDependencies`, in a build and through the dev
+  optimizer, linked packages with `resolve.preserveSymlinks: true` included.
+  Other dependency JSX stops the build with the new `ERR_DEPENDENCY_JSX`,
+  which names the file and the `compileDependencies` option, in place of the
+  bundler's parser error. A server build still needs `ssr.noExternal` for a
+  package Vite would leave external.
+  `packages/compiler/test/dependency-jsx.test.js`.
 
 ### Fixed
 
@@ -1609,10 +1911,11 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
 - **what-react: a keyed list of React elements placed by native What code
   keeps its rows, and commits as React does.** A row was built again when an
   item was inserted ahead of it, losing its node, its React state, the text
-  typed in it and the focus. In a mixed app with no vnode renderer of
-  what-core's, what-react installs its own (what-core's
-  `_installVNodeRuntime`, now exported from `what-core/render`; a
-  native-only app carries none of it), and a hole whose value holds React
+  typed in it and the focus. In every build, whether its native code makes
+  vnodes or not, what-core's regions hand what-react each value that holds a
+  React element (what-core's `_installVNodeRuntime` and
+  `_installForeignRows`, exported from `what-core/render`; a native-only app
+  carries none of it), and a hole whose value holds React
   elements becomes a React container that what-react's reconciler renders,
   as a component renders what it returns. A row is kept by its key within
   its own array and its type, as React keeps it. Two arrays of one hole
@@ -1890,9 +2193,9 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   the first one on screen. The matrix now runs three ways, each a CI job:
   a production client build, Vite's dev server, and a production server build
   that the browser hydrates (`--serve=build|dev|ssr`), from a committed
-  lockfile. The React scaffold installs `@types/react`, and a React file in
-  TypeScript starts with `/** @jsxImportSource react */` (MIXED.md,
-  "TypeScript").
+  lockfile. The React scaffold installs `@types/react` and keeps its React
+  files in a TypeScript project of their own (Added, "TypeScript checks a
+  mixed app's React files"; MIXED.md, "TypeScript").
 - **what-react follows React where popular packages depend on it** (found by
   the package matrix; `REACT-COMPAT.md` lists each cause). Children are
   matched by key or by index inside their own list, so an input no longer
@@ -2637,6 +2940,76 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   value once; two forms that follow `setValue` are given), and GOTCHAS
   explains that a `Date` child renders its local `toString()`, which differs
   between a server and a browser in another time zone.
+- **A `key` on an `h()` vnode or an automatic-JSX-runtime one outside a list
+  starts it again** (what-core, what-server), as compiled JSX's does.
+  - Where the vnode is made once, the key that changes is a signal:
+    `h(Editor, { key: id })`, or `<Editor key={id} />` in the runtime. A new
+    value builds a fresh instance, or element, in the same place, and the old
+    one's cleanups run. The same value keeps it.
+  - In a reactive child, `() => h(Editor, { key: doc().id })` keeps its
+    instance while the key stays the same and the vnode renders what it did,
+    as a keyed vnode row does; another key builds it again. Before, each run
+    rebuilt it and development reported `ERR_REBUILT_COMPONENT`. With the
+    same key and a new prop value the instance is built again, as a keyed
+    vnode row is, where React would pass it the new props.
+  - It holds on the client, on both server renderers and through hydration.
+    A key that is a value costs nothing. The hydratable server output of
+    such a region carries `<!--[]--><!--k:…-->…<!--/[]-->` (and `<!--$-->`
+    for a signal key); the client still hydrates markup written without
+    them. `packages/core/test/vnode-lone-key.test.js`.
+- **An island's key reaches it** (what-compiler).
+  `<Editor client:load key={id()} />` builds the island again for a new key
+  value, as a component's key does, and the new island hydrates by its
+  trigger (`client:visible` and `client:interaction` show an empty host until
+  theirs). The server writes the island's markers inside the function child
+  the browser builds it in, so the page hydrates with no mismatch. A
+  `client:static` island keeps the server's HTML. A key that cannot change
+  compiles byte-identically. `packages/compiler/test/island-key.test.js`.
+- **Two copies of what-core on one page run each delegated handler once**
+  (what-core). The copies share one listener per event and root
+  (`Symbol.for('what-core.delegation.v1')`), so a click runs each handler
+  once, whichever copy set it, and a stop in either copy ends the walk.
+  React's change event replaces another copy's plain change listener.
+  Development reports the second copy once, with the new
+  `ERR_SECOND_CORE_COPY`, and its fix: one copy, with `peerDependencies` and
+  `resolve.dedupe`. A copy from 0.14 or earlier still adds its own listener.
+  `packages/core/test/delegation-two-copies.test.js` and
+  `delegation-two-copies-browser.test.js` (Chromium, WebKit, Firefox).
+- **A form submitted before its React island hydrates is replayed under a
+  strict Content Security Policy** (what-react, what-server). The `nonce`
+  given to `renderDocument`, `renderDocumentStream`, `renderToStream` or
+  `renderToStringAsync` is written on what-react's capture script, so a
+  policy that allows scripts by nonce runs it. The synchronous
+  `renderToHydratableString` takes no options, so no nonce.
+  `packages/react-compat/test/form-capture-csp-browser.test.js` (a real CSP
+  header, three browsers).
+- **React elements native code places follow React's rules in every build**
+  (what-react mixed mode). Keyed rows keep their node, state and focus
+  through prop changes and moves, and unkeyed lists are patched in place,
+  also with `h()` code, with native components inside React trees and on
+  pages that hydrate, where only a client build did before. Hydration adopts
+  their server nodes, and those of the React elements a native component
+  places (its `children`, a slot prop), so focus, typed text and `useId`
+  match the server.
+- **React elements a React file made and native code placed in a hole
+  rendered nothing on the server** ("document is not defined"). They render
+  as islands there (what-react).
+- **On a cold dev server, concurrent transforms could compile a React
+  component as native** (what-react's mixed plugin): the classifier resolved
+  imports through whichever transform had started last, so a React class
+  imported into a React file was sometimes dead to clicks. Each transform
+  now resolves through its own context.
+- **A native component a React tree hands an array of children gets an
+  array of placeholders on the server too**, as in the browser; a single
+  child came through as itself (what-react).
+- **A React island in an esbuild, Rollup or webpack production bundle adopts
+  the server's HTML without an extra import** (what-react). `ReactIsland`
+  from `what-react/mixed` installs adoption when the native hydration walk
+  first reaches it, so a focused input keeps its node, its focus and what was
+  typed in Chromium, WebKit and Firefox. React elements placed straight into
+  a native hole still need `what-react/hydrate-islands` imported before
+  `hydrate()`. Vite keeps choosing the hydration tier at build time.
+  `packages/react-compat/test/tool-bundlers.mjs`.
 
 ### Performance
 
@@ -2721,7 +3094,10 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   Symbol child; `draggable`, `spellcheck` and `contenteditable` written as
   `"true"` and `"false"`; a nullish class writing no attribute, owner
   disposal that skips empty children, the sliding-list path), the three
-  measure 16,340 B, 24,322 B and 44,306 B.
+  measured 16,340 B, 24,322 B and 44,306 B. With background transitions,
+  root events, server rendering and React's resources in what-react, they
+  measure 18,751 B, 31,162 B and 48,460 B ("Sizes at the release
+  candidate", below).
 
 - **Smaller runtime with the rest-prop fixes in.** Measured by
   `npm run check:size` against the previous commit (638e7c49): hooks-app
@@ -2964,6 +3340,64 @@ moved imports. `docs/releases/v0.15.0.md` has the release summary.
   instead of 115, and no task of a burst is over 50 ms (Chromium). It falls
   back to the general path whenever that would claim rows differently.
   `packages/core/test/reconcile-slide.test.js`.
+- **Server rendering does less work per binding** (what-server, what-core).
+  A stream writes a settled primitive value directly, without queueing
+  separate text and closing-marker work, and builds its most frequent
+  continuations without a separate fields object. Compiled markup settles a
+  leading hydration key once, then renders the rest through the ordinary
+  loop. Hydration advances its cursor directly over matching text and reads
+  a live text node's value once (three DOM reads instead of four in the
+  regression fixture). On the 200-card benchmark (Node 22.13.1, paired runs
+  at load 435 to 466), CPU time fell 13% for compiled hydratable strings, 8%
+  for compiled streams and 7.5% for `h()` streams: compiled hydratable
+  strings are at Solid 2.0's CPU time, plain compiled strings take about
+  1.15 times it and compiled streams about 1.50 times. Hydration is
+  unchanged at about 1.28 times a client mount on the 1,000-row table and
+  1.49 times on the cards (21 fresh Chromium pages per side, load 400 to
+  460). `packages/core/test/hydration-reuse.test.js`,
+  `packages/server/test/compiled-stream-flow.test.js`.
+- **what-react's server renderer takes less CPU than React 19's.** Output
+  is built in bounded runs of chunks joined at the end, raw-text handling
+  touches only its own chunks, prerender resolves placeholders in one pass
+  per segment, hook frames are smaller and positional ids are numbers within
+  30 bits. Rendering 10,000 rows takes about 10 to 11 times the CPU of 1,000
+  rows. Against production React
+  19.3.1 in one process, 41 samples each (`benchmark/ssr/compare-compat.mjs`,
+  Node 22.13.1, load 206 to 260), median CPU ms, React → what-react:
+  `renderToString` 1,000 rows 2.33 → 1.95, 10,000 rows 22.8 → 20.2;
+  `renderToStaticMarkup` 2.17 → 1.84 and 21.7 → 20.7; 200 cards 0.364 →
+  0.267; `renderToPipeableStream` completes faster at all three sizes. The
+  10,000-row string renders' elapsed medians were still slower than React's
+  on the loaded machine (127 ms against 116 ms for `renderToString`), so
+  elapsed-time parity is not shown.
+- **Sizes at the release candidate** (`npm run check:size`, gzip, Node
+  22.13.1, at 033a2656 against 4c10ba18, before hot replacement, the
+  compiler's React habits and what-react's background transitions, root
+  events and server rendering landed). Native apps grow 26 to 139 B: core-counter
+  9,266 → 9,334 B, compiled-counter 5,509 → 5,541 B, hooks-app 16,420 →
+  16,455 B, compiled-hydrate 16,264 → 16,403 B; what-error and
+  diagnostics-read are unchanged. Those bytes are one delegation registry
+  that two copies of what-core share and an `h()` or JSX-runtime key a
+  signal can change (about 30 B in every app, up to about 100 B in `h()` and
+  hydrating apps), the binding what-react wraps to render React component
+  objects (4 to 11 B in `h()` apps), and, in hydrating apps, the region hook
+  that hands React rows their server nodes and the shorter text claim (about
+  45 B). what-react apps grow more:
+  react-counter 16,379 → 18,751 B (+2,372), mixed-recharts 24,412 → 31,162 B
+  (+6,750), mixed-hydrate 44,027 → 48,460 B (+4,433). For react-counter, an
+  app with no transition API, no Suspense and no StrictMode, the bytes are
+  React's head resources (hoisting, deduplication, precedence and the
+  metadata lifecycle, about +1,130 B), root and portal event delegation
+  (about +870 B), and the urgent path's hand-off to the background renderer
+  and commits that remove before they insert (about +300 B). mixed-recharts carries
+  every export, because recharts reads React through its namespace: the
+  background renderer alone is +3,895 B there. mixed-hydrate adds
+  positional ids and the streamed-boundary claim, and the adoption of slots
+  and hole rows. The background renderer, the hidden-content walk, Profiler
+  timing, the explicit resource hints, the standalone server renderer and
+  Fast Refresh are absent from an app that does not use them, and a native
+  app built with `reactCompat()` too is still the same bytes as without it.
+  React 19.3.1 ships 67,599 B for the counter.
 
 ## [0.14.0] - 2026-10-13
 

@@ -126,6 +126,12 @@ function asyncState(node) {
 }
 
 function trackRecord(type, subject, state) {
+  if (type === 'hmr:update') {
+    // A signal an instance's new version kept is that instance's from now on.
+    for (const entry of signals.values()) {
+      if (entry.componentId !== null && !components.has(entry.componentId)) entry.componentId = componentOf(entry.ref);
+    }
+  }
   if (type === 'action' || type === 'hmr:update') {
     emit(type, state);
     return;

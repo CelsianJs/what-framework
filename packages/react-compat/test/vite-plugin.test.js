@@ -80,9 +80,12 @@ test('react is the package what-react, resolved from the root, and no list of Re
   assert.equal(target('react/jsx-dev-runtime'), 'what-react/jsx-dev-runtime');
   assert.equal(target('react/compiler-runtime'), 'what-react/compiler-runtime');
   assert.equal(target('use-sync-external-store/shim'), 'what-react');
+  assert.equal(target('react-reconciler'), 'what-react/reconciler');
+  assert.equal(target('react-reconciler/constants'), 'what-react/reconciler/constants');
+  assert.equal(target('react-reconciler/constants.js'), 'what-react/reconciler/constants');
   assert.equal(target('react-dom/server-extra'), undefined, 'only the exact specifiers are aliased');
   assert.ok(config.resolve.dedupe.includes('what-react'), 'what-react resolves from the root for every importer (pnpm)');
-  assert.deepEqual([...config.optimizeDeps.exclude].sort(), ['react', 'react-dom', 'use-sync-external-store', 'what-core', 'what-framework', 'what-react', 'what-router', 'what-server']);
+  assert.deepEqual([...config.optimizeDeps.exclude].sort(), ['react', 'react-dom', 'react-reconciler', 'use-sync-external-store', 'what-core', 'what-framework', 'what-react', 'what-router', 'what-server']);
   assert.equal(config.optimizeDeps.include, undefined);
   assert.equal(config.ssr.noExternal[0], 'what-react', 'a server render bundles what-react');
 });
@@ -315,4 +318,80 @@ test('what-compiler still sees that a file is a React file after esbuild has tra
   // Vite 6 runs esbuild on every .jsx module between the two plugins.
   const afterEsbuild = (await esbuildTransform(out.code, { loader: 'jsx' })).code;
   assert.ok(afterEsbuild.includes(REACT_SOURCE_MARKER), `the marker survives esbuild:\n${afterEsbuild.slice(-200)}`);
+});
+
+// Two renderers' shapes: one imports react-reconciler (ink, react-konva), one
+// bundles its own copy of React's reconciler (react-three-fiber 9). The
+// react-reconciler under node_modules is React's: neither may reach it.
+const RENDERERS = {
+  'node_modules/react-reconciler/package.json': { name: 'react-reconciler', main: 'index.js' },
+  'node_modules/react-reconciler/index.js': "module.exports = function () { throw new Error(\"React's own reconciler ran\"); };\n",
+  'node_modules/react-reconciler/constants.js': 'exports.ConcurrentRoot = 1;\n',
+  'node_modules/term-kit/package.json': { name: 'term-kit', type: 'module', main: 'index.js', peerDependencies: { react: '*' }, dependencies: { 'react-reconciler': '*' } },
+  'node_modules/term-kit/index.js': "import createReconciler from 'react-reconciler';\nimport { ConcurrentRoot } from 'react-reconciler/constants.js';\nexport const make = (config) => [createReconciler(config), ConcurrentRoot];\n",
+  'node_modules/scene-kit/package.json': { name: 'scene-kit', type: 'module', main: 'index.js', peerDependencies: { react: '*' } },
+  'node_modules/scene-kit/index.js': "import 'react';\n/** @license React\n * react-reconciler.production.js\n */\nvar mod = { exports: {} };\n(function (Ut) { Ut.exports = function (m) { var api = {}; api.createContainer = api.updateContainer = api.injectIntoDevTools = api.getPublicRootInstance = function () { throw new Error(\"React's bundled reconciler ran\"); }; return api; }, Ut.exports.default = Ut.exports; })(mod);\nexport const make = (config) => mod.exports(config);\n",
+};
+const RENDERER_ENTRY = `import { createElement } from 'react';
+import { make as term } from 'term-kit';
+import { make as scene } from 'scene-kit';
+export function run() {
+  const out = [];
+  const host = (name) => ({
+    supportsMutation: true,
+    createInstance: (type) => ({ type, children: [] }),
+    createTextInstance: (text) => ({ text }),
+    appendInitialChild: (p, c) => p.children.push(c),
+    appendChildToContainer: (r, c) => { r.children.push(c); out.push(name + ':' + c.type); },
+  });
+  const [a, tag] = term(host('term'));
+  a.updateContainerSync(createElement('box'), a.createContainer({ children: [] }, tag), null, null);
+  const b = scene(host('scene'));
+  b.updateContainerSync(createElement('mesh'), b.createContainer({ children: [] }, 1), null, null);
+  return out;
+}
+`;
+
+test('build: a renderer that imports react-reconciler and one that bundles a copy both render with what-react\'s reconciler', async () => {
+  const root = project('renderers-build', {
+    'package.json': { name: 'app', type: 'module', dependencies: { 'term-kit': '1', 'scene-kit': '1' } },
+    ...RENDERERS,
+    'main.js': RENDERER_ENTRY,
+  });
+  const outDir = path.join(root, 'dist');
+  // A server build, which Node runs here (the copied framework packages have their sources, not their dist).
+  await quiet(() => build({
+    root, configFile: false, logLevel: 'silent', plugins: [reactCompat()],
+    build: { ssr: 'main.js', outDir, emptyOutDir: true },
+  }));
+  const file = path.join(outDir, fs.readdirSync(outDir).find((f) => /^main\.m?js$/.test(f)));
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /React's own reconciler ran|from ["']react-reconciler/);
+  const { run } = await import(pathToFileURL(file).href);
+  assert.deepEqual(run(), ['term:box', 'scene:mesh']);
+});
+
+test('dev server: a pre-bundled renderer\'s react-reconciler import and its bundled copy are what-react\'s reconciler', async () => {
+  const root = project('renderers-dev', {
+    'package.json': { name: 'app', type: 'module', dependencies: { 'term-kit': '1', 'scene-kit': '1' } },
+    ...RENDERERS,
+    'index.html': '<script type="module" src="/main.js"></script>',
+    'main.js': RENDERER_ENTRY,
+  });
+  const server = await quiet(() => createServer({
+    root, configFile: false, logLevel: 'silent', plugins: [reactCompat()],
+    cacheDir: path.join(root, 'node_modules/.vite'),
+    server: { middlewareMode: true, ws: false },
+  }));
+  try {
+    const entry = (await server.transformRequest('/main.js')).code;
+    await server.environments.client.depsOptimizer?.scanProcessing;
+    const urlOf = (name) => (entry.match(new RegExp(`from "([^"]*${name}[^"]*)"`)) || [])[1];
+    const term = (await server.transformRequest(urlOf('term-kit'))).code;
+    assert.match(term, /from "\/node_modules\/what-react\/src\/reconciler\.js(\?[^"]*)?"/, `term-kit imports what-react's reconciler:\n${term.slice(0, 400)}`);
+    const scene = (await server.transformRequest(urlOf('scene-kit'))).code;
+    assert.match(scene, /return __whatReactReconciler\(m\);/, 'the bundled copy hands its host config over');
+    assert.match(scene, /from "\/node_modules\/what-react\/src\/reconciler\.js(\?[^"]*)?"/, `scene-kit imports what-react's reconciler:\n${scene.slice(-400)}`);
+  } finally {
+    await server.close();
+  }
 });

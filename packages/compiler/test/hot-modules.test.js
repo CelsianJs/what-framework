@@ -162,6 +162,52 @@ export function Other() { return <i>other</i>; }
     assert.notEqual(badge.Badge, v1.Badge);
   });
 
+  it('wraps each state call of a component\'s body and of the module\'s custom hooks, and signs the component\'s state', () => {
+    const code = compile(`import { signal, useState, useReducer, useEffect } from 'what-framework';
+function useToggle(start) { const on = signal(start); return on; }
+export default function Panel(props) {
+  const local = signal(0);
+  const [n, setN] = useState(1);
+  const [total, add] = useReducer((s, a) => s + a, 0);
+  const on = useToggle(false);
+  for (const x of props.items) { const each = signal(x); }
+  useEffect(() => { const later = signal(1); });
+  return <p>{local()}{n()}{total()}{on()}</p>;
+}
+`);
+    assert.match(code, /const local = _\$h\.state\("\w+", \(\) => signal\(0, /);
+    assert.match(code, /const \[n, setN\] = _\$h\.state\("\w+", \(\) => useState\(1, /);
+    assert.match(code, /const \[total, add\] = _\$h\.state\("\w+", \(\) => useReducer\(\(s, a\) => s \+ a, 0\), 1\)/);
+    assert.match(code, /function useToggle\(start\) \{\s*const on = _\$h\.state\("\w+", \(\) => signal\(start/);
+    assert.match(code, /const each = signal\(x/, 'a call in a loop is not wrapped');
+    assert.match(code, /const later = signal\(1/, 'a call in a function of the body is not wrapped');
+    assert.match(code, /_\$h\.component\("default", Panel, "\w+", \(\) => \[[^\]]*\], "\w+"\)/);
+    const plain = compile('export function Label() { return <b>label</b>; }\n');
+    assert.match(plain, /_\$h\.component\("Label", Label, "\w+", \(\) => \[\]\);/, 'no state: no state signature');
+    const reset = compile(`// @refresh reset
+import { signal } from 'what-framework';
+export function Counter() { const n = signal(0); return <b>{n()}</b>; }
+`);
+    assert.match(reset, /_\$h\.component\("Counter", Counter, "\w+", \(\) => \[signal\], null\)/);
+  });
+
+  it('a component\'s state signature changes with its state calls, not with the rest of its body', () => {
+    const state = (source) => compile(source).match(/_\$h\.component\("App", App, "\w+", \(\) => \[[^\]]*\], "(\w+)"\)/)[1];
+    const app = ({ init = '0', label = 'v1', name = 'n', hook = 'signal(on)' } = {}) => `import { signal } from 'what-framework';
+function useFlag(on) { const flag = ${hook}; return flag; }
+export function App() {
+  const ${name} = signal(${init});
+  const flag = useFlag(true);
+  return <p>${label} {${name}()} {flag()}</p>;
+}
+`;
+    const v1 = state(app());
+    assert.equal(state(app({ label: 'v2' })), v1, 'its JSX changed');
+    assert.notEqual(state(app({ init: '5' })), v1, 'an initial value changed');
+    assert.notEqual(state(app({ name: 'count' })), v1, 'what it is assigned to changed');
+    assert.notEqual(state(app({ hook: 'signal(!on)' })), v1, 'a custom hook\'s state call changed');
+  });
+
   it('is null for a binding that reads a let the module assigns again', () => {
     const s = sigs(`let clicks = 0;
 export function bump() { clicks++; }
@@ -251,7 +297,7 @@ describe('compiled versions, in place', () => {
     document.body.innerHTML = '<div id="app"></div>';
   });
 
-  it('a component in keyed rows is built again in each row, and the rows keep their keys', async () => {
+  it('a component in keyed rows is built again in each row with the row\'s state, and the rows keep their keys', async () => {
     const rowSource = (label) => `import { signal } from 'what-framework';
 export default function Row(props) {
   const n = signal(0);
@@ -271,13 +317,64 @@ export default function List() {
     click(ul.children[1]);
     const items = list.module.items;
     await update([['/Row.jsx', rowSource('v2')]]);
-    assert.deepEqual([...ul.querySelectorAll('.row')].map((li) => li.textContent), ['v2 a 0', 'v2 b 0', 'v2 c 0']);
+    assert.deepEqual([...ul.querySelectorAll('.row')].map((li) => li.textContent), ['v2 a 0', 'v2 b 1', 'v2 c 0']);
     items([items()[2], items()[0]]);
     flushSync();
     assert.deepEqual([...ul.querySelectorAll('.row')].map((li) => li.textContent), ['v2 c 0', 'v2 a 0']);
     items([...items(), { id: 4, name: 'd' }]);
     flushSync();
     assert.deepEqual([...ul.querySelectorAll('.row')].map((li) => li.textContent), ['v2 c 0', 'v2 a 0', 'v2 d 0']);
+  });
+
+  it('an edited component keeps its state while its state calls are the same, and starts again when they change', async () => {
+    const source = ({ label = 'v1', init = '0', fail = false } = {}) => `import { signal, useState, useSignal, useReducer } from 'what-framework';
+function useFlag() { const flag = signal(false); return flag; }
+export default function Panel() {
+  const a = signal(${init});
+  const [b, setB] = useState(0);
+  const c = useSignal(0);
+  const [d, add] = useReducer((sum, step) => sum + step * ${label === 'v1' ? 1 : 10}, 0);
+  const flag = useFlag();
+  ${fail ? "throw new Error('broken');" : ''}
+  return <p id="panel" onClick={() => { a((v) => v + 1); setB(b() + 1); c(c() + 1); add(1); flag(true); }}>${label} {a()} {b()} {c()} {d()} {String(flag())}</p>;
+}
+`;
+    const { module } = await load('/Panel.jsx', source());
+    mount(h(module.default), '#app');
+    click(document.querySelector('#panel'));
+    const shown = () => document.querySelector('#panel').textContent;
+    assert.equal(shown(), 'v1 1 1 1 1 true');
+    const before = document.querySelector('#panel');
+
+    await update([['/Panel.jsx', source({ label: 'v2' })]]);
+    assert.equal(shown(), 'v2 1 1 1 1 true', 'every state call took its value back');
+    assert.notEqual(document.querySelector('#panel'), before, 'its nodes are built again');
+    click(document.querySelector('#panel'));
+    assert.equal(shown(), 'v2 2 2 2 11 true', 'the kept signals work, and the reducer is the new one');
+
+    // A new version that throws leaves the instance with its state; the fix keeps it.
+    await update([['/Panel.jsx', source({ label: 'v3', fail: true })]]);
+    assert.equal(shown(), 'v2 2 2 2 11 true');
+    await update([['/Panel.jsx', source({ label: 'v3' })]]);
+    assert.equal(shown(), 'v3 2 2 2 11 true');
+
+    await update([['/Panel.jsx', source({ label: 'v4', init: '5' })]]);
+    assert.equal(shown(), 'v4 5 0 0 0 false', 'a changed state call starts every one again');
+  });
+
+  it('`// @refresh reset` starts the state again on every edit', async () => {
+    const source = (label) => `// @refresh reset
+import { signal } from 'what-framework';
+export default function Tally() {
+  const n = signal(0);
+  return <b id="tally" onClick={() => n((v) => v + 1)}>${label} {n()}</b>;
+}
+`;
+    const { module } = await load('/Tally.jsx', source('v1'));
+    mount(h(module.default), '#app');
+    click(document.querySelector('#tally'));
+    await update([['/Tally.jsx', source('v2')]]);
+    assert.equal(document.querySelector('#tally').textContent, 'v2 0');
   });
 
   it('a default-exported component keeps its instances when the function is renamed', async () => {

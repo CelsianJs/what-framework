@@ -1,4 +1,5 @@
 import { t } from './types.js';
+import { isWhatModuleSource } from './common.js';
 
 // Known non-reactive call expressions — these should NOT be wrapped in effects
 // unless their arguments contain signal reads.
@@ -113,6 +114,13 @@ function ownSignalNames(scope) {
     let calleeName = '';
     if (t.isIdentifier(callee)) {
       calleeName = callee.name;
+      // `import { useState as _useState } from 'what-framework'` (what-react's
+      // translate mode writes its imports so): the name What exports.
+      const binding = scope.getBinding(callee.name);
+      const spec = binding && binding.kind === 'module' ? binding.path.node : null;
+      if (t.isImportSpecifier(spec) && t.isImportDeclaration(binding.path.parent) && isWhatModuleSource(binding.path.parent.source.value)) {
+        calleeName = t.isIdentifier(spec.imported) ? spec.imported.name : spec.imported.value;
+      }
     } else if (t.isMemberExpression(callee) && t.isIdentifier(callee.property)) {
       calleeName = callee.property.name;
     }

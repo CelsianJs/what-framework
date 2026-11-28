@@ -35,8 +35,9 @@ let apps = 0;
 
 /**
  * @param {Record<string, string>} files app files, by path from the root
- * @param {{ packages?: Record<string, string>, compile?: object }} [options]
- *   `compile`: what-compiler's options (`{ generate: 'ssr' }`, `{ hydratable: true }`)
+ * @param {{ packages?: Record<string, string>, compile?: object, plugin?: object }} [options]
+ *   `compile`: what-compiler's options (`{ generate: 'ssr' }`, `{ hydratable: true }`);
+ *   `plugin`: the mixed plugin's (`{ translate: true }`)
  */
 export async function mixedApp(files, options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `what-mixed-app-${apps++}-`));
@@ -60,7 +61,7 @@ export async function mixedApp(files, options = {}) {
     const dir = path.join(root, 'node_modules', source);
     return fs.existsSync(path.join(dir, 'index.js')) ? path.join(dir, 'index.js') : null;
   };
-  const plugin = mixedJsx();
+  const plugin = mixedJsx(options.plugin);
   plugin.configResolved({ root, command: 'build' });
   const ctx = { resolve: async (s, i) => ({ id: await resolve(s, i) }), environment: null, warn() {} };
   const rewrite = (code) => code.replace(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])([^'"]+)\2/g, (all, lead, q, spec) => {

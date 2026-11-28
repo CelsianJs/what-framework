@@ -193,6 +193,10 @@ React-compat applications render their React trees through
 `react-dom` entry points. Mixed-mode islands use the native document
 renderer and collect React resource tags in its head. See
 [React compatibility](../REACT-COMPAT.md#known-limitations).
+Renderers for hosts that are not the DOM (react-three-fiber, ink,
+@react-pdf/renderer) take `react-reconciler` from `what-react/reconciler`,
+which the plugin aliases too; see
+[Custom renderers](../REACT-COMPAT.md#custom-renderers-react-reconciler).
 
 
 | Export | Notes |

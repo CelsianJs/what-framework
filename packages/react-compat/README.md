@@ -30,6 +30,10 @@ Your files stay native What. A React component used as a tag in a native file
 that imports `react` or calls a React package's hook is a React file. See
 [MIXED.md](./MIXED.md).
 
+With `reactCompat({ translate: true })`, the components of your React files
+compile to native What components where they behave as React's, and the
+others stay on what-react, per component (MIXED.md, "Translate mode").
+
 ### Every file React (migrating a React app as it is)
 
 ```js
@@ -123,6 +127,10 @@ React libraries import `react` and call its hooks. By aliasing `react` to `what-
 
 `createRoot`, `hydrateRoot`, `render`, `unmountComponentAtNode`, `createPortal`, `flushSync`, `findDOMNode`, `unstable_batchedUpdates`
 
+### react-reconciler (reconciler.js)
+
+The default export of `react-reconciler`: `createContainer`, `updateContainer`, `updateContainerSync`, `flushSyncWork`, `flushSyncFromReconciler`, `flushPassiveEffects`, `batchedUpdates`, `discreteUpdates`, `getPublicRootInstance`, `createPortal`, `isAlreadyRendering`, `injectIntoDevTools`, in mutation mode. Renderers built on it (ink, react-three-fiber, @react-pdf/renderer) render what-react components into their own host (REACT-COMPAT.md, "Custom renderers").
+
 ### Vite Plugin (vite-plugin.js)
 
 `reactCompat(options?)` -- configures all aliases and optimizeDeps automatically
@@ -134,6 +142,7 @@ reactCompat({
   exclude: ['my-linked-lib'],  // Additional packages to keep out of Vite's pre-bundling
   autoDetect: true,            // Find the React packages a server render must bundle (ssr.noExternal) from package.json (default: true)
   refresh: true,               // Fast Refresh: an edit to a React file keeps its components' state in the dev server (default: true; MIXED.md)
+  translate: false,            // Mixed mode: compile React files' components as native What where they behave as React's (true, or the files; MIXED.md)
 })
 ```
 
@@ -147,6 +156,8 @@ reactCompat({
 | `what-react/jsx-runtime` | JSX automatic runtime |
 | `what-react/jsx-dev-runtime` | JSX dev runtime |
 | `what-react/vite` | Vite plugin |
+| `what-react/reconciler` | `react-reconciler`, for renderers of hosts that are not the DOM |
+| `what-react/reconciler/constants` | `react-reconciler/constants`: root tags and event priorities |
 
 ## Links
 

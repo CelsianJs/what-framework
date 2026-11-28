@@ -16,6 +16,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { mixedJsx, isReactPackage, loadBabel, parserPlugins } from './mixed-plugin.js';
 import { addRefresh, REFRESH_RUNTIME } from './refresh-transform.js';
+import { replaceBundledReconciler } from './reconciler-transform.js';
 
 // What the plugin itself replaces, and so keeps out of Vite's dependency
 // pre-bundling in development. No list of React libraries is kept: every
@@ -29,15 +30,15 @@ import { addRefresh, REFRESH_RUNTIME } from './refresh-transform.js';
 // `is-mobile`, react-markdown's `debug` then fail with "does not provide an
 // export named ...".)
 //
-// - react, react-dom: aliased to what-react. Excluded so that a pre-bundled
-//   library's `import 'react'` is left as an import instead of being resolved
-//   and inlined into each bundle.
+// - react, react-dom, react-reconciler: aliased to what-react. Excluded so
+//   that a pre-bundled library's `import 'react'` is left as an import
+//   instead of being resolved and inlined into each bundle.
 // - use-sync-external-store: its shim entries are aliased to what-react too
 //   (React 18 has the hook built in). Excluded for the same reason: a bundle
 //   that inlined the alias's target would carry a second what-react.
 // - what-react and the framework packages (FRAMEWORK_PACKAGES): ES modules
 //   served as they are, so there is one what-core and one what-react.
-const REPLACED_PACKAGES = ['react', 'react-dom', 'use-sync-external-store'];
+const REPLACED_PACKAGES = ['react', 'react-dom', 'react-reconciler', 'use-sync-external-store'];
 
 /**
  * Resolve the directory of a package from the user's project
@@ -298,12 +299,16 @@ function isNoExternal(noExternal, name) {
  * @param {boolean} [options.refresh=true] - Fast Refresh in the dev server: an edit to a React
  *   file renders its components again with the new code and keeps their state
  *   (MIXED.md, "Fast Refresh"). Off, the edit reloads the page.
+ * @param {boolean | string | RegExp | ((file: string) => boolean) | Array<string | RegExp | ((file: string) => boolean)>} [options.translate=false]
+ *   Mixed mode: translate mode (MIXED.md, "Translate mode"). The function components of the app's
+ *   React files (all of them, or the files given as for `react`) compile to native What
+ *   components where the result behaves as React's; the others stay on what-react.
  * @returns {import('vite').Plugin[]}
  */
 export function reactCompat(options = {}) {
   const { exclude = [], autoDetect = true, mixed = 'auto', hydrateIslands = true } = options;
   let mixedOn = false;
-  const mixedPlugin = mixedJsx({ react: options.react, refresh: options.refresh });
+  const mixedPlugin = mixedJsx({ react: options.react, refresh: options.refresh, translate: options.translate });
   const mixedTransform = mixedPlugin.transform;
   const mixedHot = mixedPlugin.handleHotUpdate;
   mixedPlugin.transform = async function (code, id, opts) {
@@ -391,6 +396,11 @@ export function reactCompat(options = {}) {
         exactAlias('react-dom/static', 'what-react/dom/static'),
         exactAlias('react-dom', 'what-react/dom'),
         exactAlias('react', 'what-react'),
+        // Custom renderers (ink, react-three-fiber, react-konva): their
+        // components render on what-react, into the renderer's host.
+        exactAlias('react-reconciler/constants', 'what-react/reconciler/constants'),
+        exactAlias('react-reconciler/constants.js', 'what-react/reconciler/constants'),
+        exactAlias('react-reconciler', 'what-react/reconciler'),
         // Vite installs the selected hydration tier in its compiled modules.
         ...(mixedOn ? [exactAlias('what-react/mixed', path.join(compatDir, 'src', 'mixed.js'))] : []),
         // use-sync-external-store shims (needed by react-redux, zustand
@@ -536,6 +546,19 @@ export function reactCompat(options = {}) {
       }
     },
   }, mixedPlugin, {
+    // A package that bundles its own copy of React's reconciler (react-three-
+    // fiber 9, @react-pdf/reconciler) gets what-react's instead, as a package
+    // that imports `react-reconciler` gets it from the alias above
+    // (reconciler-transform.js). Also on what the dev server pre-bundled,
+    // wherever its cacheDir is.
+    name: 'what-react-reconciler',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/\.[cm]?js$/.test(id.split('?')[0])) return null;
+      const replaced = replaceBundledReconciler(code, ESM_HINT.test(code) || !CJS_HINT.test(code));
+      return replaced === null ? null : { code: replaced, map: null };
+    },
+  }, {
     // A native module that what-compiler compiled for hydration (its JSX
     // claims the server's nodes) also installs island hydration: the islands
     // of the page it hydrates claim the server's regions and adopt its HTML

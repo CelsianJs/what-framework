@@ -1,4 +1,4 @@
-import { _setProfiler, layoutQueue, KIND_COMPONENT } from './runtime.js';
+import { _wrapRender, layoutQueue, KIND_COMPONENT } from './runtime.js';
 
 const profilers = new WeakMap();
 const durations = new WeakMap();
@@ -69,7 +69,7 @@ export function profile(inst, props) {
     profilers.set(inst, info);
     if (!installed) {
       installed = true;
-      _setProfiler((render) => (inst, parentDom, before, mounting) => profileRender(inst, render, parentDom, before, mounting));
+      _wrapRender((render) => (inst, parentDom, before, mounting) => profileRender(inst, render, parentDom, before, mounting));
     }
     queue(inst, info, performance.now());
   }

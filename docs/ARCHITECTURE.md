@@ -449,7 +449,11 @@ later, out of order:
 ```
 
 The renderer is an explicit work stack with one buffer per segment (the shell,
-or one boundary), so a segment is one chunk. A component frame is an owner
+or one boundary), so a segment is one chunk. Work that finishes as it runs (a
+component's output, a reactive child or a component inside compiled markup)
+runs in place instead of through the stack; what it leaves to do (a value
+rendered later, a suspension, an error) is on the stack where the loop would
+have put it. A component frame is an owner
 under the render's root, current only for the synchronous call that needs it,
 so concurrent requests never see each other's context. The response (status, headers,
 redirect) is committed with the shell. With `noScripts`, the swap scripts are

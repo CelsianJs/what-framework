@@ -73,6 +73,16 @@
       "types": "./dom-static.d.ts",
       "import": "./src/dom-static.js",
       "default": "./src/dom-static.js"
+    },
+    "./reconciler": {
+      "types": "./reconciler.d.ts",
+      "import": "./src/reconciler.js",
+      "default": "./src/reconciler.js"
+    },
+    "./reconciler/constants": {
+      "types": "./reconciler-constants.d.ts",
+      "import": "./src/reconciler-constants.js",
+      "default": "./src/reconciler-constants.js"
     }
   },
   "files": [
@@ -89,7 +99,9 @@
     "class.d.ts",
     "MIXED.md",
     "dom-server.d.ts",
-    "dom-static.d.ts"
+    "dom-static.d.ts",
+    "reconciler.d.ts",
+    "reconciler-constants.d.ts"
   ],
   "keywords": [
     "react",

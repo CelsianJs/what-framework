@@ -3,7 +3,7 @@
 
 # Error codes
 
-Every code in What's error catalogue, all 83 of them: 46 errors and 37 warnings.
+Every code in What's error catalogue, all 86 of them: 48 errors and 38 warnings.
 
 Each one carries a suggestion and a worked example, and says how it reaches you.
 The same catalogue backs the `what_errors` and `what_fix` MCP tools and ships as
@@ -95,6 +95,7 @@ package exports removes it. A bundler resolves one of three files per export:
 | [`ERR_NESTED_FLUSH_SYNC`](#err-nested-flush-sync) | warning | flushSync() was called while `context` was running, so it did nothing: the effects it would run already run when the current flush reaches them. |
 | [`ERR_NO_SECURE_RANDOM`](#err-no-secure-random) | error | No secure random source available for CSRF token generation. |
 | [`ERR_NO_VNODE_RENDERER`](#err-no-vnode-renderer) | error | `what` reached the compiled-JSX runtime, but no vnode renderer is installed. |
+| [`ERR_NOT_TRANSLATED`](#err-not-translated) | warning | [what-react] <`component`> stays a React component on what-react: `reason`. |
 | [`ERR_OPTIMISTIC_OUTSIDE_TRANSITION`](#err-optimistic-outside-transition) | warning | addOptimistic() was called outside a transition, so the optimistic value drops at once instead of lasting until the action finishes. |
 | [`ERR_ORPHAN_EFFECT`](#err-orphan-effect) | warning | Effect "`effectName`" was created after an await, where no owner is current: nothing will dispose it when the component that started the async work goes away. |
 | [`ERR_PAGE_NO_DEFAULT_EXPORT`](#err-page-no-default-export) | error | Page module has no default-exported component. |
@@ -105,6 +106,8 @@ package exports removes it. A bundler resolves one of three files per export:
 | [`ERR_PROP_READ_ONCE`](#err-prop-read-once) | warning | Prop ``name`` is read once, when <`component`> runs: `reason`. |
 | [`ERR_QUERY_OUTSIDE_RENDER`](#err-query-outside-render) | warning | [what] Server query cache used outside a render, loader or action. |
 | [`ERR_REBUILT_COMPONENT`](#err-rebuilt-component) | warning | A reactive region rebuilt <`component`> when it ran again, and the state <`component`> held is gone: "`region`" builds everything it returns anew on every run. |
+| [`ERR_RECONCILER_CHILD`](#err-reconciler-child) | error | [what-react] A custom renderer's tree cannot render `what`. |
+| [`ERR_RECONCILER_PERSISTENCE`](#err-reconciler-persistence) | error | [what-react] This renderer uses persistence mode (supportsMutation: false), which what-react's react-reconciler does not support. |
 | [`ERR_REDIRECT_CYCLE`](#err-redirect-cycle) | error | [what-router] Redirect loop (`kind`): `cycle`. Guards of: `guards`. |
 | [`ERR_REDIRECT_NOT_CAUGHT`](#err-redirect-not-caught) | error | [what-router] redirect to `target` |
 | [`ERR_RUNTIME`](#err-runtime) | error | An error surfaced that the framework could not classify, so the message is the original one verbatim. |
@@ -1193,6 +1196,39 @@ const App = () => <p>Hello</p>;
 mount(<App />, document.body);
 ```
 
+## ERR_NOT_TRANSLATED
+
+**Severity:** warning
+  ·  **Detected:** not yet (catalogued only)
+
+> [what-react] <{{component}}> stays a React component on what-react: {{reason}}.
+
+With `reactCompat({ translate: true })`, the function components of the app's React files compile to native What components that run once, where the result behaves as React's: state is an accessor read where it is used, a value the body derives is a memo, props are read live, and useEffect, useLayoutEffect, useMemo and useCallback keep their deps. A component the compiler cannot show to behave the same stays a React component, rendered by what-react, and keeps React's rules and speed; the rest of its file is translated. What keeps one: a hook it does not translate (a React package's, useSyncExternalStore, useTransition, useImperativeHandle, a custom hook of another file), a `let` assigned again while it renders, a statement that runs while it renders (`console.log(…)`, `items.push(…)`), state set while it renders, `ref.current` read while it renders, `this`, a tag held in a value (`<Icon />` with `Icon` a prop), `forwardRef()`, `memo()` with a comparison function, an event handler that builds JSX, and an effect that hands on a function of the component (a listener, an interval) that reads a value missing from its deps, whose React closure keeps the old value. Rewrite the construct the reason names if the component is on a hot path, or leave it: a component that stays React works as it did.
+
+```jsx
+// vite.config.js: reactCompat({ translate: true })
+import { useState } from 'react';
+
+// Bad - stays React: the body pushes to a value while it renders:
+function Tags({ items }) {
+  const shown = [];
+  for (const item of items) shown.push(<li key={item}>{item}</li>);
+  return <ul>{shown}</ul>;
+}
+
+// Good - translated: the same list, derived where it renders:
+function Tags({ items }) {
+  return <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>;
+}
+
+// Good - translated: state read where it is used, a derived value:
+function Counter({ step }) {
+  const [count, setCount] = useState(0);
+  const label = `${count} clicks`;
+  return <button onClick={() => setCount(count + step)}>{label}</button>;
+}
+```
+
 ## ERR_OPTIMISTIC_OUTSIDE_TRANSITION
 
 **Severity:** warning
@@ -1457,6 +1493,50 @@ const counts = computed(() => countByKind(query.data()));
     <Chart counts={counts()} />
   </Show>
 </div>
+```
+
+## ERR_RECONCILER_CHILD
+
+**Severity:** error
+  ·  **Raised by:** `what-react`
+  ·  **Detected:** thrown
+
+> [what-react] A custom renderer's tree cannot render {{what}}.
+
+A renderer built on react-reconciler (react-three-fiber, ink, @react-pdf/renderer) holds its own host's elements, texts and React components. A DOM node, a react-dom portal or a native What component has no place in a 3D scene or a terminal. Render it beside the renderer's root, outside <Canvas>, or with the renderer's own way into the page (drei's <Html> for react-three-fiber).
+
+```jsx
+// Bad: a native What component inside the scene
+<Canvas>
+  <Score />
+</Canvas>
+
+// Good: beside the canvas, in the page
+<>
+  <Canvas>
+    <Ship />
+  </Canvas>
+  <Score />
+</>
+```
+
+## ERR_RECONCILER_PERSISTENCE
+
+**Severity:** error
+  ·  **Raised by:** `what-react`
+  ·  **Detected:** thrown
+
+> [what-react] This renderer uses persistence mode (supportsMutation: false), which what-react's react-reconciler does not support.
+
+what-react's react-reconciler renders in mutation mode, which React DOM, ink, react-three-fiber, react-konva and @react-pdf/renderer use. A renderer whose host config sets supportsMutation to false and supportsPersistence to true (React Native's Fabric) needs React's own reconciler: leave `react` and `react-reconciler` unaliased for it.
+
+```jsx
+// A host config what-react can drive: mutation mode
+const reconciler = createReconciler({
+  supportsMutation: true,
+  createInstance: (type, props) => ({ type, props, children: [] }),
+  appendChild: (parent, child) => parent.children.push(child),
+});
 ```
 
 ## ERR_REDIRECT_CYCLE

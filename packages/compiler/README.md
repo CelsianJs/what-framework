@@ -54,14 +54,23 @@ In the dev server a saved edit is applied in place, without a reload. Each
 mounted instance of a component whose code changed is built again where it
 stands, under the same parent, context and error boundaries; its parent, its
 siblings and every node outside it keep their state, and the focus and typed
-text stay. The edited component's own state starts again (Solid's approach).
-A module-scope value that is not a function (`export const count = signal(0)`,
+text stay. The edited component keeps its own state while its state calls are
+unchanged, as React's Fast Refresh does: each `signal()`, `useState()`,
+`useSignal()` and `useReducer()` call in its body, and in the custom hooks of
+its file it calls, takes back its value; a changed one (its initial value,
+what it is assigned to, one added or removed) starts them all again, and
+`// @refresh reset` in the file starts them again on every edit. A
+module-scope value that is not a function (`export const count = signal(0)`,
 a store, a `new Map()`) keeps its value while its own line is unchanged, so
 editing a store's action keeps the state it acts on, and the components that
 import the action are built again with the new one. A file router page edit
-replaces the page and keeps its layouts; a layout edit replaces the layout and
-the page inside it. With the server rendering in development, the next
-request renders the new code.
+replaces the page and keeps its layouts; a layout edit replaces the layout
+and keeps the page and the layouts inside it, unless a context the page can
+read has another value in the new layout. With the server rendering in
+development, the next request renders the new code. An instance whose output
+is one element is that element, as in production (`<Comp />` is the element,
+with no markers); one that renders more, or that a region, a list row or a
+component's output of several nodes holds, has `<!--hot-->` markers.
 
 The page reloads only where running the new code in place cannot be correct:
 a module that runs statements at its top level (the entry that calls

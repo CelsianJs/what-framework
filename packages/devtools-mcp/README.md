@@ -115,7 +115,7 @@ The AI sees your app's internals in real time — no console.log, no breakpoints
 | `what_errors` | Coded diagnostics (owner path, location, count) and thrown errors, with fixes and structured hydration mismatch records. Filter by code or severity |
 | `what_fix` | The fix and worked example for any error code or pasted message. Pass a hydration mismatch kind for a targeted fix. Works offline |
 | `what_diagnose` | Diagnostics, hot effects, unread signals and long-running async, transition and Suspense work |
-| `what_events` | Events after a cursor, one line each (writes with their writer, runs with their cause, mounts, diagnostics). Includes structured async, transition, optimistic overlay, Suspense, hydration and action completion events, and the dev server's hot updates. Never blocks |
+| `what_events` | Events after a cursor, one line each (writes with their writer, runs with their cause, mounts, diagnostics). Includes structured async, transition, optimistic overlay, Suspense, hydration and action completion events, and the dev server's hot updates (native edits and React files' Fast Refresh). Never blocks |
 
 ### Inspect state
 

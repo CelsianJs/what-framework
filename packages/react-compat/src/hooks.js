@@ -293,6 +293,8 @@ export function createContext(defaultValue) {
     const had = inst._ctxProvided.has(context);
     const prev = inst._ctxProvided.get(context);
     inst._ctxProvided.set(context, props.value);
+    // A translated component below reads it through a signal (translated.js _$context).
+    inst._ctxSignals?.get(context)?.set(() => props.value);
     if (had && !Object.is(prev, props.value) && inst._ctxSubs) {
       // Context propagation: consumers re-render even if intermediate
       // components bailed out (identical-element / memo skip).

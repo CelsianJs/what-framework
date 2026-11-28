@@ -1243,6 +1243,74 @@ export function lowerLiveReturns(fnPath, state) {
   fnPath.scope.crawl();
 }
 
+// A `const` of the body derived from a prop or from the component's state
+// that its return is decided on (`const empty = items.length === 0; if
+// (empty) return <Empty />`) was read once, so the branch it chose stayed.
+// It is a lazy memo read where it is used instead, `const empty =
+// _$lazyMemo(() => items.length === 0)` with `if (empty())`, and so is each
+// such `const` it reads: lowerLiveReturns then lowers the branch on it, and a
+// read of it in JSX or in a handler sees its current value. The server reads
+// it once anyway: there the names only count as live, so both targets lower
+// the same branch. An initializer that calls a hook or a What primitive, or
+// builds JSX, is not moved into a memo.
+export function memoBranchValues(fnPath, state) {
+  if (state.frameworkFile || fnPath.node.async || fnPath.node.generator || !isComponentFunction(fnPath) || isRowFunction(fnPath, state) || !containsJsx(fnPath.node)) return;
+  const body = fnPath.node.body;
+  if (!t.isBlockStatement(body)) return;
+  const live = liveReader(fnPath);
+  if (live === null) return;
+  /** @type {Map<string, { decl: any, reads: Set<string> }>} */
+  const derived = new Map();
+  const ownConst = (node) => t.isIdentifier(node) && derived.has(node.name) && fnPath.scope.getBinding(node.name)?.scope === fnPath.scope;
+  for (const stmt of fnPath.get('body.body')) {
+    if (!stmt.isVariableDeclaration({ kind: 'const' })) continue;
+    for (const decl of stmt.get('declarations')) {
+      const { id, init } = decl.node;
+      if (!t.isIdentifier(id) || !init || t.isFunction(init) || seedsOnce(fnPath, init) || callsHookOrWhat(fnPath, init)) continue;
+      const reads = new Set();
+      propReadIn(init, (n) => { if (ownConst(n)) reads.add(n.name); return null; });
+      if (reads.size > 0 || readsLive(init, live)) derived.set(id.name, { decl, reads });
+    }
+  }
+  if (derived.size === 0) return;
+  // The consts the return is decided on, and the consts they read.
+  const chosen = new Set();
+  const choose = (name) => {
+    if (chosen.has(name)) return;
+    chosen.add(name);
+    for (const read of /** @type {any} */ (derived.get(name)).reads) choose(read);
+  };
+  for (const test of returnTests(body)) propReadIn(test, (n) => { if (ownConst(n)) choose(n.name); return null; });
+  if (chosen.size === 0) return;
+  fnPath.node._whatLiveMemos = { names: chosen, called: !state.ssr };
+  if (state.ssr) return;
+  for (const name of chosen) {
+    const { decl } = /** @type {any} */ (derived.get(name));
+    const binding = fnPath.scope.getBinding(name);
+    for (const ref of binding ? binding.referencePaths : []) {
+      if (ref.parentPath.isObjectProperty({ shorthand: true }) && ref.key === 'value') ref.parent.shorthand = false;
+      ref.replaceWith(t.callExpression(t.identifier(name), []));
+    }
+    decl.get('init').replaceWith(t.callExpression(helper(state, '_$lazyMemo'), [t.arrowFunctionExpression([], decl.node.init)]));
+  }
+  fnPath.scope.crawl();
+}
+
+// Whether `node` calls a hook (`useX()`), a What primitive or builds JSX,
+// outside the functions written in it: work a memo must not repeat.
+function callsHookOrWhat(fnPath, node) {
+  let found = false;
+  const visit = (n) => {
+    if (found || !n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(visit); return; }
+    if (typeof n.type !== 'string' || t.isFunction(n)) return;
+    if (t.isJSXElement(n) || t.isJSXFragment(n) || (t.isCallExpression(n) && seedsOnce(fnPath, n))) { found = true; return; }
+    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
+  };
+  visit(node);
+  return found;
+}
+
 // What's data hooks, whose result is an object of accessors (`data()`,
 // `isLoading()`, `error()`).
 const DATA_HOOKS = new Set(['useQuery', 'useSWR', 'useInfiniteQuery', 'useFetch']);
@@ -1268,6 +1336,9 @@ function liveReader(fnPath) {
     }
   };
   if (t.isObjectPattern(param)) add(param);
+  // The consts memoBranchValues made memos (called) or, on the server, names.
+  const memos = fnPath.node._whatLiveMemos;
+  if (memos !== undefined) for (const name of memos.names) (memos.called ? accessors : names).add(name);
   for (const stmt of t.isBlockStatement(fnPath.node.body) ? fnPath.node.body.body : []) {
     if (!t.isVariableDeclaration(stmt, { kind: 'const' })) continue;
     for (const decl of stmt.declarations) {
@@ -1559,6 +1630,8 @@ export function warnStateReadOnce(fnPath, state) {
   const body = fnPath.node.body;
   if (!t.isBlockStatement(body) || !(containsJsx(fnPath.node) || componentWithoutJsx(fnPath, state) !== null)) return;
   const names = stateAccessors(fnPath);
+  // A derived value the return is decided on (memoBranchValues) is read as state is.
+  for (const name of fnPath.node._whatLiveMemos?.names ?? []) names.add(name);
   if (names.size === 0) return;
   for (const test of returnTests(body)) {
     const read = stateReadIn(test, names);

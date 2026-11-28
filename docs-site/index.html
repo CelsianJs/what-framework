@@ -978,12 +978,12 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
           </div>
           <h3>Small &amp; Fast</h3>
-          <p>A small reactive core (<code>signal</code>, <code>computed</code>, <code>effect</code>, <code>batch</code>) plus opt-in modules. ~8KB typical-app runtime, zero third-party code in the shipped bundle, tree-shakeable. Agents generate less code, ship smaller bundles, and reason about a smaller API surface.</p>
+          <p>A small reactive core (<code>signal</code>, <code>computed</code>, <code>effect</code>, <code>batch</code>) plus opt-in modules. A compiled counter app is 5.4KB gzipped, zero third-party code in the shipped bundle, tree-shakeable. Agents generate less code, ship smaller bundles, and reason about a smaller API surface.</p>
           <div class="feature-code">
 <pre><span class="comment">// The full API an agent needs to learn:</span>
 <span class="keyword">import</span> { signal, computed, effect,
   mount, Show, For, createStore } <span class="keyword">from</span> <span class="string">'what-framework'</span>
-<span class="comment">// ~8KB gzipped. That's it.</span></pre>
+<span class="comment">// A compiled counter: 5.4KB gzipped. That's it.</span></pre>
           </div>
         </div>
       </div>
@@ -1185,7 +1185,7 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
             </tr>
             <tr>
               <td>Runtime Size<sup>*</sup></td>
-              <td class="highlight-col"><span class="check">~8KB</span></td>
+              <td class="highlight-col"><span class="check">~5.4KB</span></td>
               <td><span class="cross">~61KB</span></td>
               <td><span class="check">~3.5KB</span></td>
               <td><span class="check">~11KB</span></td>
@@ -1193,7 +1193,7 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
           </tbody>
         </table>
       </div>
-      <p class="animate-in delay-2" style="margin-top: 1rem; font-size: 0.8rem; opacity: 0.6;"><sup>*</sup> Gzipped JS from a Vite production build of the same minimal counter app, measured 2026-08-11: What 0.12.4 7.97KB, React 19.2 + react-dom 60.7KB, Solid 1.9 3.6KB, Svelte 5.56 11.7KB. Real-world app bundles vary by features used and differ between frameworks at app scale, so these figures don't imply byte-for-byte parity. Solid ships the smallest runtime here; What is not the smallest.</p>
+      <p class="animate-in delay-2" style="margin-top: 1rem; font-size: 0.8rem; opacity: 0.6;"><sup>*</sup> Gzipped JS from a Vite production build of the same minimal counter app, What 0.15.0 5.41KB (the create-what counter compiled by what-compiler/vite, <code>npm run check:size</code>, 2026-11-28); measured 2026-08-11: React 19.2 + react-dom 60.7KB, Solid 1.9 3.6KB, Svelte 5.56 11.7KB. Real-world app bundles vary by features used and differ between frameworks at app scale, so these figures don't imply byte-for-byte parity. Solid ships the smallest runtime here; What is not the smallest.</p>
     </div>
   </section>
 
@@ -1245,8 +1245,8 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
 
       <div class="stats-grid">
         <div class="stat animate-in delay-1">
-          <div class="stat-value">~8KB</div>
-          <div class="stat-label">Gzipped runtime</div>
+          <div class="stat-value">5.4KB</div>
+          <div class="stat-label">Gzipped compiled counter</div>
         </div>
         <div class="stat animate-in delay-2">
           <div class="stat-value stat-value-orange">4</div>

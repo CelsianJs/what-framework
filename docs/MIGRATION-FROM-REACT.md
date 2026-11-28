@@ -2,6 +2,8 @@
 
 A practical guide for React developers evaluating or switching to What Framework. No marketing -- just the differences, with code examples.
 
+An existing React app does not have to be rewritten first. With `plugins: [what(), reactCompat({ translate: true })]`, the components of your React files keep React's source and compile to native What components where they behave as React's do: state read where it is used, derived values as memos, effects and memos with React's deps, handlers that see their render's values. A component that cannot be shown to behave the same stays on what-react, and a development build says which construct kept it there (`ERR_NOT_TRANSLATED`). Rewrite the hot ones in native What over time, with this guide ([packages/react-compat/MIXED.md](../packages/react-compat/MIXED.md), "Translate mode").
+
 ## What's the Same
 
 These patterns transfer directly with no changes.

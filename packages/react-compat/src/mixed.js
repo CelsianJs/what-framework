@@ -39,6 +39,7 @@ import { tree, slotTree } from './tree-id.js';
 // tag.
 export const createElement = element;
 export { Fragment };
+export { _$effect, _$memo, _$callback, _$context, _$style, _$handler, _$ref, _$dispatch } from './translated.js';
 
 /**
  * Hydrating islands by adopting the server's HTML: an island takes the
@@ -344,6 +345,51 @@ function rendersAs(type, fn) {
 
 // Functions nativeValue() hands on as they are.
 const asTheyAre = new WeakSet();
+
+/**
+ * A component translate mode made native (translate.js): marked as native,
+ * so React code that renders it (an element of it, by value, on the server
+ * and while hydrating) mounts it once, as native() mounts a component.
+ * @template {Function} T
+ * @param {T} Comp
+ * @returns {T}
+ */
+export function _$translated(Comp) {
+  /** @type {any} */ (Comp)._whatNative = Comp;
+  return Comp;
+}
+
+/**
+ * The first statement of a translated component: whether what-react is
+ * rendering it as a React component (an element of it in a React tree), in
+ * which case it returns _$renderNative(Comp, props), its native leaf.
+ * @param {Function} Comp
+ */
+export function _$inReact(Comp) {
+  const inst = _getCurrentInstance();
+  return inst !== null && rendersAs(inst.type, Comp);
+}
+
+/** @param {Function} Comp @param {any} props */
+export function _$renderNative(Comp, props) {
+  return renderNative(_getCurrentInstance(), Comp, props);
+}
+
+// The native children of a translated component, placed in a React tree.
+function NativeChildren(/** @type {{ get: () => any }} */ props) {
+  return props.get();
+}
+
+/**
+ * The children a translated component hands a React element
+ * (`<Ctx.Provider value={v}>{children}</Ctx.Provider>`): a React element of a
+ * native leaf that builds them once, where React mounts it, so the native
+ * components among them find the React context around them.
+ * @param {() => any} get
+ */
+export function _$children(get) {
+  return element(native(NativeChildren), { get });
+}
 
 /**
  * A native component of the app that native code (or a React file) hands

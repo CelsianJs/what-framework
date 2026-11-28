@@ -25,6 +25,7 @@ const refresh = await import('../src/refresh.js');
 const React = await import('../src/index.js');
 const { createRoot } = await import('../src/dom.js');
 const { act, createElement: h } = React;
+const { __setDevToolsHooks } = await import('what-core/internal');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'what-refresh-'));
 const runtimeUrl = pathToFileURL(fileURLToPath(new URL('../src/refresh.js', import.meta.url))).href;
@@ -473,7 +474,7 @@ test('a component whose new hooks throw at the top of a root recovers on the nex
   assert.equal(container.textContent, 'fixed 0 10');
 });
 
-test('a mount that threw outside a refresh leaves nothing for the next refresh to render', async () => {
+test('an error no boundary took outside a refresh empties the tree, and the next save renders it again with its state', async () => {
   const kid = reactFile('Kid');
   const source = (body) => `export function Kid() { ${body} return <b>kid</b>; }`;
   const { Kid } = await kid.load(source("throw new Error('kid broke');"));
@@ -483,9 +484,73 @@ test('a mount that threw outside a refresh leaves nothing for the next refresh t
   }
   const container = render(h(Host));
   assert.throws(() => click(container.querySelector('button')), /kid broke/);
+  assert.equal(container.innerHTML, '', 'emptied, as React unmounts a root');
   await kid.edit(source(''));
-  assert.doesNotMatch(document.body.innerHTML, /<b>kid<\/b>/, 'the instance whose mount threw is not rendered into the page');
+  assert.equal(container.innerHTML, '<div><button></button><b>kid</b></div>', 'Host renders again, with the state it had, and a new Kid');
+  assert.equal(document.body.innerHTML.match(/<b>kid<\/b>/g).length, 1, 'the instance whose mount threw is not rendered into the page');
+  click(container.querySelector('button'));
+  assert.equal(container.innerHTML, '<div><button></button><b>kid</b></div>');
+});
+
+test('a component whose own render throws outside a refresh renders again on the next save', async () => {
+  const file = reactFile('Clicky');
+  const source = (body) => `
+import { useState } from 'react';
+export function Clicky() {
+  const [n, setN] = useState(0);
+  ${body}
+  return <button onClick={() => setN(n + 1)}>{'clicky ' + n}</button>;
+}`;
+  const { Clicky } = await file.load(source("if (n > 0) throw new Error('clicked');"));
+  const container = render(h('section', null, h(Clicky)));
+  assert.throws(() => click(container.querySelector('button')), /clicked/);
+  await file.edit(source(''));
+  assert.equal(container.textContent, 'clicky 1', 'the fix renders with the state the click set');
+});
+
+test('a first render that threw at the top of a root renders on the next save', async () => {
+  const file = reactFile('Starter');
+  const source = (body) => `export function Starter() { ${body} return <p>started</p>; }`;
+  const { Starter } = await file.load(source("throw new Error('no start');"));
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  assert.throws(() => act(() => root.render(h(Starter))), /no start/);
   assert.equal(container.innerHTML, '');
+  await file.edit(source(''));
+  assert.equal(container.innerHTML, '<p>started</p>');
+  act(() => root.unmount());
+  assert.equal(container.innerHTML, '', 'the root holds what it rendered again');
+});
+
+test('each refresh is a devtools hmr:update record, as a native hot update is', async () => {
+  const records = [];
+  __setDevToolsHooks({ onRecord: (type, _subject, data) => { if (type === 'hmr:update') records.push(data); } });
+  try {
+    const file = reactFile('Recorded');
+    const { Counter } = await file.load(counter('one'));
+    const container = render(h('div', null, h(Counter), h(Counter)));
+    click(container.querySelector('button'));
+    await file.edit(counter('two'));
+    assert.equal(records.length, 1);
+    const [kept] = records;
+    assert.deepEqual({ ...kept, ms: typeof kept.ms }, { kind: 'refresh', files: ['/src/Recorded.jsx'], components: ['Counter'], remounted: [], instances: 2, ms: 'number' });
+    await file.edit(counter('three', 'useMemo(() => 1, []);'));
+    assert.deepEqual(records[1].components, []);
+    assert.deepEqual(records[1].remounted, ['Counter']);
+    assert.equal(records[1].instances, 2);
+    const error = console.error;
+    console.error = () => {};
+    try {
+      await file.edit(counter('four', "useMemo(() => 1, []); throw new Error('recorded boom');"));
+    } finally {
+      console.error = error;
+    }
+    document.querySelector('vite-error-overlay')?.close();
+    assert.deepEqual(records[2].failed, [{ component: '', message: 'recorded boom' }]);
+  } finally {
+    __setDevToolsHooks(null);
+  }
 });
 
 test('an error boundary that caught an error from the edited component retries after the next save', async () => {

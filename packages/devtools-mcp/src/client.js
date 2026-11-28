@@ -62,9 +62,11 @@ function serializeEvent(devtools, event, data) {
   }
   if (event === 'hmr:update') {
     return {
+      ...(data.kind === 'refresh' ? { kind: 'refresh', remounted: (data.remounted || []).slice(0, 50).map((name) => cut(name, 120)) } : {}),
       files: data.files.slice(0, 20).map((file) => cut(file, 300)),
       components: data.components.slice(0, 50).map((name) => cut(name, 120)),
       instances: data.instances,
+      ...(typeof data.kept === 'number' ? { kept: data.kept } : {}),
       ms: data.ms,
       ...(data.failed ? { failed: data.failed.slice(0, 20).map((f) => ({ component: cut(f.component, 120), message: cut(f.message, 500) })) } : {}),
     };

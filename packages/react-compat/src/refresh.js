@@ -15,13 +15,17 @@
  * calls), a class, and every component of a file marked `// @refresh reset`
  * mounts again instead, fresh. The runtime takes part through _setRefresh
  * (runtime.js): an instance renders the newest version of its component from
- * the moment it mounts, and an element of another version of it keeps the
- * instance it is matched with.
+ * the moment it mounts, an element of another version of it keeps the
+ * instance it is matched with, and what a render error past every boundary
+ * left as it was or empty renders again at the next refresh. Each refresh is
+ * a devtools `hmr:update` record (what-core hot.js _hotUpdated), as a native
+ * hot update is.
  *
  * Nothing here reaches a production build: only the files the plugin
  * rewrites in the dev server import this module.
  */
 
+import { _hotUpdated } from 'what-core/hot';
 import { _setRefresh, scheduleUpdate, flushUpdates, runInCommit, patchChildren, KIND_ELEMENT, SVG_NS, MATH_NS, MATH } from './runtime.js';
 import { createElement, memo, forwardRef } from './index.js';
 
@@ -29,7 +33,7 @@ const MEMO = Symbol.for('react.memo');
 const FORWARD_REF = Symbol.for('react.forward_ref');
 const LAZY = Symbol.for('react.lazy');
 
-/** @typedef {{ current: any }} Family */
+/** @typedef {{ current: any, id: string }} Family */
 /** @typedef {{ key: string, reset: boolean, hooks: (() => any[]) | undefined, full: string | null }} Signature */
 
 /** @type {Map<string, Family>} */
@@ -53,12 +57,16 @@ const typeOf = new WeakMap();
 const remount = new WeakSet();
 /** @type {Set<any>} Error boundaries that caught an error: the next refresh mounts them again. */
 const caught = new Set();
-/** @type {Set<any>} What the last refresh rendered when an error stopped it: the next one renders it again. */
+/** @type {Set<any>} What the last refresh rendered when an error stopped it, or what an error no boundary took left as it was: the next one renders it again. */
 let failed = new Set();
+/** Instance at the top of a list (a root's) → the element it was made for. */
+const topElements = new WeakMap();
+/** @type {Map<any, any>} A root whose top instance's first render threw with no boundary to take it → that element: the next refresh renders it there. */
+const stranded = new Map();
 /** @type {ReturnType<typeof setTimeout> | null} */
 let timer = null;
 
-const active = _setRefresh({ mount, patchable });
+const active = _setRefresh({ mount, patchable, uncaught });
 
 function isClass(type) {
   return typeof type === 'function' && type.prototype != null
@@ -114,7 +122,7 @@ export function sign(type, key, reset, hooks) {
 export function register(type, id) {
   if (typeof type !== 'function' || familyOf.has(type)) return;
   let family = families.get(id);
-  if (family === undefined) families.set(id, (family = { current: type }));
+  if (family === undefined) families.set(id, (family = { current: type, id }));
   else {
     pending.push([family, type]);
     schedule();
@@ -263,6 +271,17 @@ function mount(inst, element) {
     }
   }
   if (isBoundary(element.type) || isBoundary(inst.type)) watchBoundary(inst);
+  if (inst.parent == null) topElements.set(inst, element);
+}
+
+/** An error `inst` rendered went past every boundary: what it shows stays as it was, or empty, until the next refresh renders it again. */
+function uncaught(inst) {
+  failed.add(inst);
+  const into = inst._in;
+  // Its first render, at the top of a root: the root never held it.
+  if (inst.parent == null && into != null && into.container != null && Array.isArray(into.rns) && topElements.has(inst) && !inTree(inst)) {
+    stranded.set(into, topElements.get(inst));
+  }
 }
 
 /** Whether the rendered component `rn` takes an element whose tag is `tag`. */
@@ -375,6 +394,7 @@ function fateOf(type, updated, stale) {
 export function performRefresh() {
   if (timer !== null) clearTimeout(timer);
   timer = null;
+  const started = performance.now();
   const updates = pending;
   pending = [];
   const updated = new Set();
@@ -392,6 +412,7 @@ export function performRefresh() {
 
   const render = new Set();
   const again = new Set();
+  let kept = 0;
   for (const inst of tracked) {
     if (!inTree(inst)) {
       tracked.delete(inst);
@@ -403,6 +424,7 @@ export function performRefresh() {
     else if (fate === RENDER) {
       track(inst, version(type));
       render.add(inst);
+      kept++;
     }
   }
   live = tracked.size;
@@ -414,6 +436,8 @@ export function performRefresh() {
     else render.add(inst);
   }
   failed = new Set();
+  const roots = [...stranded];
+  stranded.clear();
 
   // An instance mounts again where its parent renders it; one with no
   // parent (at the top of a root), where the list holding it renders again.
@@ -423,35 +447,77 @@ export function performRefresh() {
     if (inst.parent != null) render.add(inst.parent);
     else tops.push(inst);
   }
-  if (render.size === 0 && tops.length === 0) return;
-  for (const inst of render) scheduleUpdate(inst);
-
+  /** @type {any[]} */
   const errors = [];
-  for (const inst of tops) {
-    try {
-      renderListAgain(inst);
-    } catch (error) {
-      errors.push(error);
+  if (render.size > 0 || tops.length > 0 || roots.length > 0) {
+    for (const inst of render) scheduleUpdate(inst);
+    for (const inst of tops) {
+      try {
+        renderListAgain(inst);
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    for (const [root, element] of roots) {
+      try {
+        renderRootAgain(root, element);
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    // An error no boundary catches stops the flush; what else is queued
+    // renders in the next one.
+    for (let i = 0; i <= render.size; i++) {
+      try {
+        flushUpdates();
+        break;
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length > 0) {
+      for (const inst of render) if (!inst.unmounted) failed.add(inst);
+      for (const inst of tops) if (!inst.unmounted) failed.add(inst);
+      for (const error of errors) {
+        if (typeof reportError === 'function') reportError(error);
+        else console.error(error);
+      }
+      showOverlay(errors[0]);
     }
   }
-  // An error no boundary catches stops the flush; what else is queued
-  // renders in the next one.
-  for (let i = 0; i <= render.size; i++) {
-    try {
-      flushUpdates();
-      break;
-    } catch (error) {
-      errors.push(error);
-    }
+  if (updates.length > 0 || kept + again.size > 0) record(updates, updated, stale, kept + again.size, started, errors);
+}
+
+// The refresh as devtools and MCP tools read a hot update: the files whose
+// new versions it took in, the components that rendered again with their
+// state and those mounted fresh, the instances either touched.
+function record(updates, updated, stale, instances, started, errors) {
+  const files = new Set();
+  for (const [family] of updates) {
+    const file = /^(.*?) (?:export |%native )?\S+$/.exec(family.id);
+    if (file !== null) files.add('/' + file[1]);
   }
-  if (errors.length === 0) return;
-  for (const inst of render) if (!inst.unmounted) failed.add(inst);
-  for (const inst of tops) if (!inst.unmounted) failed.add(inst);
-  for (const error of errors) {
-    if (typeof reportError === 'function') reportError(error);
-    else console.error(error);
-  }
-  showOverlay(errors[0]);
+  _hotUpdated({
+    files: [...files],
+    components: namesOf(updated),
+    remounted: namesOf(stale),
+    instances,
+    ms: Math.round((performance.now() - started) * 10) / 10,
+    ...(errors.length > 0 ? { failed: [...new Set(errors.map((error) => (error instanceof Error ? error.message : String(error))))].map((message) => ({ component: '', message })) } : {}),
+  });
+}
+
+// The names of `families`' components, without the wrappers of native
+// components a mixed React file renders (what-core reports those).
+function namesOf(families) {
+  const names = new Set();
+  for (const family of families) if (!family.id.includes(' %native ')) names.add(nameOf(family.current));
+  return [...names];
+}
+
+function nameOf(type) {
+  const inner = innerOf(type);
+  return type.displayName || (typeof inner === 'function' ? nameOf(inner) : type.name) || 'Anonymous';
 }
 
 // Whether `inst` stands in the tree. A mount that threw, with no error
@@ -489,6 +555,17 @@ function renderListAgain(inst) {
       into.rns = patchChildren(container, into.rns, into.rns.map((rn) => rn.vnode), null, svg, null, into);
     });
   }
+}
+
+// A root whose top instance's first render threw renders `element` again,
+// unless the page rendered something else there since.
+function renderRootAgain(root, element) {
+  if (root.rns.length > 0) return;
+  const container = root.container;
+  const svg = typeof SVGElement !== 'undefined' && container instanceof SVGElement;
+  runInCommit(() => {
+    root.rns = patchChildren(container, root.rns, element, null, svg, null, root);
+  });
 }
 
 // The error in the dev server's overlay (Vite's), which the next update

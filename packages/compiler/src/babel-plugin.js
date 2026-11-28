@@ -48,7 +48,7 @@
  */
 
 import { t, setTypes } from './babel/types.js';
-import { deferPlacedProps, keepCleanupValues, liveHelperArgs, lowerLiveReturns, markPropFieldReads, readPropFields, warnDerivedPropOnce, warnLiveCleanup, warnStateReadOnce, initFileState, isComponentElement, isWhatModuleSource, recordName, spreadChildren } from './babel/common.js';
+import { deferPlacedProps, keepCleanupValues, liveHelperArgs, lowerLiveReturns, memoBranchValues, markPropFieldReads, readPropFields, warnDerivedPropOnce, warnLiveCleanup, warnStateReadOnce, initFileState, isComponentElement, isWhatModuleSource, recordName, spreadChildren } from './babel/common.js';
 import { initDomState, finishDomProgram, transformJsxRoot, mayBuildTag } from './babel/dom.js';
 import { initSsrState, finishSsrProgram, transformSsrRoot } from './babel/ssr.js';
 import { SERVER_ACTION_SOURCES, normalizeActionFilename, transformServerAction } from './babel/server-actions.js';
@@ -57,6 +57,16 @@ import { resolveCallees } from './babel/reactivity.js';
 import { markRowKey } from './babel/lists.js';
 import { fileRuntimeMismatch } from './release.js';
 import { isFrameworkModule } from './framework-files.js';
+
+// A function what-react's translate mode leaves React code in a file it
+// otherwise made native (react-compat translate.js): its JSX is lowered to
+// what-react already, and it re-renders by React's rules, so none of the
+// compiler's passes for components applies to it.
+const REACT_DIRECTIVE = 'what-react';
+function isReactFunction(fnPath) {
+  const body = fnPath.node.body;
+  return t.isBlockStatement(body) && body.directives.some((d) => d.value.value === REACT_DIRECTIVE);
+}
 
 // The element a component-cased JSX tag names when its binding is a constant
 // holding an element's name (`const Tag = 'select'`), else null.
@@ -197,9 +207,15 @@ export default function whatBabelPlugin({ types }) {
           const calls = [];
           path.traverse({
             Function(fnPath) {
+              if (isReactFunction(fnPath)) {
+                fnPath.node.body.directives = fnPath.node.body.directives.filter((d) => d.value.value !== REACT_DIRECTIVE);
+                fnPath.skip();
+                return;
+              }
               // Before deferPlacedProps rewrites destructured props as
               // `props.<key>` reads, so it names them as they are written.
               warnLiveCleanup(fnPath, state);
+              memoBranchValues(fnPath, state);
               warnDerivedPropOnce(fnPath, state);
               lowerLiveReturns(fnPath, state);
               deferPlacedProps(fnPath, state);

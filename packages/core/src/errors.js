@@ -1308,6 +1308,34 @@ import { reactCompat } from 'what-react/vite';
 export default { plugins: [reactCompat()] };`,
   },
 
+  NOT_TRANSLATED: {
+    code: 'ERR_NOT_TRANSLATED',
+    severity: 'warning',
+    template: '[what-react] <{{component}}> stays a React component on what-react: {{reason}}.',
+    suggestion: 'With `reactCompat({ translate: true })`, the function components of the app\'s React files compile to native What components that run once, where the result behaves as React\'s: state is an accessor read where it is used, a value the body derives is a memo, props are read live, and useEffect, useLayoutEffect, useMemo and useCallback keep their deps. A component the compiler cannot show to behave the same stays a React component, rendered by what-react, and keeps React\'s rules and speed; the rest of its file is translated. What keeps one: a hook it does not translate (a React package\'s, useSyncExternalStore, useTransition, useImperativeHandle, a custom hook of another file), a `let` assigned again while it renders, a statement that runs while it renders (`console.log(…)`, `items.push(…)`), state set while it renders, `ref.current` read while it renders, `this`, a tag held in a value (`<Icon />` with `Icon` a prop), `forwardRef()`, `memo()` with a comparison function, an event handler that builds JSX, and an effect that hands on a function of the component (a listener, an interval) that reads a value missing from its deps, whose React closure keeps the old value. Rewrite the construct the reason names if the component is on a hot path, or leave it: a component that stays React works as it did.',
+    codeExample: `// vite.config.js: reactCompat({ translate: true })
+import { useState } from 'react';
+
+// Bad - stays React: the body pushes to a value while it renders:
+function Tags({ items }) {
+  const shown = [];
+  for (const item of items) shown.push(<li key={item}>{item}</li>);
+  return <ul>{shown}</ul>;
+}
+
+// Good - translated: the same list, derived where it renders:
+function Tags({ items }) {
+  return <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>;
+}
+
+// Good - translated: state read where it is used, a derived value:
+function Counter({ step }) {
+  const [count, setCount] = useState(0);
+  const label = \`\${count} clicks\`;
+  return <button onClick={() => setCount(count + step)}>{label}</button>;
+}`,
+  },
+
   CLASS_COMPONENT_NOT_INSTALLED: {
     code: 'ERR_CLASS_COMPONENT_NOT_INSTALLED',
     severity: 'error',
@@ -1331,6 +1359,38 @@ createRoot(document.getElementById('app')).render(<App />);`,
 
 // Good:
 <Tooltip><span>a</span></Tooltip>`,
+  },
+
+  RECONCILER_CHILD: {
+    code: 'ERR_RECONCILER_CHILD',
+    severity: 'error',
+    template: "[what-react] A custom renderer's tree cannot render {{what}}.",
+    suggestion: "A renderer built on react-reconciler (react-three-fiber, ink, @react-pdf/renderer) holds its own host's elements, texts and React components. A DOM node, a react-dom portal or a native What component has no place in a 3D scene or a terminal. Render it beside the renderer's root, outside <Canvas>, or with the renderer's own way into the page (drei's <Html> for react-three-fiber).",
+    codeExample: `// Bad: a native What component inside the scene
+<Canvas>
+  <Score />
+</Canvas>
+
+// Good: beside the canvas, in the page
+<>
+  <Canvas>
+    <Ship />
+  </Canvas>
+  <Score />
+</>`,
+  },
+
+  RECONCILER_PERSISTENCE: {
+    code: 'ERR_RECONCILER_PERSISTENCE',
+    severity: 'error',
+    template: "[what-react] This renderer uses persistence mode (supportsMutation: false), which what-react's react-reconciler does not support.",
+    suggestion: "what-react's react-reconciler renders in mutation mode, which React DOM, ink, react-three-fiber, react-konva and @react-pdf/renderer use. A renderer whose host config sets supportsMutation to false and supportsPersistence to true (React Native's Fabric) needs React's own reconciler: leave `react` and `react-reconciler` unaliased for it.",
+    codeExample: `// A host config what-react can drive: mutation mode
+const reconciler = createReconciler({
+  supportsMutation: true,
+  createInstance: (type, props) => ({ type, props, children: [] }),
+  appendChild: (parent, child) => parent.children.push(child),
+});`,
   },
 
   USE_INVALID_ARG: {

@@ -208,7 +208,7 @@ export let committing = null;
  * adopt its results).
  * @type {any}
  */
-let concurrent = null;
+export let concurrent = null;
 /** @type {((slot: any, reducer: any) => void) | null} hooks.js applyActions with lanes (concurrent.js). */
 export let applyLanes = null;
 /** @type {((updates: Array<() => void>) => void) | null} Make a transition's updates, in a lane of its own (concurrent.js). */
@@ -559,7 +559,7 @@ function offscreenOf(inst) {
   return off;
 }
 
-let commitDepth = 0;
+export let commitDepth = 0;
 /** Effect queues being flushed: an effect is running. */
 let effectDepth = 0;
 export const insertionQueue = [];
@@ -600,7 +600,7 @@ export function runInCommit(fn) {
  * what its kept children do, as React's mutation phase goes.
  * @type {Array<() => void>}
  */
-const mutations = [];
+export const mutations = [];
 /** How many of the mutations have run, so a place in the queue taken earlier stays its place (leave). */
 let mutationsRun = 0;
 
@@ -790,7 +790,7 @@ function flushEffectQueue(queue) {
         try {
           keepCleanup(entry.inst, slot, entry.fn());
         } catch (e) {
-          effectError(entry.inst, e);
+          _effectError(entry.inst, e);
         }
       }
     }
@@ -831,7 +831,7 @@ function flushInsertionQueue() {
       try {
         keepCleanup(entry.inst, slot, entry.fn());
       } catch (e) {
-        effectError(entry.inst, e);
+        _effectError(entry.inst, e);
       }
     }
   } finally {
@@ -840,8 +840,9 @@ function flushInsertionQueue() {
 }
 
 // An error thrown by an effect goes to the nearest error boundary above the
-// component, as a render error does; with none, it is logged.
-function effectError(inst, error) {
+// component, as a render error does; with none, it is logged. (Also an
+// effect of a translated component below `inst`: translated.js _$effect.)
+export function _effectError(inst, error) {
   let handler = inst.parent;
   while (handler && !handler._errorHandler) handler = handler.parent;
   if (handler) {
@@ -895,7 +896,7 @@ function _pushEffect(pendingArr, inst, slot, fn) {
 
 // The effects a render queued and will not run (it threw, or suspended):
 // their slots are as before the render, so the next one queues them again.
-function dropPending(inst) {
+export function dropPending(inst) {
   dropEntries(inst._pendingInsertion);
   dropEntries(inst._pendingLayout);
   dropEntries(inst._pendingPassive);
@@ -1348,7 +1349,7 @@ function leave(old, from, to, mark, kept) {
 
 // Whether the rendered node `rn` is the child `v` at index `i` of the list:
 // in the same place, and of a type it can be patched to.
-function stays(rn, v, kind, ids, lists, i) {
+export function stays(rn, v, kind, ids, lists, i) {
   if (ids !== null) {
     if (rn.id !== ids[i] || rn.list !== /** @type {any[]} */ (lists)[i]) return false;
   } else if (rn.list !== null || rn.id !== idOf(v, kind, i)) return false;
@@ -2192,7 +2193,7 @@ function patchElementChildren(rn, v, props, childSvg, owner) {
   rn.children = reconcile(el, rn.children, kids, flatIds, flatLists, null, childSvg, owner, null, rn);
 }
 
-function patchComponent(rn, v) {
+export function patchComponent(rn, v) {
   const inst = rn.inst;
   const newProps = v.props || EMPTY_OBJ;
   const oldVnode = rn.vnode;
@@ -2286,7 +2287,7 @@ export function unmountRNode(rn, removeDom) {
 
 // Everything unmounting `rn` does except removing its own nodes from their
 // parent: cleanups and ref detaches, top down.
-function teardown(rn) {
+export function teardown(rn) {
   switch (rn.kind) {
     case KIND_ELEMENT: {
       if (rn.ref) {
@@ -2412,13 +2413,18 @@ export function renderInstance(inst) {
   renderOutput(inst, null, null, false);
 }
 
-// Run `inst`'s component function and commit what it returned. `mounting`:
-// its first render, into `parentDom` before `before` (`parentDom` null:
-// outside the document, for the list that mounts it to place).
-export function _setProfiler(wrap) {
+/**
+ * @internal profiler.js, reconciler.js: renderOutput becomes
+ * `wrap(renderOutput)`. Every component renders through it: a Profiler
+ * times it, a custom renderer renders its components into its own host.
+ */
+export function _wrapRender(wrap) {
   renderOutput = wrap(renderOutput);
 }
 
+// Run `inst`'s component function and commit what it returned. `mounting`:
+// its first render, into `parentDom` before `before` (`parentDom` null:
+// outside the document, for the list that mounts it to place).
 let renderOutput = function (inst, parentDom, before, mounting) {
   if (inst.unmounted) return;
   if (!mounting && dirtyQueue.size > 0) dirtyQueue.delete(inst);
@@ -2593,7 +2599,7 @@ function removeRangeContents(start, end) {
   }
 }
 
-function handleRenderError(inst, err, fromChildren) {
+export function handleRenderError(inst, err, fromChildren) {
   // Suspense: thrown thenable (lazy components, use(promise)).
   if (err !== null && typeof err === 'object' && typeof err.then === 'function') {
     let boundary = fromChildren ? inst : inst.parent;
@@ -2634,6 +2640,7 @@ function handleRenderError(inst, err, fromChildren) {
     if (renderCaught !== null) caught.push(handler);
     return;
   }
+  if (__DEV__ && refresh !== null) refresh.uncaught(inst);
   throw err;
 }
 
@@ -2741,7 +2748,7 @@ export function _strictMode(inst) {
 }
 
 /** Whether `inst` is called twice per render (a class's wrapper calls its own methods twice). */
-function rendersTwice(inst) {
+export function rendersTwice(inst) {
   return inst._strict === true && inst.type._strictSelf !== true;
 }
 
@@ -3110,7 +3117,13 @@ export function _island(view, svg) {
   }
   const frag = document.createDocumentFragment();
   const inst = untrack(() => mountIsland(view, frag, parent, owner, svg, false));
-  whatOnCleanup(() => unmountIsland(inst));
+  whatOnCleanup(() => {
+    // The native code takes out the nodes it placed; the island's own may be
+    // others by now (a boundary rendered its fallback, then its children).
+    const nodes = _domNodes(inst);
+    unmountIsland(inst);
+    for (const node of nodes) node.parentNode?.removeChild(node);
+  });
   return frag;
 }
 
@@ -3225,8 +3238,10 @@ export function getBridge(renderFn) {
  * it renders the newest version of its component. `patchable(rn, tag)`:
  * whether the rendered component `rn` takes an element of `tag`, for
  * canPatch: another version of the same component keeps the instance, and
- * one whose hooks changed mounts again. Null outside development.
- * @type {{ mount(inst: any, element: any): void, patchable(rn: any, tag: any): boolean } | null}
+ * one whose hooks changed mounts again. `uncaught(inst)`: an error `inst`
+ * rendered went past every boundary, leaving what it shows as it was or
+ * empty; the next refresh renders it again. Null outside development.
+ * @type {{ mount(inst: any, element: any): void, patchable(rn: any, tag: any): boolean, uncaught(inst: any): void } | null}
  */
 let refresh = null;
 
@@ -3258,7 +3273,7 @@ function attachRef(rn, ref, el) {
   if (rn.ref !== ref) detachRef(rn);
 }
 
-function detachRef(rn) {
+export function detachRef(rn) {
   const ref = rn._refAttached;
   // Never attached: unmounted in the commit that mounted it.
   if (ref == null) return;

@@ -24,7 +24,9 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { addRefresh } from './refresh-transform.js';
+import { analyzeModule, translateModule } from './translate.js';
 
 const MIXED_MODULE = 'what-react/mixed';
 // what-compiler leaves a module carrying this alone: its JSX is already lowered.
@@ -119,7 +121,7 @@ export function isReactPackage(pkg) {
  * Decides which JSX tags are React components. `resolve(source, importer)`
  * resolves an import to a file path (Vite's resolver), or null.
  */
-export function createClassifier({ babel, root, react: reactOption, resolve, isOptimized = (id) => id.includes('/node_modules/.vite/') }) {
+export function createClassifier({ babel, root, react: reactOption, translate: translateOption = false, resolve, isOptimized = (id) => id.includes('/node_modules/.vite/') }) {
   const t = babel.types;
   /** @type {Map<string, { mtime: number, ast: any, code: string }>} */
   const parsed = new Map();
@@ -180,6 +182,74 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
     info = { imports, decls };
     infos.set(ast, info);
     return info;
+  }
+
+  /** @type {WeakMap<object, Promise<{ names: Set<string>, kept: Map<string, { why: string, node: any }> }>>} */
+  const translations = new WeakMap();
+  /** @type {Promise<any> | null} */
+  let compilerLoad = null;
+  /**
+   * Translate mode's decision for a React file (translate.js): the
+   * components it makes native, by local name, and the ones what-compiler
+   * would refuse to compile as native (markup React renders and What's
+   * templates refuse: a static `data:` URL, a `<tr>` straight in a
+   * `<table>`), which stay React, with what-compiler's reason. The same for
+   * the file's importers (exportIsReact) and for its own transform.
+   */
+  function translation(file, code) {
+    const ast = parseFile(file, code);
+    if (!ast || !translates(translateOption, root, file)) return Promise.resolve({ names: new Set(), kept: new Map() });
+    let hit = translations.get(ast);
+    if (hit === undefined) {
+      hit = decideTranslation(file, parsed.get(file)?.code ?? code);
+      translations.set(ast, hit);
+    }
+    return hit;
+  }
+
+  async function decideTranslation(file, code) {
+    compilerLoad ??= loadCompiler(root);
+    const compiler = await compilerLoad;
+    /** @type {Map<string, { why: string, node: any }>} */
+    const kept = new Map();
+    for (;;) {
+      const ast = babel.parseSync(code, { filename: file, configFile: false, babelrc: false, sourceType: 'module', parserOpts: { plugins: parserPlugins(file) } });
+      const names = new Set();
+      /** @type {any[]} */
+      let located = [];
+      /** @type {any} */
+      let failure = null;
+      babel.traverse(ast, {
+        Program(p) {
+          p.stop();
+          const verdicts = analyzeModule(babel, p, code, kept);
+          for (const v of verdicts.values()) if (v.ok && v.kind === 'component') names.add(v.name);
+          if (names.size === 0 || compiler === null) return;
+          located = [...verdicts.values()].filter((v) => v.ok && v.kind === 'component').map((v) => ({ name: v.name, loc: v.fn.node.loc }));
+          const { scopes } = translateModule(babel, p, verdicts, (name) => t.identifier(name));
+          // Only the translated code is what-compiler's to compile.
+          p.traverse({
+            'JSXElement|JSXFragment'(q) {
+              if (q.findParent((x) => scopes.has(x.node)) === null) q.replaceWith(t.nullLiteral());
+            },
+          });
+          try {
+            babel.transformFromAstSync(ast, code, { filename: file, configFile: false, babelrc: false, code: false, cloneInputAst: false, plugins: [[compiler, { production: true }]] });
+          } catch (error) {
+            failure = error;
+          }
+        },
+      });
+      if (failure === null || !failure.loc) return { names, kept };
+      const { line, column } = failure.loc;
+      const inside = (loc) => loc && (line > loc.start.line || (line === loc.start.line && column >= loc.start.column))
+        && (line < loc.end.line || (line === loc.end.line && column <= loc.end.column));
+      const owner = located.find((c) => inside(c.loc));
+      // An error outside the translated code is what-compiler's to report.
+      if (owner === undefined) return { names, kept };
+      const message = String(failure.message).split('\n')[0].replace(/^.*?: (?=ERR_)/, '').replace(/ at [^:]+:\d+:\d+:/, ':');
+      kept.set(owner.name, { why: WHY_COMPILER(message), node: { loc: { start: failure.loc } } });
+    }
   }
 
   // The `use*` functions `node` calls by name.
@@ -381,9 +451,12 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
     const ast = parseFile(file);
     if (!ast) return false;
     const { imports } = infoOf(ast);
+    // Translate mode: a component of a React file that translates is native.
+    const translated = reactFile ? (await translation(file)).names : new Set();
     const local = async (binding) => {
       const imp = imports.get(binding);
       if (imp) return importIsReact(imp.source, file, imp.name, seen);
+      if (translated.has(binding)) return false;
       return reactFile || (HOOK_RE.test(binding) && hookIsReact(file, ast, binding, seen)) || madeByReact(file, ast, binding, seen);
     };
     const declares = (decl) => {
@@ -395,7 +468,7 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
     const stars = [];
     for (const node of ast.program.body) {
       if (t.isExportNamedDeclaration(node) && node.exportKind !== 'type') {
-        if (declares(node.declaration)) return reactFile || (HOOK_RE.test(name) && hookIsReact(file, ast, name, seen)) || madeByReact(file, ast, name, seen);
+        if (declares(node.declaration)) return !translated.has(name) && (reactFile || (HOOK_RE.test(name) && hookIsReact(file, ast, name, seen)) || madeByReact(file, ast, name, seen));
         for (const s of node.specifiers) {
           const exported = s.exported.name ?? s.exported.value;
           if (exported !== name) continue;
@@ -407,6 +480,7 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
         }
       } else if (t.isExportDefaultDeclaration(node) && name === 'default') {
         if (t.isIdentifier(node.declaration)) return local(node.declaration.name);
+        if (t.isFunctionDeclaration(node.declaration) && node.declaration.id && translated.has(node.declaration.id.name)) return false;
         return reactFile || valueIsReact(file, ast, node.declaration, seen);
       } else if (t.isExportAllDeclaration(node) && node.exportKind !== 'type') {
         if (node.exported) {
@@ -473,7 +547,71 @@ export function createClassifier({ babel, root, react: reactOption, resolve, isO
     return ast ? madeByReact(file, ast, name, new Set()) : Promise.resolve(false);
   }
 
-  return { parseFile, fileIsReact, importIsReact, exportIsReact, bindingIsReact, invalidate, signature, pragma };
+  return { parseFile, fileIsReact, importIsReact, exportIsReact, bindingIsReact, invalidate, signature, pragma, translation };
+}
+
+const WHY_COMPILER = (message) => `what-compiler does not compile its JSX as React renders it (${message})`;
+
+// what-compiler's Babel plugin, as the app resolves it (mixed mode means the
+// app has it), else the one beside what-react; null without either.
+async function loadCompiler(root) {
+  for (const from of [path.join(root, 'package.json'), fileURLToPath(import.meta.url)]) {
+    try {
+      const file = createRequire(from).resolve('what-compiler/babel');
+      return (await import(pathToFileURL(file).href)).default;
+    } catch { /* try the next */ }
+  }
+  return null;
+}
+
+// The directive what-compiler reads as "React code, leave it": the components
+// of a translated file that stay React (what-compiler babel-plugin.js).
+const REACT_DIRECTIVE = 'what-react';
+
+/**
+ * Mark the top-level functions of a translated React file that stay React
+ * code (a component that did not translate, a function that renders JSX)
+ * with the `"what-react"` directive, so what-compiler, which compiles the
+ * file's translated components, leaves them as they are.
+ */
+function markReactFunctions(babel, programPath, verdicts) {
+  const t = babel.types;
+  const translated = new Set([...verdicts.values()].filter((v) => v.ok).map((v) => v.fn.node));
+  const mark = (fn) => {
+    if (translated.has(fn.node)) return;
+    const name = fn.node.id?.name ?? (fn.parentPath.isVariableDeclarator() && t.isIdentifier(fn.parent.id) ? fn.parent.id.name : '');
+    let jsx = false;
+    t.traverseFast(fn.node.body, (n) => { if (n.type === 'JSXElement' || n.type === 'JSXFragment') jsx = true; });
+    if (!jsx && !/^[A-Z]/.test(name)) return;
+    if (!t.isBlockStatement(fn.node.body)) fn.get('body').replaceWith(t.blockStatement([t.returnStatement(fn.node.body)]));
+    if (!fn.node.body.directives.some((d) => d.value.value === REACT_DIRECTIVE)) fn.node.body.directives.unshift(t.directive(t.directiveLiteral(REACT_DIRECTIVE)));
+  };
+  for (const stmt of programPath.get('body')) {
+    const decl = stmt.isExportNamedDeclaration() || stmt.isExportDefaultDeclaration() ? stmt.get('declaration') : stmt;
+    if (!decl || !decl.node) continue;
+    if (decl.isFunction()) mark(decl);
+    else if (decl.isVariableDeclaration()) {
+      for (const d of decl.get('declarations')) {
+        let init = d.get('init');
+        while (init.node && init.isCallExpression() && init.node.arguments.length > 0) init = init.get('arguments.0');
+        if (init.node && init.isFunction()) mark(init);
+      }
+    } else if (decl.isCallExpression()) {
+      let init = decl;
+      while (init.node && init.isCallExpression() && init.node.arguments.length > 0) init = init.get('arguments.0');
+      if (init.node && init.isFunction()) mark(init);
+    }
+  }
+}
+
+/**
+ * Whether translate mode applies to `file`: `translate` is true, or names it
+ * (path prefixes from the root, RegExps or functions, as the `react` option).
+ */
+export function translates(translate, root, file) {
+  if (translate === true) return true;
+  if (!translate) return false;
+  return matches(translate, path.relative(root, file).split(path.sep).join('/'));
 }
 
 // Whether the tsconfig.json nearest a file, inside the app, sets
@@ -524,7 +662,7 @@ function calleeName(t, callee) {
  * React renders it as the native component it is.
  * Returns whether anything changed.
  */
-export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags, reactCalls = new Set(), nativeValues = new Set() }) {
+export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags, reactCalls = new Set(), nativeValues = new Set(), nativeScopes = new Set() }) {
   const t = babel.types;
   const program = ast.program;
   // The Program's path: the traversal below always visits it, synchronously.
@@ -567,11 +705,14 @@ export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags, reactCa
   // imported from native code is wrapped; React components and the file's own
   // components are React. In a native file's island: React tags stay, every
   // other component is native and is wrapped.
+  // A translated component of a React file (translate.js) is native code:
+  // its JSX is lowered as a native file's.
+  const inNative = (path) => nativeScopes.size > 0 && path.findParent((q) => nativeScopes.has(q.node)) !== null;
   const componentTag = (opening, path) => {
     const tag = tagOf(opening.name);
     if (t.isStringLiteral(tag) || t.isThisExpression(tag)) return tag;
     const name = rootName(opening.name);
-    if (reactFile) {
+    if (reactFile && !inNative(path)) {
       if (!nativeTags.has(name)) return tag;
       // A React file reads the import when the element renders (nativeRef).
       const key = generateKey(opening.name);
@@ -590,6 +731,16 @@ export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags, reactCa
     return t.callExpression(id('native'), [tag]);
   };
   const generateKey = (n) => (t.isJSXMemberExpression(n) ? generateKey(n.object) + '.' + n.property.name : n.name);
+  // Whether the element is what the callback of a `.map()` returns.
+  const isMapRow = (path) => {
+    let at = path;
+    while (at.parentPath.isParenthesizedExpression() || at.parentPath.isConditionalExpression() || at.parentPath.isLogicalExpression()) at = at.parentPath;
+    const fn = at.parentPath.isReturnStatement() ? at.parentPath.getFunctionParent() : at.parentPath.isArrowFunctionExpression() && at.key === 'body' ? at.parentPath : null;
+    if (fn === null || !fn.parentPath.isCallExpression() || fn.listKey !== 'arguments') return false;
+    const callee = fn.parent.callee;
+    return (t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)) && !callee.computed && t.isIdentifier(callee.property, { name: 'map' });
+  };
+  const isChildrenRead = (c) => t.isMemberExpression(c) && !c.computed && t.isIdentifier(c.property, { name: 'children' }) && t.isIdentifier(c.object);
   const nativeDecls = [];
 
   const attrKey = (name) => (t.isJSXNamespacedName(name) ? `${name.namespace.name}:${name.name.name}` : name.name);
@@ -612,7 +763,12 @@ export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags, reactCa
     const props = opening.attributes.map((a) => (t.isJSXSpreadAttribute(a)
       ? t.spreadElement(a.argument)
       : t.objectProperty(t.stringLiteral(attrKey(a.name)), attrValue(a.value))));
-    const args = [componentTag(opening, path), props.length > 0 ? t.objectExpression(props) : t.nullLiteral(), ...t.react.buildChildren(node)];
+    // The children a translated component hands a React tag (`{children}` of
+    // a provider): built where React places them, under the React tree, so
+    // what they render finds its context.
+    const children = t.react.buildChildren(node).map((c) => (isChildrenRead(c) && inNative(path)
+      ? t.callExpression(id('_$children'), [t.arrowFunctionExpression([], c)]) : c));
+    const args = [componentTag(opening, path), props.length > 0 ? t.objectExpression(props) : t.nullLiteral(), ...children];
     return t.callExpression(id('createElement'), args);
   };
 
@@ -655,6 +811,7 @@ export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags, reactCa
   if (reactFile) {
     babel.traverse(ast, {
       'JSXElement|JSXFragment'(p) {
+        if (inNative(p)) return;
         wrapValues(p);
         const call = lowerTree(p);
         p.replaceWith(t.isJSXElement(p.parent) || t.isJSXFragment(p.parent) ? t.jsxExpressionContainer(call) : call);
@@ -662,9 +819,11 @@ export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags, reactCa
         changed = true;
       },
     });
-  } else {
+  }
+  if (!reactFile || nativeScopes.size > 0) {
     babel.traverse(ast, {
       CallExpression(p) {
+        if (reactFile && !inNative(p)) return;
         const root = calleeName(t, p.node.callee);
         if (root === null || !reactCalls.has(root)) return;
         const binding = p.scope.getBinding(root);
@@ -682,6 +841,7 @@ export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags, reactCa
         }
       },
       JSXElement(p) {
+        if (reactFile && !inNative(p)) return;
         const tagNode = p.node.openingElement.name;
         // A bare lowercase tag is a host element, whatever variable shares its name.
         if (t.isJSXIdentifier(tagNode) && t.react.isCompatTag(tagNode.name)) return;
@@ -692,8 +852,10 @@ export function lowerJsx(babel, ast, { reactFile, reactTags, nativeTags, reactCa
         if (name === null || !reactTags.has(name) || (binding !== undefined && binding.scope.block !== program)) return;
         const svg = p.findParent((q) => q.isJSXElement() && t.isJSXIdentifier(q.node.openingElement.name, { name: 'svg' })) !== null;
         // A row of a native .map() list keeps its key, so what-compiler keeps
-        // the row (and the React state in it) by key.
-        const keyAttr = p.node.openingElement.attributes.find((a) => t.isJSXAttribute(a) && t.isJSXIdentifier(a.name, { name: 'key' }));
+        // the row (and the React state in it) by key. Anywhere else the key is
+        // React's to read: a new one remounts the element in the island's
+        // next commit, as in React.
+        const keyAttr = isMapRow(p) ? p.node.openingElement.attributes.find((a) => t.isJSXAttribute(a) && t.isJSXIdentifier(a.name, { name: 'key' })) : undefined;
         wrapValues(p);
         const call = lowerTree(p);
         const attrs = [t.jsxAttribute(t.jsxIdentifier('view'), t.jsxExpressionContainer(t.arrowFunctionExpression([], call)))];
@@ -758,7 +920,8 @@ function isServerTransform(ctx, opts) {
  * The Vite plugin. `react`: files (paths relative to the root: a prefix
  * string, a RegExp, a function, or a list of them) that are React files
  * whatever they import. `refresh`: Fast Refresh for React files in the dev
- * server (refresh.js).
+ * server (refresh.js). `translate`: translate mode (translate.js), true or
+ * the React files it applies to, in the `react` option's terms.
  */
 export function mixedJsx(options = {}) {
   const include = options.include ?? /\.[jt]sx$/;
@@ -783,6 +946,9 @@ export function mixedJsx(options = {}) {
   /** @type {Map<string, boolean>} Whether each file was a React file when it was last compiled. */
   const kinds = new Map();
   let serving = false;
+  // A development build: translate mode reports the components it keeps on
+  // what-react (ERR_NOT_TRANSLATED).
+  let development = true;
   // Fast Refresh: the dev server, with hot updates, in development.
   let refresh = false;
   // The .tsx React files already told about the pragma (once each).
@@ -791,7 +957,7 @@ export function mixedJsx(options = {}) {
   const ensure = () => {
     if (babel === null) babel = loadBabel(root);
     if (classifier === null) {
-      classifier = createClassifier({ babel, root, react: options.react, resolve: (s, i) => resolving.getStore()?.(s, i) ?? null, isOptimized });
+      classifier = createClassifier({ babel, root, react: options.react, translate: options.translate, resolve: (s, i) => resolving.getStore()?.(s, i) ?? null, isOptimized });
     }
     return classifier;
   };
@@ -803,6 +969,7 @@ export function mixedJsx(options = {}) {
     configResolved(config) {
       root = config.root;
       serving = config.command === 'serve';
+      development = config.isProduction !== true;
       refresh = serving && options.refresh !== false && config.isProduction !== true && !(config.server && config.server.hmr === false);
       if (config.cacheDir) cacheDir = path.resolve(config.root, config.cacheDir) + path.sep;
     },
@@ -861,9 +1028,10 @@ export function mixedJsx(options = {}) {
           if (t.isJSXIdentifier(n) && n.name !== 'this' && (member || !t.react.isCompatTag(n.name))) tagNames.add(n.name);
         },
       });
+      const translating = reactFile && translates(options.translate, root, file);
       // The names a call with JSX in its arguments is made on (`toast.custom(() => <b />)`).
       const callees = new Set();
-      if (!reactFile) {
+      if (!reactFile || translating) {
         babel.traverse(ast, {
           'JSXElement|JSXFragment'(p) {
             for (let child = p, q = p.parentPath; q !== null; child = q, q = q.parentPath) {
@@ -919,8 +1087,60 @@ export function mixedJsx(options = {}) {
         filename: file, configFile: false, babelrc: false, sourceType: 'module',
         parserOpts: { plugins: parserPlugins(file) },
       });
-      lowerJsx(babel, own, { reactFile, reactTags, nativeTags, reactCalls, nativeValues });
-      if (reactFile && refresh && !isServerTransform(this, opts)) {
+      /** @type {{ components: Set<string>, scopes: Set<any> } | null} */
+      let translated = null;
+      /** @type {Map<string, Map<string, any>>} what the translated code imports: module → name → local */
+      const imports = new Map();
+      /** @type {any[]} */
+      const kept = [];
+      /** @type {any} */
+      let programPath = null;
+      if (translating) {
+        babel.traverse(own, { Program(p) { programPath = p; p.stop(); } });
+        const verdicts = analyzeModule(babel, programPath, code, (await c.translation(file, code)).kept);
+        const use = (name, from) => {
+          let names = imports.get(from);
+          if (names === undefined) imports.set(from, names = new Map());
+          let local = names.get(name);
+          if (local === undefined) names.set(name, local = programPath.scope.generateUidIdentifier(name.startsWith('_$') ? name.slice(2) : name));
+          return t.identifier(local.name);
+        };
+        for (const v of verdicts.values()) if (!v.ok && v.kind === 'component') kept.push(v);
+        if ([...verdicts.values()].some((v) => v.ok && v.kind === 'component')) {
+          // What stays React in the file: what-compiler leaves it alone.
+          markReactFunctions(babel, programPath, verdicts);
+          translated = translateModule(babel, programPath, verdicts, use);
+          // In translated code, a tag of the file that is not a translated
+          // component is React code (it is a React file's); a translated one
+          // is native, `memo()` of React's around it or not.
+          for (const name of tagNames) {
+            const binding = programPath.scope.getBinding(name);
+            if (translated.components.has(name)) reactTags.delete(name);
+            else if (binding && binding.kind !== 'module') reactTags.add(name);
+          }
+        }
+      }
+      lowerJsx(babel, own, { reactFile, reactTags, nativeTags, reactCalls, nativeValues, nativeScopes: translated?.scopes });
+      if (imports.size > 0) {
+        own.program.body.unshift(...[...imports].map(([from, names]) => t.importDeclaration(
+          [...names].map(([name, local]) => t.importSpecifier(t.identifier(local.name), t.identifier(name))), t.stringLiteral(from))));
+      }
+      if (development && kept.length > 0) {
+        const rel = path.relative(root, file).split(path.sep).join('/');
+        const records = kept.map((v) => t.objectExpression([
+          t.objectProperty(t.identifier('code'), t.stringLiteral('ERR_NOT_TRANSLATED')),
+          t.objectProperty(t.identifier('data'), t.objectExpression([
+            t.objectProperty(t.identifier('component'), t.stringLiteral(v.name)),
+            t.objectProperty(t.identifier('reason'), t.stringLiteral(v.why)),
+          ])),
+          t.objectProperty(t.identifier('loc'), t.stringLiteral(`${rel}:${v.node.loc?.start.line ?? 1}:${(v.node.loc?.start.column ?? 0) + 1}`)),
+        ]));
+        const report = programPath.scope.generateUidIdentifier('buildDiagnostics');
+        own.program.body.unshift(t.importDeclaration([t.importSpecifier(report, t.identifier('_$buildDiagnostics'))], t.stringLiteral('what-framework/render')));
+        own.program.body.push(t.expressionStatement(t.callExpression(t.identifier(report.name), [t.arrayExpression(records)])));
+      }
+      // A file translate mode made native is what-compiler's to hot-update.
+      if (reactFile && translated === null && refresh && !isServerTransform(this, opts)) {
         addRefresh(babel, own, { code, moduleId: path.relative(root, file).split(path.sep).join('/') });
       }
       // retainLines: each statement stays on its source line, so what-compiler's
@@ -929,7 +1149,7 @@ export function mixedJsx(options = {}) {
         filename: id, configFile: false, babelrc: false, sourceMaps: true, cloneInputAst: false, retainLines: true,
         parserOpts: { plugins: parserPlugins(file) },
       });
-      return { code: reactFile ? out.code + REACT_SOURCE_TAIL : out.code, map: out.map };
+      return { code: reactFile && translated === null ? out.code + REACT_SOURCE_TAIL : out.code, map: out.map };
     },
 
     async handleHotUpdate({ file, server }) {

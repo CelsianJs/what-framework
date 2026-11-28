@@ -39,6 +39,8 @@
 //     --timeout=15000             per-wait timeout, ms (the machine may be slow)
 //     --base=<dir>                what-core and what-compiler from another checkout
 //     --what-react=<dir>          what-react from another checkout (its packages/react-compat)
+//     --translate                 mixed: reactCompat({ translate: true }), the fixtures' own
+//                                 components compiled as native What where they translate
 //
 // Exit code 0 when real React passes everything and every what-react result
 // matches the spec: a pass, or a failure the spec lists under `known`. A
@@ -102,8 +104,9 @@ const { reactCompat: reactCompatPlugin } = await import(path.join(compatDir, 'sr
 // tree's); for another checkout's, point `what-react` there. An older
 // plugin's aliases are file paths into this tree; the current one's are the
 // package name, which the resolver below answers.
+const translate = arg('translate', false) === true;
 function reactCompat() {
-  const plugins = reactCompatPlugin();
+  const plugins = reactCompatPlugin(translate ? { translate: true } : undefined);
   if (compatDir === liveCompat) return plugins;
   const main = plugins[0];
   const config = main.config;

@@ -70,7 +70,7 @@ const UNITLESS = new Set(('animationIterationCount aspectRatio borderImageOutset
   + 'gridColumnEnd gridColumnSpan gridColumnStart fontWeight lineClamp lineHeight opacity order orphans scale tabSize widows zIndex zoom fillOpacity '
   + 'floodOpacity stopOpacity strokeDasharray strokeDashoffset strokeMiterlimit strokeOpacity strokeWidth').split(' '));
 
-function unitless(key) {
+export function unitless(key) {
   if (UNITLESS.has(key)) return true;
   // Vendor-prefixed: WebkitLineClamp, msFlex, MozBoxFlex.
   const m = /^(?:Webkit|Moz|ms|O)([A-Z].*)$/.exec(key);

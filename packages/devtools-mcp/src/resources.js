@@ -81,7 +81,7 @@ const next = batch(() => {
 ${ON_CLEANUP}
 
 ## Common Bugs
-- **A value read once is a snapshot**: \`const n = count()\` in a component body never changes, because the body runs once. Read the signal where the value is used: in JSX, an effect or a computed. What a component returns is the exception: in compiled JSX an early return or a returned ternary on a prop or on state (\`if (loading()) return <Spinner />\`) follows it, and the code above it runs once.
+- **A value read once is a snapshot**: \`const n = count()\` in a component body never changes, because the body runs once. Read the signal where the value is used: in JSX, an effect or a computed. What a component returns is the exception: in compiled JSX an early return or a returned ternary on a prop or on state (\`if (loading()) return <Spinner />\`) follows it, also through a \`const\` the body derives from them (\`const empty = items.length === 0; if (empty) return <Empty />\`), and the code above it runs once. In a React file compiled with \`reactCompat({ translate: true })\`, every such value is read where it is used; \`ERR_NOT_TRANSLATED\` names a component that stayed on what-react and why.
 - **Effect writes to a signal it reads**: a loop (\`ERR_INFINITE_EFFECT\`). Read it with \`untrack()\`, or derive the value with \`computed()\`.
 - **Reading in an event handler subscribes nothing**: a handler reads the current value when it runs, which is what you want; it does not make anything re-run.
 `;
@@ -335,7 +335,7 @@ mount(<Counter />, '#app');
 3. \`what_fix { error: "ERR_INFINITE_EFFECT" }\`: the worked example for one code
 4. \`what_lint { code: "..." }\`: the project's ESLint config plus a compile check, offline
 5. \`what_snapshot { mode: "save" }\`, act, \`what_snapshot { mode: "diff" }\`: what changed
-6. \`what_events { after: seq }\`: what happened since an answer's \`seq\` (or an action's \`since\`), without waiting; \`types: ["hmr"]\` for the hot updates of saved edits
+6. \`what_events { after: seq }\`: what happened since an answer's \`seq\` (or an action's \`since\`), without waiting; \`types: ["hmr"]\` for the hot updates of saved edits (native files and React files' Fast Refresh)
 
 ## Common Patterns
 

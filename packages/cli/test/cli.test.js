@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { transformImports, fileToRoute } from '../src/cli.js';
+import { transformImports, fileToRoute, minifyJS } from '../src/cli.js';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
 const cli = resolve(repoRoot, 'packages/cli/src/cli.js');
@@ -275,3 +275,15 @@ test('what --version prints the version and unknown commands fail', () => {
 function mkdtempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
 }
+
+test('minifyJS drops comments and indentation only outside strings, templates and regular expressions', () => {
+  assert.equal(minifyJS("const g = '/api/*'; // tail\nconst h = 'x */ y';"), "const g = '/api/*';\nconst h = 'x */ y';");
+  assert.equal(
+    minifyJS('const t = `a\n    indented\n\n  done ${ {a:1}.a } /* kept */`;\n   foo();'),
+    'const t = `a\n    indented\n\n  done ${ {a:1}.a } /* kept */`;\nfoo();',
+  );
+  assert.equal(minifyJS('const r = /[/*]+\\//g.test(s); const d = a / b / c;'), 'const r = /[/*]+\\//g.test(s); const d = a / b / c;');
+  assert.equal(minifyJS('  /* block\n comment */\n  return /ab*c/.test(x)\n'), 'return /ab*c/.test(x)');
+  assert.equal(minifyJS('const u = "http://x.y/*z"; let n = `${`inner ${1}`} end`;'), 'const u = "http://x.y/*z"; let n = `${`inner ${1}`} end`;');
+  assert.equal(minifyJS('a/* c */b; x /* y */ + z'), 'a b; x  + z');
+});

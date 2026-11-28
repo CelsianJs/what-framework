@@ -12,6 +12,9 @@ export { _formStatusContext, _formStatus } from '../actions.js';
 // run in (it shows at once), and the commit it waits for there; and the state
 // each <Router> provides to what it renders.
 export { _urgent, _currentTransition, _onCommit, _contextOf, _provide, _devHoldsState, _devNewContent } from '../reactive.js';
+// Development: a page and the layouts inside an edited layout keep their
+// state across its hot update.
+export { _hotKeep } from '../render.js';
 // The development flag, for sibling packages whose development-only text must
 // fold away in a production build (what-router's error fixes).
 export { __DEV__ } from '../reactive.js';

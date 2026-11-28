@@ -353,7 +353,7 @@ function isMainModule() {
 
 if (isMainModule()) main();
 
-export { safePath, isAllowedOrigin, originRefusal, warnRefusedOrigin, hostAllowance, originAllowance, targetPath, transformImports, fileToRoute, resolveFrameworkModule, guarded };
+export { safePath, isAllowedOrigin, originRefusal, warnRefusedOrigin, hostAllowance, originAllowance, targetPath, transformImports, fileToRoute, resolveFrameworkModule, guarded, minifyJS };
 
 // --- Dev Server ---
 
@@ -1240,7 +1240,7 @@ function findBareSpecifiers(dir) {
   const found = [];
   for (const file of collectFiles(dir)) {
     if (extname(file) !== '.js') continue;
-    const code = readFileSync(file, 'utf-8');
+    const code = minifyJS(readFileSync(file, 'utf-8'), false);
     const re = /(?:^|[;{}\n])\s*(?:import|export)\b[^;'"\n]*from\s*(['"])([^'"]+)\1/g;
     let m;
     while ((m = re.exec(code)) !== null) {
@@ -1252,16 +1252,127 @@ function findBareSpecifiers(dir) {
   return found;
 }
 
-function minifyJS(code) {
-  // Lightweight minification: strip comments, collapse whitespace.
-  // Line comments are only stripped at line start, and an inline `//` is usually a
-  // URL inside a string ('http://www.w3.org/2000/svg').
-  return code
-    .replace(/\/\*[\s\S]*?\*\//g, '')          // block comments
-    .replace(/^[ \t]*\/\/[^\n]*$/gm, '')       // line comments
-    .replace(/^\s+/gm, '')                     // leading whitespace
-    .replace(/\n\s*\n/g, '\n')                 // empty lines
-    .trim();
+// Lightweight minification: drop comments, each line's leading whitespace and
+// empty lines, outside strings, template literals and regular expressions,
+// whose text is kept as written (a `/*` in a string, a template's indentation).
+// With `templateText` false, a template literal keeps only its delimiters and
+// `${…}` code, so a scan for import statements does not read the code examples
+// the error catalogue keeps in templates.
+function minifyJS(code, templateText = true) {
+  // A `/` starts a regular expression after one of these characters or words,
+  // and is a division after anything else (a name, a number, `)`, `]`).
+  const REGEX_AFTER = '(,=:[!&|?{};+-*%<>~^';
+  const REGEX_AFTER_WORD = ['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void', 'throw', 'instanceof', 'yield', 'await'];
+  const WORD_CHAR = /[\w$]/;
+  let out = '';
+  let prev = '';
+  let word = '';
+  let gap = false;
+  let lineStart = true;
+  // One entry per open `${`: the depth of braces opened inside it.
+  const templates = [];
+  const n = code.length;
+  let i = 0;
+
+  const emit = (text, last) => {
+    out += text;
+    if (text.length === 1 && WORD_CHAR.test(text)) word = gap || !WORD_CHAR.test(prev) ? text : word + text;
+    else word = '';
+    prev = last;
+    gap = false;
+    lineStart = false;
+  };
+  // Copies a template literal from `i` (just after a backtick or a `}` closing
+  // `${`) to its end or its next `${`.
+  const template = () => {
+    let j = i;
+    while (j < n && code[j] !== '`' && !(code[j] === '$' && code[j + 1] === '{')) j += code[j] === '\\' ? 2 : 1;
+    if (code[j] === '`') {
+      emit(templateText ? code.slice(i, j + 1) : '`', '`');
+      i = j + 1;
+    } else {
+      emit(templateText ? code.slice(i, j + 2) : '${', '{');
+      templates.push(0);
+      i = j + 2;
+    }
+  };
+
+  while (i < n) {
+    const c = code[i];
+    if (lineStart && (c === ' ' || c === '\t' || c === '\r' || c === '\n')) { i++; continue; }
+    if (c === '\n') {
+      out = out.replace(/[ \t\r]+$/, '');
+      if (out !== '' && !out.endsWith('\n')) out += '\n';
+      lineStart = true;
+      gap = true;
+      i++;
+      continue;
+    }
+    if (c === '/' && code[i + 1] === '/') {
+      while (i < n && code[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && code[i + 1] === '*') {
+      const close = code.indexOf('*/', i + 2);
+      const end = close === -1 ? n : close + 2;
+      if (code.slice(i, end).includes('\n')) {
+        if (out !== '' && !out.endsWith('\n')) out += '\n';
+        lineStart = true;
+      } else if (WORD_CHAR.test(prev) && WORD_CHAR.test(code[end] ?? '')) {
+        out += ' ';
+      }
+      i = end;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      let j = i + 1;
+      while (j < n && code[j] !== c && code[j] !== '\n') j += code[j] === '\\' ? 2 : 1;
+      emit(code.slice(i, j + 1), c);
+      i = j + 1;
+      continue;
+    }
+    if (c === '`') {
+      i++;
+      out += '`';
+      template();
+      continue;
+    }
+    if (c === '/' && (prev === '' || REGEX_AFTER.includes(prev) || REGEX_AFTER_WORD.includes(word))) {
+      let j = i + 1;
+      let inClass = false;
+      while (j < n && code[j] !== '\n' && (inClass || code[j] !== '/')) {
+        if (code[j] === '\\') j++;
+        else if (code[j] === '[') inClass = true;
+        else if (code[j] === ']') inClass = false;
+        j++;
+      }
+      if (code[j] === '/') {
+        emit(code.slice(i, j + 1), '/');
+        i = j + 1;
+        continue;
+      }
+    }
+    if (templates.length > 0 && (c === '{' || c === '}')) {
+      const top = templates.length - 1;
+      if (c === '}' && templates[top] === 0) {
+        templates.pop();
+        i++;
+        out += '}';
+        template();
+        continue;
+      }
+      templates[top] += c === '{' ? 1 : -1;
+    }
+    if (c === ' ' || c === '\t' || c === '\r') {
+      out += c;
+      gap = true;
+      i++;
+      continue;
+    }
+    emit(c, c);
+    i++;
+  }
+  return out.trim();
 }
 
 function contentHash(content) {

@@ -138,7 +138,29 @@ export function Shelf() {
 }
 `;
 
+// A tree an error empties outside a refresh: a click lights the fuse, whose
+// render throws with no boundary above it.
+const bomb = () => `import { useState } from 'react';
+import { Fuse } from './Fuse.jsx';
+
+export function Bomb() {
+  const [lit, setLit] = useState(false);
+  return <p id="bomb-box"><button id="bomb" onClick={() => setLit(true)}>bomb</button><Fuse lit={lit} /></p>;
+}
+`;
+
+const fuse = ({ fixed = false } = {}) => `import { useRef } from 'react';
+
+export function Fuse({ lit }) {
+  useRef(null);
+  ${fixed ? '' : "if (lit) throw new Error('fuse-boom: no boundary takes it');"}
+  return <em id="fuse">{lit ? 'defused' : 'unlit'}</em>;
+}
+`;
+
 const SHARED = {
+  'src/Bomb.jsx': bomb(),
+  'src/Fuse.jsx': fuse(),
   'src/Counter.jsx': counter(),
   'src/Badge.jsx': badge(),
   'src/Ticker.jsx': ticker(),
@@ -174,6 +196,7 @@ const MIXED = {
 import { Counter } from './Counter.jsx';
 import { Panel } from './Panel.jsx';
 import { Shelf } from './Shelf.jsx';
+import { Bomb } from './Bomb.jsx';
 
 export function Page() {
   const n = signal(0);
@@ -183,6 +206,7 @@ export function Page() {
       <Counter />
       <Panel />
       <Shelf />
+      <Bomb />
     </main>
   );
 }
@@ -194,6 +218,7 @@ export function Page() {
 const app = ({ label = 'app', hook = '' } = {}) => `import { useState, useId } from 'react';
 import { Counter } from './Counter.jsx';
 import { Shelf } from './Shelf.jsx';
+import { Bomb } from './Bomb.jsx';
 
 export function App() {
   ${hook}
@@ -203,6 +228,7 @@ export function App() {
       <button id="app" onClick={() => setN(n + 1)}>{'${label} ' + n}</button>
       <Counter />
       <Shelf />
+      <Bomb />
     </main>
   );
 }
@@ -249,6 +275,8 @@ const laterSteps = (top, counted) => [
   { name: 'the next save that runs refreshes it, with the state kept', file: 'src/Counter.jsx', source: counter({ label: 'ran', hook: 'useMemo(() => 1, []);' }), until: shows({ counter: 'ran 1 2' }) },
   { name: 'an error from the edited component is caught by its boundary', errors: /fragile-boom/, file: 'src/Fragile.jsx', source: fragile({ fail: true }), until: shows({ fallback: 'fallback' }) },
   { name: 'the boundary retries after the next save', file: 'src/Fragile.jsx', source: fragile({ label: 'mended' }), until: `${shows({ fragile: 'mended 0' })} && document.getElementById('fallback') === null` },
+  { name: 'an error no boundary takes, outside a refresh, empties the tree it was rendered in', errors: /fuse-boom/, clicks: ['bomb'], until: "document.getElementById('bomb-box') === null" },
+  { name: 'the next save renders that tree again, with its state', file: 'src/Fuse.jsx', source: fuse({ fixed: true }), until: shows({ fuse: 'defused' }) },
 ];
 
 const APPS = {

@@ -17,6 +17,7 @@ import {
   _getCurrentInstance,
   claim,
 } from './runtime.js';
+import { flushSync as whatFlushSync } from 'what-core';
 import { _thrownMessage, __DEV__ } from 'what-core/internal';
 import { useFormStatus, useActionState, _islandIds } from './hooks.js';
 import { createElement } from './index.js';
@@ -137,6 +138,9 @@ export function flushSync(fn) {
   flushUpdates();
   _flushPassive();
   flushUpdates();
+  // The native components in the trees it rendered show their new props
+  // before it returns too (their bindings run in What's flush).
+  whatFlushSync();
   return result;
 }
 

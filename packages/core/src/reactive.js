@@ -4395,6 +4395,35 @@ export function _devHoldsState() {
 }
 
 /**
+ * @internal Development: what hot replacement (render.js) does to owners and
+ * signals; null in production, so none of it is there.
+ * - `move(o, to)`: give the owner `o` and what it holds to `to`, which
+ *   disposes it from then on, out of the owner that had it (_hotKeep);
+ *   context, error boundaries and Suspense are found from `to` up after.
+ * - `adopt(sig)`: the signal `sig`, made by an earlier version of the
+ *   component running now, is its state from now on (_hotState): tools find
+ *   it under this component.
+ * @type {{ move(o: any, to: any): void, adopt(sig: any): void }}
+ */
+export const _devHot = /** @type {any} */ (__DEV__ ? { move: devMoveOwner, adopt: devAdoptState } : null);
+
+function devMoveOwner(o, to) {
+  const from = o.owner;
+  if (from !== null && (o.prevSibling !== null || from.firstChild === o)) unlinkChild(from, o);
+  o.owner = to;
+  if (to.flags & DISPOSED) disposeOwner(o);
+  else linkChild(to, o);
+}
+
+function devAdoptState(sig) {
+  const node = devNodeOf(sig);
+  const where = ownerNow();
+  if (node == null || where === null) return;
+  devMarkState(where);
+  if (typeof WeakRef !== 'undefined') node.devOwnerRef = new WeakRef(where);
+}
+
+/**
  * @internal Development: the region running now shows something else than
  * its last run did (what-router's next route), so a component it builds
  * again is a new one, not one whose state was lost.
