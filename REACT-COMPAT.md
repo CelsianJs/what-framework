@@ -471,11 +471,11 @@ Run on React 19.3.1 (the control) and on what-react, with the same checks
 Production builds through Vite, gzip, as `npm run check:size` measures them
 (Node 22.13.1), beside what React 19.3.1 ships for the same app:
 
-| Scenario | what-react now (`033a2656`) | at `4c10ba18` | at `90c91c40` | React 19.3.1 |
+| Scenario | what-react now (`bfd3aa39`) | at `4c10ba18` | at `90c91c40` | React 19.3.1 |
 |---|---|---|---|---|
-| `react-counter`: a counter, `reactCompat()` alone | 18,751 B | 16,379 B | 22,160 B | 67,599 B |
-| `mixed-recharts`: a native What page that draws a recharts chart; the chunk that holds what-core and what-react, recharts' own code apart | 31,162 B | 24,412 B | 29,074 B | 67,383 B (React and ReactDOM) |
-| `mixed-hydrate`: a native page with one React island, hydrating | 48,460 B | 44,027 B | 44,964 B | (none) |
+| `react-counter`: a counter, `reactCompat()` alone | 18,775 B | 16,379 B | 22,160 B | 67,599 B |
+| `mixed-recharts`: a native What page that draws a recharts chart; the chunk that holds what-core and what-react, recharts' own code apart | 31,205 B | 24,412 B | 29,074 B | 67,383 B (React and ReactDOM) |
+| `mixed-hydrate`: a native page with one React island, hydrating | 48,620 B | 44,027 B | 44,964 B | (none) |
 
 The bytes since `4c10ba18` pay for React behaviour the counter gets whether
 it uses it or not: React 19's head resources (a `<title>`, `<meta>` or
@@ -485,14 +485,16 @@ and portal (about 870 B), and the urgent path's hand-off to the background
 renderer, with commits that remove before they insert (about 300 B).
 `mixed-recharts` carries every export, because recharts reads React through
 its namespace: the background renderer for transitions (about 2.7 kB of
-its +6,750 B), the hidden-content walk, and the rest. `mixed-hydrate` adds
-positional `useId` ids, the streamed-boundary claim, and the adoption of
-the React elements a native component or a hole places. The background
-renderer, the hidden-content walk, `Profiler`'s timing, the explicit hints
-and the standalone server renderer are left out of an app that uses no
-transition API (and no class with `getSnapshotBeforeUpdate`), no
-`Suspense`, no `Profiler`, no hint and no server render, and Fast Refresh
-adds nothing to a production build.
+its +6,793 B), the hidden-content walk, and the rest. `mixed-hydrate` adds
+positional `useId` ids, the streamed-boundary claim, the adoption of the
+React elements a native component or a hole places, and what-core's faster
+hydration claims (about 140 B). The background renderer, the
+hidden-content walk, `Profiler`'s timing, the explicit hints, the
+standalone server renderer, `what-react/reconciler` and translate mode's
+runtime are left out of an app that uses no transition API (and no class
+with `getSnapshotBeforeUpdate`), no `Suspense`, no `Profiler`, no hint, no
+server render, no `react-reconciler` and no translate mode, and Fast
+Refresh adds nothing to a production build.
 
 `node benchmark/size/why.mjs <scenario>` lists what is in a scenario's
 bundle, declaration by declaration, with what keeps each one there.

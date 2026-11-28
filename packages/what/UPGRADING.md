@@ -1285,6 +1285,103 @@ options.
   code (auto-selector rewrites, `<For>`) print only with
   `what({ verbose: true })`.
 
+### Behaviour changes in 0.15.0
+
+Hot replacement, the compiler's React habits and what-react change what this
+existing code does. Each entry says whose code it affects and what to do.
+[CHANGELOG.md](https://github.com/CelsianJs/what-framework/blob/main/CHANGELOG.md) has the full entries.
+
+**The dev server**
+
+- **A saved native file is applied in place, not reloaded.** Each instance
+  of a component whose code changed is built again where it stands, and the
+  edited component keeps the state of its `signal()`, `useState()`,
+  `useSignal()` and `useReducer()` calls while those calls are unchanged.
+  The components inside it start again. An edited file router layout keeps
+  the page inside it, unless the new layout gives a context the page reads
+  another value. Files named like `store`, `util`, `config` or `context` no
+  longer reload the page; a module that runs statements at its top level
+  (the entry's `mount()`, a top-level `effect()`) and an edit to a page's
+  `loader` still do. The undocumented `window.__WHAT_HMR_ACCEPT__` hook is
+  gone. This affects workflows that counted on an edit starting the page
+  again: add `// @refresh reset` to a file to start its state again on
+  every edit, or set `what({ hot: false })` to reload on every edit.
+- **Hot instances carry comment markers in development.** An instance that
+  a region, a list row or a component's output of several nodes holds, and
+  every hydrated instance, stands between `<!--hot-->` and `<!--/hot-->` in
+  the dev server. A component that renders one element is that element, as
+  in production. This affects development code that reads `childNodes` or
+  `firstChild`: read `children`.
+- **React files get Fast Refresh instead of a reload**, in mixed mode and in
+  full compat: a component keeps its state when it calls the same hooks.
+  Full compat needs `@babel/core` (without it the dev server warns once and
+  an edit reloads). Turn it off with `reactCompat({ refresh: false })`.
+
+**The compiler**
+
+- **A component that returns early on a prop or its state follows it**, as
+  React's does: `if (!value) return null`, a returned ternary, `&&`, `||` or
+  `??`, a `switch` of returns, and a `const` the body derives from a prop or
+  state that a return test reads. The code before the branch runs once, the
+  branch's code runs each time the branch shows, and the component's output
+  is a reactive region between `<!--c:start-->` and `<!--c:end-->`. This
+  affects a component that meant to decide its return once: read the test
+  with `untrack(() => props.x)`. Code that reads `host.firstChild` may see
+  a comment.
+- **A `useEffect` cleanup sees the props and state of the run that made
+  it**, so `return () => leave(roomId)` leaves the old room. A cleanup that
+  meant to read the latest prop reads it through a function declared in the
+  component, outside the effect.
+- **A JSX helper handed an object of props follows them**
+  (`return mk({ value })`): the object's props are getters. A helper that
+  writes to a property of that object throws for a property that reads a
+  prop: copy it first (`{ ...opts }`).
+- **The server writes `xlink:href`** where it wrote `xlinkHref`, and
+  `xlinkTitle`, `xmlLang` and `xmlSpace` under their qualified names too.
+  This affects tests that match the server's markup.
+
+**Keys**
+
+- **A `key` outside a list works as compiled JSX's does** for `h()` vnodes,
+  the automatic JSX runtime and `client:*` islands. A signal key on a vnode
+  made once (`h(Editor, { key: id })`) starts the component again when it
+  changes; in a reactive child the same key keeps the instance, where each
+  run built it again; an island's new key builds the island again. This
+  affects code that set such a key and counted on it being ignored: remove
+  the key.
+
+**what-react**
+
+- **Transitions render in the background.** `isPending` from
+  `useTransition` is true from the call until the transition commits, also
+  for a synchronous callback (it was true only while an async action ran).
+  `useDeferredValue` lags one render behind on every change. A class's
+  `setState` callback runs when its update commits, so one queued in a
+  transition runs when the transition commits. This affects code written
+  for the old `isPending`, which now behaves as React's.
+- **`StrictMode` checks in development:** components render twice, and a
+  mount sets up, cleans up and sets up again its effects and refs. An
+  effect without a correct cleanup shows it, as on React: give it one.
+- **`<Activity mode="hidden">` keeps its children's state**, and content a
+  `<Suspense>` hides after it was shown detaches its refs and layout effects
+  until it shows again. This affects code that counted on a hidden tree
+  starting again.
+- **Events are delegated from each root and portal container.** A checkbox's
+  or radio's `onChange` runs during the click: drive it with `.click()` or
+  a bubbling click event. `onWheel` and the touch events are passive: cancel
+  their default with your own native listener added with `passive: false`.
+  A test that asserts the order of native listeners meets the root or
+  portal container as the delegation boundary.
+- **Full-compat `hydrateRoot` returns before its first commit**, and
+  `useId` is numbered by tree position. Work that needs the first hydration
+  commit goes in a ref or a layout effect. Server-rendered ids changed:
+  deploy the server and the client together, and pass the same
+  `identifierPrefix` to both.
+- **In mixed mode, a keyed React tag outside a list remounts in React's
+  commit** instead of becoming a new React root, so its cleanups and
+  effects run in React's order. The hydration markers for slots changed:
+  build the server and the browser from the same build.
+
 ### Bundle size
 
 `npm run check:size` builds each app below for production and holds its
@@ -1293,11 +1390,11 @@ which records the cause of every change.
 
 | App | 0.14 | 0.15 |
 |---|---|---|
-| A counter written with `h()` | 6601 B | 9266 B |
-| The create-what counter, runtime JSX | 6702 B | 9290 B |
-| The create-what counter's JavaScript, built as the scaffold builds it (what-compiler), without the modulepreload polyfill Vite adds to a build from `index.html` | 7731 B | 5509 B |
+| A counter written with `h()` | 6601 B | 9342 B |
+| The create-what counter, runtime JSX | 6702 B | 9376 B |
+| The create-what counter's JavaScript, built as the scaffold builds it (what-compiler), without the modulepreload polyfill Vite adds to a build from `index.html` | 7731 B | 5541 B |
 
-The compiled counter, what the scaffold ships, is 2222 B (29%) smaller in
+The compiled counter, what the scaffold ships, is 2190 B (28%) smaller in
 0.15: compiled output no longer carries the vnode reconciler, an app that
 makes no computed no longer carries the engine's pull phase, and a compiled
 module imports only the runtime its JSX uses (no lazy children when no
@@ -1305,7 +1402,7 @@ component is handed any, no class component bridge when every component is a
 function the module defines, no `<select>` code when it makes no select). 0.14's numbers
 include development-only code (828 B of the `h()` counter: 5773 B with its
 flag folded out), which 0.15 leaves out of production builds; the `h()`
-counter still grows by 3493 B, for the new engine, the engine hooks async
+counter still grows by 3569 B, for the new engine, the engine hooks async
 values and transitions need, and for fixes to keyed rows, class composition,
 delegated events, form fields (a value, checked and the defaults written as
 React 19 writes them, on every path, and a controlled select that follows its
@@ -1317,15 +1414,15 @@ same app bundled from source, and a compiled app with no `h()`, boundary or
 portal leaves the vnode renderer out.
 Loading the dist straight into a browser without a bundler fetches more,
 smaller files. This affects an app written with `h()` that has a size budget:
-compiled with what-compiler, the same counter is 5509 B.
+compiled with what-compiler, the same counter is 5541 B.
 
 Three kinds of app grow more than the counters:
 
 - **An app that calls `computed()`** brings the async core with it
   ([ASYNC.md](https://github.com/CelsianJs/what-framework/blob/main/docs/ASYNC.md)): the compiled counter with one `computed()` is
-  9470 B, against 7979 B in 0.14 (+1491 B).
+  9489 B, against 7979 B in 0.14 (+1510 B).
 - **An app that hydrates** carries the hydration runtime: the compiled
-  hydrating counter is 16264 B, more than twice the same app mounted without
+  hydrating counter is 16524 B, more than twice the same app mounted without
   hydration.
   0.14's compiler had no hydratable output to compare with.
 - **A production build that does not resolve the production files.** Each
@@ -1338,7 +1435,7 @@ Three kinds of app grow more than the counters:
   `bun build --production` select `module`, and each defines
   `process.env.NODE_ENV` itself: `"production"` when it minifies (Bun: with
   `--production`), `"development"` otherwise. So `esbuild app.js --bundle
-  --minify` builds the `h()` counter at 9619 B, and an unminified esbuild or
+  --minify` builds the `h()` counter at 9365 B, and an unminified esbuild or
   rolldown build with no `NODE_ENV` of your own is a development build, with
   its diagnostics: minify, or define `process.env.NODE_ENV` as `"production"`,
   for production. A bundler given custom conditions with neither `production`
