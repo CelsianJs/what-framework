@@ -12,6 +12,7 @@ import { catalogLlms, publicCatalog, publishedTemplates, validateCatalog } from 
 import { learningFor, validateLearning } from './templates/learning.mjs';
 import { renderAgentGuide, renderGallery, renderStatusOverview, renderStatusReference } from './templates/render.mjs';
 import { publicStatus, statusLlms, statusPath, validateStatus } from './templates/status.mjs';
+import { runDocsSearch } from './search/build-step.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const DIST = join(ROOT, 'dist');
@@ -144,7 +145,9 @@ function rewriteLinks(html, base) {
 
 // ---------------------------------------------------------------------------
 // Search index, extracted from each page's <main> at build time and written
-// to dist/search-index.json. docs/search.js queries it client-side (T6-03).
+// to dist/search-index.json. docs/search.js searches Headband first and falls
+// back to this index client-side (T6-03); it also lists the pages the Headband
+// index holds (search/records.mjs).
 // ---------------------------------------------------------------------------
 const SEARCH_INDEX = [];
 
@@ -424,6 +427,16 @@ total += 1 + STARTER_STATUS.entries.length;
 console.log(`✓ starter status: ${1 + STARTER_STATUS.entries.length} pages`);
 writeFileSync(join(DIST, 'search-index.json'), JSON.stringify(SEARCH_INDEX));
 console.log(`✓ search-index.json (${SEARCH_INDEX.length} pages indexed)`);
+
+// Headband docs search (search/build-step.mjs): writes /docs/search.js with its
+// config, and on a Vercel production build syncs the Headband index from the
+// pages above. It never fails the build: the box then searches the index it
+// had, and search-index.json is its fallback either way.
+try {
+  await runDocsSearch({ distDir: DIST, entries: SEARCH_INDEX });
+} catch (err) {
+  console.warn(`[docs-search] warning: skipped: ${err instanceof Error ? err.message : String(err)}`);
+}
 
 // ---------------------------------------------------------------------------
 // 404

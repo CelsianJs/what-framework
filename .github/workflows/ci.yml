@@ -464,6 +464,8 @@ jobs:
       # not claim to verify external starter checkouts.
       - name: Template regression tests
         run: npm run -s test:templates --prefix docs-site
+      - name: Docs search tests
+        run: npm run -s test:search --prefix docs-site
       - name: Build documentation site
         run: npm run -s build --prefix docs-site
       - name: Resolve Playwright version (cache key)
@@ -483,6 +485,8 @@ jobs:
         run: npx playwright install-deps chromium
       - name: Template browser contracts
         run: npm run -s test:templates:ui --prefix docs-site
+      - name: Docs search browser check
+        run: npm run -s test:search:ui --prefix docs-site
   webkit-native:
     runs-on: ubuntu-latest
     steps:
