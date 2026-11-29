@@ -18,10 +18,9 @@
 //   ssr      a production server build (`vite build --ssr`) renders the
 //            fixture in Node, and the production client build hydrates that
 //            HTML in the browser: react-dom/server and hydrateRoot for real
-//            React, what-server's renderToHydratableString and hydrate() for
-//            the mixed and native ways. Full compat has no server renderer
-//            (REACT-COMPAT.md), so `compat` is not run this way. A fixture
-//            that cannot render on the server with real React (its package
+//            React and full compat, renderToHydratableString and hydrate()
+//            for the mixed and native ways. A fixture that cannot render
+//            on the server with real React (its package
 //            needs `window`, a store reads localStorage as it loads) is
 //            recorded from the control and mounts in the browser instead.
 //
@@ -79,9 +78,6 @@ if (!['build', 'dev', 'ssr'].includes(serveKind)) {
   console.log(`--serve=${serveKind}: expected build, dev or ssr`);
   process.exit(2);
 }
-// Full compat has no server renderer: nothing to build or hydrate.
-const runModes = serveKind === 'ssr' ? modes.filter((m) => m !== 'compat') : modes;
-if (serveKind === 'ssr' && modes.includes('compat')) console.log('compat: not run with --serve=ssr (full compat has no server renderer)');
 
 if (!fs.existsSync(path.join(fixture, 'node_modules/react/package.json'))) {
   console.log('SKIP: the matrix fixture is not installed (npm ci in packages/react-compat/test/fixtures/matrix)');
@@ -272,7 +268,7 @@ async function startSsr(mode) {
     resolveId(id) { return id === 'virtual:matrix-server' ? '\0virtual:matrix-server.js' : null; },
     load(id) {
       if (id !== '\0virtual:matrix-server.js') return null;
-      return mode === 'react'
+      return mode !== 'mixed'
         ? "import { createElement } from 'react';\nimport { renderToString } from 'react-dom/server';\nimport { libs } from 'virtual:matrix';\n"
           + 'export async function render(name, variant) {\n  const mod = await libs[name][variant]();\n  return renderToString(createElement(mod.default));\n}\n'
         : "import { h } from 'what-framework';\nimport { renderToHydratableString } from 'what-framework/server';\nimport { libs } from 'virtual:matrix';\n"
@@ -633,7 +629,7 @@ const timings = {};
 const entryShape = {};
 const browser = await chromium.launch({ headless: !arg('headed', false) });
 try {
-  for (const mode of runModes) {
+  for (const mode of modes) {
     const t0 = Date.now();
     let server;
     try {
@@ -711,7 +707,7 @@ try {
     }
   }
   if (serveKind === 'ssr') {
-    for (const mode of runModes) if (mode === 'react' || mode === 'mixed') entryShape[mode] = await probeEntryShape(browser, mode);
+    for (const mode of modes) if (mode === 'react' || mode === 'mixed') entryShape[mode] = await probeEntryShape(browser, mode);
   }
 } finally {
   await browser.close();
@@ -724,7 +720,7 @@ try {
 
 // ---- report ----
 const known = (name, column) => results[name].known[serveKind === 'build' ? column : `${serveKind}:${column}`] ?? results[name].known[column];
-const columns = ['react', 'compat', 'mixed', 'native'].filter((c) => (c === 'native' ? runModes.includes('mixed') : runModes.includes(c)));
+const columns = ['react', 'compat', 'mixed', 'native'].filter((c) => (c === 'native' ? modes.includes('mixed') : modes.includes(c)));
 const cell = (name, column) => {
   const run = results[name].runs[column];
   if (!run) return column === 'native' && !specs[name].hasNative ? '-' : 'not run';
@@ -783,7 +779,7 @@ if (Object.keys(entryShape).length > 0) {
   console.log('\nan entry that hydrates its own page at its top level, typed into first (the same input, the typed text, the focus):');
   for (const [mode, r] of Object.entries(entryShape)) console.log(`  ${mode.padEnd(7)} ${r.error ? `failed: ${r.error}` : `${r.same}, ${JSON.stringify(r.value)}, ${r.focused}`}${shapeKept(r) ? '' : '  FAIL (real React keeps all three)'}`);
 }
-if (arg('json', null)) fs.writeFileSync(path.resolve(String(arg('json'))), JSON.stringify({ date: new Date().toISOString(), serve: serveKind, modes: runModes, buildErrors, timings, reruns, quarantined: quarantinedFailures, entryShape, results }, null, 2));
+if (arg('json', null)) fs.writeFileSync(path.resolve(String(arg('json'))), JSON.stringify({ date: new Date().toISOString(), serve: serveKind, modes, buildErrors, timings, reruns, quarantined: quarantinedFailures, entryShape, results }, null, 2));
 
 let bad = Object.keys(buildErrors).length;
 const unexpected = [];

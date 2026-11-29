@@ -20,6 +20,25 @@ test('synchronous rendering preserves fields and tree ids and writes hydratable 
   assert.doesNotMatch(renderToStaticMarkup(markupScene(React), options), /<!--/);
 });
 
+test('standalone form actions guard the form and submitter and share one nonce-bearing capture script', async () => {
+  const action = () => {};
+  const scene = e('form', { action }, e('button', { formAction: action }, 'save'), e('input', { type: 'submit', formAction: action }));
+  const options = { nonce: 'form-script' };
+  const stream = await renderToReadableStream(scene, options);
+  for (const html of [renderToString(scene, options), await new Response(stream).text()]) {
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    const guard = box.querySelector('form').getAttribute('action');
+    assert.match(guard, /^javascript:throw /);
+    assert.equal(box.querySelector('button').getAttribute('formaction'), guard);
+    assert.equal(box.querySelector('input').getAttribute('formaction'), guard);
+    assert.equal(box.querySelectorAll('script').length, 1);
+    assert.equal(box.querySelector('script').nonce, options.nonce);
+  }
+  assert.doesNotMatch(renderToStaticMarkup(scene), /<script/);
+  assert.equal(renderToString(e('form', { action: '/save' })), '<form action="/save"></form>');
+});
+
 test('hydrateRoot claims the server fields and preserves their focus and live values on the first commit', async () => {
   const rootBox = document.createElement('div');
   document.body.append(rootBox);

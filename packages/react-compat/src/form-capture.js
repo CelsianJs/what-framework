@@ -1,0 +1,2 @@
+export const FORM_GUARD = "javascript:throw new Error('React form unexpectedly submitted.')";
+export const CAPTURE = `(function(){var d=document;if(d.$$whatForms)return;d.$$whatForms=[];addEventListener("submit",function(e){if(e.defaultPrevented)return;var f=e.target,s=e.submitter,a=f.getAttribute("action"),b;if(s&&s.getAttribute("formaction")!=null)a=s.getAttribute("formaction");if(a!==${JSON.stringify(FORM_GUARD)})return;e.preventDefault();try{b=new FormData(f,s)}catch(x){b=new FormData(f);if(s&&s.name)b.append(s.name,s.value)}d.$$whatForms.push(f,s,b)})})()`;

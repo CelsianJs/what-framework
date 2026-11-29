@@ -225,6 +225,7 @@ export function claimRoot(container, element, svg, root, options, early = false)
     rendered = patchChildren(container, NO_RNODES, element, null, svg, null, root);
     recoverable(options, hydrationError(cause));
   }
+  if (!mismatch) replaySubmits();
   return rendered;
 }
 
