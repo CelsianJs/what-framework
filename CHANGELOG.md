@@ -50,7 +50,7 @@ migration notes their entries below carry.
   install it for you, and pnpm does not expose it). An app upgraded with a
   package manager other than npm, with only what-framework moved to 0.15, is
   not caught: upgrade every What package together.
-- **The root entry has 58 names instead of 177.** The kits moved to
+- **The root entry has 59 names instead of 177.** The kits moved to
   `what-framework/a11y`, `/ui`, `/motion`, `/dom`, `/form`, `/data` and
   `/render`, each with a `what-core/<kit>` twin, and internals moved to
   `what-core/internal`. No name is kept behind as an alias.
@@ -492,6 +492,14 @@ migration notes their entries below carry.
 
 ### Breaking: server rendering
 
+- **Synchronous render errors from compiled JSX reach the nearest
+  `<ErrorBoundary>`.** Both string renderers throw the original error
+  when it escapes a boundary. Streaming reports an uncaught error through
+  `onError` and leaves the failed region empty. Hydration keeps the server
+  fallback when the same child throws in the browser.
+  *Migration:* wrap the child in a boundary with the intended fallback, or
+  catch the exception at `renderToString()` or `renderToHydratableString()`.
+  Stream consumers can handle uncaught errors in `onError`.
 - **`renderToStream()` returns a `RenderStream`**,
   `{ shellReady, allReady, response, pipe, readable, abort }`, which is also
   async-iterable. It takes options (`loaderData`, `request`, `response`,
@@ -977,13 +985,12 @@ migration notes their entries below carry.
   - A plain pattern destructured from a live value (`const { length } =
     value`), a JSX helper called as a method (`ui.row({ value })`) and one
     handed the props (`mk({ ...props })`) follow them.
-  - Development reports what cannot follow, with the fix
-    (`ERR_STATE_READ_ONCE`, `ERR_PROP_READ_ONCE`): a plain value an app's
-    hook returned and a return decided on it (`const isMobile =
-    useIsMobile(); if (isMobile)`: have the hook return an accessor and call
-    it), a field read off the hook `createStore()` makes (`auth.user`: call
-    the hook and read the field off its result), a `let` whose statements
-    cannot move, and a return left with `break` out of a labeled block.
+  - Development reports traced reads that cannot follow state
+    (`ERR_STATE_READ_ONCE`, `ERR_PROP_READ_ONCE`). A guard that uses a
+    snapshot from a hook can call an accessor instead. Call the hook
+    `createStore()` makes to read fields off its result. Diagnostics also
+    cover a `let` whose statements cannot move and a return left with
+    `break` out of a labeled block.
   - The server writes a return decided on a memoized value (a context's
     value, a derived `const`, a `let`) as a region (`<!--$-->…<!--/$-->`),
     as it writes the other lowered returns, and hydration adopts it.
@@ -1826,10 +1833,11 @@ migration notes their entries below carry.
     natively the app is 13,119 B gzip, from 37,001 B when it carried
     what-react's runtime too (native What with a component per row:
     12,564 B; what-react: 21,397 B; React 19: 61,434 B; `node
-    build-all.mjs` in `benchmark/krausest`), at the same speed; the 40
-    package fixtures pass with their own components translated, in a build,
-    the dev server and server rendering
-    (`node packages/react-compat/test/matrix-browser.mjs --translate`).
+    build-all.mjs` in `benchmark/krausest`, native-root build from the
+    9edf04a5 work). In the paired timing run for 9edf04a5, the native-root
+    build took 1.43 times vanilla at p25 and 1.48 times at the median
+    (geometric means of script time). At 8245ca6b the integrated package
+    matrix passes 41/41 with and without `--translate`.
   - `packages/react-compat/test/translate.test.js`,
     `translate-root.test.js`, `translate-root-build.test.js`.
   - *Migration:* none; translate mode is off by default. With it on, the
@@ -1842,9 +1850,11 @@ migration notes their entries below carry.
     (`options={{ size: n }}`) runs when the object's values change rather
     than after each of the parent's renders, and an entry that mounts with
     `hydrateRoot()`, or a tree that holds a React component, carries
-    what-react's runtime beside native What's. Compiled code that imported
-    `_$translated`, `_$inReact`, `_$renderNative` or the `_$` helpers from
-    `what-react/mixed` gets them from `what-react/translated`.
+    what-react's runtime beside native What's. The native root rewrite
+    removes a surrounding `StrictMode`, including its development replay
+    checks on React islands under that root. The Vite plugin resolves
+    `what-react/translated` for generated code. Rebuild through Vite to
+    regenerate the helper imports.
 - **Renderers built on `react-reconciler` run on what-react: ink,
   react-three-fiber and @react-pdf/renderer** (REACT-COMPAT.md, "Custom
   renderers").
@@ -3302,21 +3312,55 @@ migration notes their entries below carry.
 - **React's `flushSync` shows a native component's new props before it
   returns** (what-react mixed mode); a native component inside a React tree
   showed them a microtask later.
-- **`what build` keeps strings, template literals and regular expressions
-  as written** (what-framework-cli). Its minifier removed every `/* … */` in
+- **Standalone what-react can server-render translated components.**
+  Its string, static and streaming renderers accept the server-compiled
+  translated components. `hydrateRoot()` adopts matching string or stream
+  HTML, preserving DOM nodes, focus and edited field values. *Migration:*
+  rebuild the browser and server together, compile browser JSX for
+  hydration, and use the matching server build's markup.
+- **React islands measure attached DOM.** On normal mixed and translated
+  mounts and updates, refs and layout effects run after native placement.
+  Portal mirrors are synchronized before insertion effects. If code used
+  an extra callback or frame just to wait for placement, measure in the
+  ref or layout effect.
+- **`what-react.cloneElement` follows React's children, key and ref rules.**
+  Positional children take precedence. Otherwise an own config `children`
+  replaces the original, even if its value is `undefined`. Omitting both
+  keeps the element's children.
+  Replacement keys are string-coerced, `undefined` keeps the original key
+  or ref, and `ref: null` clears the ref. The package matrix now covers
+  `react-tabs` selection and reciprocal ARIA links. *Migration:* omit
+  `children` from the clone config if you meant to retain the original.
+- **Vite dev SSR recognizes the selected ESM entry.** It resolves packages
+  using the server import conditions, including ESM published under the
+  `default` condition such as Material UI. Retry affected packages with
+  automatic bundling if you added an `ssr.noExternal` workaround.
+- **Compiled live props from hook getters, methods and accessors keep
+  their identity until tracked inputs change.** Use a tracked input to
+  request a new derived value rather than counting on each prop read
+  recomputing it.
+- **Compiled return guards follow hook methods and local helpers that
+  read state, including calls with arguments.** Return-only switches
+  evaluate their discriminant once per branch selection. Use
+  `untrack(() => condition)` when the guard is intended as a snapshot.
+  Development reports stateful hook snapshots where it can trace the
+  read and leaves fixed flags alone. Return a getter or accessor when the
+  guard should stay live.
+- **`what build` preserves strings, template literals and regular expressions** (what-framework-cli). Its minifier removed every `/* … */` in
   a file, strings included, and the indentation and empty lines of template
   literals, so a string such as `'/api/*'` could take code after it away,
   and the error catalogue's examples in the copied runtime were mangled. A
   mangled example could then leave an `import` line of another example
   where the check for bare imports read it as a real one, and the build
-  failed ("imports no browser can resolve"). The minifier now drops
-  comments and indentation only outside strings, templates and regular
-  expressions, and the check reads no template text. It takes one linear
-  pass (a 3 MB file in tens of milliseconds, where the first rewrite took
-  36 s), and it tracks parentheses, so a regular expression right after an
-  `if`, `while`, `for` or `with` head (`if (ok) /\/\//.test(s)`) is kept as
-  one. `packages/cli/test/cli.test.js`, `minify.test.js` (each case checked
-  for an identical Babel AST, and every runtime file `what build` copies).
+  failed ("imports no browser can resolve"). The minifier now uses Babel's
+  parser to find comments and literal text. It recognizes regular expressions
+  after control heads, including `for await`, and preserves the line
+  terminators that automatic semicolon insertion needs when comments go
+  away. For a 3 MB file, the round-14 CLI fix lane measured a wall-clock
+  median of 1.4 s before the parser change and 7.2 s after it (seven
+  samples per build on Node 22.13.1, under shared load around 600).
+  The cost is in the CLI build. `packages/cli/test/minify.test.js` checks the
+  output against Babel's AST.
 - **`what build` hashes in import order and points everything at the hashed
   names** (what-framework-cli). With default hashing, `index.html` kept
   `<script src="./main.js">` while the file was `main.<hash>.js`, and modules
@@ -3324,10 +3368,17 @@ migration notes their entries below carry.
   page loaded nothing. Modules are now hashed after the modules they import,
   so changing a module renames every module that imports it, and modules
   that import each other share one hash. Each module's relative imports
-  (static, `export … from`, side-effect and `import()`) and each page's
-  `src`, `href` and inline-script imports are rewritten to the hashed names.
-  `manifest.json` is unchanged. `packages/cli/test/build-browser.test.js`
-  loads the built page in Chromium, WebKit and Firefox.
+  (static, `export … from`, side-effect and literal `import()`, including
+  backtick literals) and each page's `src`, `href` and inline-script imports
+  are rewritten to the hashed names. The parser recognizes real imports
+  and leaves import text inside strings and comments alone. A computed
+  `import()` in an app module or inline script keeps the app filenames,
+  prints the importer and writes an empty `manifest.json` (`{}`).
+  *Migration:* consumers of the manifest should fall back to the app
+  filename for missing entries. Use a lookup of functions with literal
+  import paths to keep app filenames content-hashed.
+  `packages/cli/test/build-browser.test.js` loads the built page in
+  Chromium, WebKit and Firefox.
 - **A value that fails inside a streamed `<Suspense>` no longer breaks the
   page's hydration** (what-server, what-core). The server writes the
   fallback of the `<ErrorBoundary>` around the component that read the
@@ -3469,8 +3520,8 @@ migration notes their entries below carry.
   measured 16,340 B, 24,322 B and 44,306 B. With background transitions,
   root events, server rendering, React's resources, React's event order
   with native code, its Suspense throttle and its field defaults in
-  what-react, they measure 18,977 B, 31,959 B and 48,712 B ("Sizes at
-  the release candidate", below).
+  what-react, they measured 18,977 B, 31,959 B and 48,712 B at 76b23d3c
+  (see "Sizes after the round-14 fixes" for the integrated figures).
 
 - **Smaller runtime with the rest-prop fixes in.** Measured by
   `npm run check:size` against the previous commit (638e7c49): hooks-app
@@ -3775,20 +3826,24 @@ migration notes their entries below carry.
   `useState`, boolean `aria-*`, a child component, `onClick` and a style
   object), it takes 1.06 to 1.19 times React 19's CPU at 1,000 rows, from
   1.24 to 1.36 before that, and 0.57 to 0.67 times at 10,000 rows
-  (interleaved in one process, 21 samples, load 153 to 210); a recheck at
-  load 15 to 85 measured 0.91 to 1.36 at 1,000 rows. In
-  `benchmark/ssr/RESULTS.md` (fda18f23, quiet machine) what-react renders
+  (round-13 React fix lane, whose renderer landed in fda18f23, 21
+  interleaved rounds, one-minute load 153 to 178 in the two cited runs).
+  The round-14 React verifier used a different table at f79b3229, with
+  two cells for the context and state values and different attributes.
+  In production `renderToString`, that fixture took 1.14 to 1.29 times
+  React's median CPU at 1,000 rows and 1.50 to 1.55 times at 10,000
+  (12 and 30 samples per engine, one-minute load 515 to 518).
+  In `benchmark/ssr/RESULTS.md` (fda18f23, quiet machine) what-react renders
   the 1,000-row table in 1.48 ms against React's 1.79, and 200 components in
   0.212 against 0.252 (hydratable).
-- **Importing what-server no longer loads Node's fetch implementation**
-  (what-server). `class SharedRenderRequest extends Request` read the global
-  `Request` when the module loaded, which made Node load undici and about
-  80 built-in modules (over 2 MB of heap) in every script that imports the
-  server, including one that only renders to a string. The class is made on
-  first use: importing the root entry loads 1 internal module instead of 96.
-  `packages/server/test/import-cost.test.js`.
-- **Sizes at the release candidate** (`npm run check:size`, gzip, Node
-  22.13.1, at 76b23d3c against 4c10ba18). Native apps grow 26 to 268 B:
+- **Importing the public Node server entries defers HTTP and fetch
+  initialization.** Both `what-framework/server` and `what-server` defer
+  `node:http` until `createServer()` and initialize the shared-render
+  `Request` subclass on first use. The public-entry regression covers
+  development and production imports and checks that neither import loads
+  HTTP or undici. `packages/server/test/import-cost.test.js`.
+- **Sizes at 76b23d3c** (`npm run check:size`, gzip, Node
+  22.13.1, against 4c10ba18). Native apps grow 26 to 268 B:
   core-counter 9,266 → 9,345 B, compiled-counter 5,509 → 5,541 B, hooks-app
   16,420 → 16,484 B, compiled-hydrate 16,264 → 16,532 B; what-error is
   2 B smaller and diagnostics-read is unchanged. Those bytes are one
@@ -3828,9 +3883,31 @@ migration notes their entries below carry.
   runtime and Fast Refresh are absent from an app that does not use them,
   and a native app built with `reactCompat()` too is still the same bytes
   as without it. React 19.3.1 ships 67,599 B for the counter.
+- **Sizes after the round-14 fixes.** The integrated `check:size` run
+  at 8245ca6b measured react-counter at 19,037 B gzip (+60 B from
+  76b23d3c), mixed-hydrate at 48,719 B (+7 B), and mixed-recharts at
+  32,003 B (+44 B). The mixed-Recharts ceiling is now 32,064 B.
+  All scenarios pass their budgets.
 
 ### Internal and tooling
 
+- **Generated SPA, full-stack and islands apps declare
+  `^20.19.0 || ^22.13.0 || >=24`** for their ESLint 10 toolchain. The
+  scaffolder and runtime packages still support Node `>=20`.
+  *Migration:* use a Node version in the app's range for strict installs
+  with the generated toolchain.
+- **Every package ships its MIT `LICENSE`.** Publish hygiene now checks
+  each packed license. The published `what-mcp@0.12.4` remains frozen.
+  The README manual setup includes an HTML page and app entry, and the
+  docs include a full-stack walkthrough. The docs
+  build checks internal links and fragments. Agent guides now describe
+  live store-field reads, the manual Vite MCP setup shows its default
+  import, and the deprecated `what-mcp` README maps old tools to their
+  replacements or resources. CONTRIBUTING describes the current smoke
+  gate.
+- **The native-wrapped React SSR regression declares its `react-window`
+  fixture dependency.** It skips when the fixture is absent, so clean
+  checkouts can run the standard test command.
 - **`bench:gate` measures each guarded core and DX operation in a process of
   its own** (`--only <name>` on `benchmark/run.js` and
   `benchmark/dx-microbench.js`), the reference and current sides still in
@@ -3861,16 +3938,19 @@ migration notes their entries below carry.
   window where the machine's load stayed under about 8). Script time against
   vanilla JS, geometric mean, Chromium: native What 1.43, What with a
   component per row 1.49, the React app in translate mode 1.47, on
-  what-react 3.61, React 19 5.67, Solid 1.9 1.56 and Solid 2.0 1.64. Server
-  rendering, against Solid 2.0: compiled What renders the 1,000-row table
+  what-react 3.61, React 19 5.67, Solid 1.9 1.56 and Solid 2.0 1.64.
+  The translate timing predates native root mounting. The paired
+  9edf04a5 timing run measured its native-root build at 1.43 times vanilla
+  at p25 and 1.48 times at the median. Server rendering, against Solid 2.0: compiled What renders the 1,000-row table
   in 0.69 times its time (0.68 hydratable) and 10,000 rows in 0.61 (0.52),
   200 components in 1.08 (1.03), and hydrates the table in 6.4 ms against
   7.0 and the component page in 4.4 against 4.7, creating no node. The
   4x-throttled script-only row moves with vanilla's sub-0.1 ms operations
   and is not a measure of What.
 - **`benchmark/krausest` runs the React app on what-react and in translate
-  mode** (`react-compat`, `react-translate`), each checked to bundle
-  what-react and not React, and run only when named.
+  mode** (`react-compat`, `react-translate`). Both builds check for React
+  aliases and run only when named. The fully translated build keeps the
+  translation helpers while omitting the what-react runtime.
 - **`hygiene:types` reads a program's exports without running it**: for an
   entry that starts with `#!`, `scripts/check-type-parity.mjs` takes the
   names from its export statements with Babel's parser, so checking the MCP

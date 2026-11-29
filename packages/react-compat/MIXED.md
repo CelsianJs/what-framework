@@ -337,19 +337,18 @@ page and in `what_errors`):
   what-compiler's code (`ERR_UNSAFE_STATIC_MARKUP`,
   `ERR_INVALID_HTML_NESTING`).
 
-Measured on 2026-11-28 (Chromium): the React-habit suite passes 16 of 16
-patterns in translate mode with every component translated, where swapping
-the import to native What passes 3. The unmodified js-framework-benchmark
-React app scores 1.47 (script time, geomean against vanilla JS) in translate
-mode, against 1.49 for native What with a component per row, 1.43 for
-native What with the rows inline, 3.61 on what-react and 5.67 on React 19
-(`benchmark/krausest/RESULTS.md`, at fda18f23 on a quiet machine; `node
-build-all.mjs && node bench.mjs --throttle 1 vanilla what what-rows react
-react-compat react-translate` in `benchmark/krausest` runs these columns
-alone; a loaded machine moves each figure by about a tenth). Its bundle is 13.1 kB gzip in
-translate mode, every component translated and its root mounted natively,
-against 12.6 kB for native What with a component per row, 21.4 kB on
-what-react and 61.4 kB with React 19 (2026-11-29, `node build-all.mjs`).
+The React-habit suite passes 16 of 16 patterns in Chromium with every
+component translated. Swapping the import to native What passes 3.
+At `fda18f23`, the unmodified js-framework-benchmark React app took 1.47
+times vanilla JS in translate mode (geometric mean, Chromium script
+time), beside 1.49 for native What with a component per row, 1.43 for
+native What with inline rows, 3.61 on what-react and 5.67 on React 19
+(`benchmark/krausest/RESULTS.md`). The paired timing run for the
+native-root change in `9edf04a5` measured 1.43 times vanilla at p25 and
+1.48 at the median for its native-root build. The separate `node
+build-all.mjs` size run for that change measured 13.1 kB gzip in
+translate mode, 12.6 kB for native What with a component per row,
+21.4 kB on what-react and 61.4 kB with React 19.
 
 What is not the same as React:
 

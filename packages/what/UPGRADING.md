@@ -1322,6 +1322,10 @@ whose code it affects and what to do.
   Refresh. Full compat needs `@babel/core` (without it the dev server warns
   once and an edit reloads). Turn it off with
   `reactCompat({ refresh: false })`.
+- **Vite dev SSR follows the selected package entry.** Packages such as
+  Material UI whose SSR import conditions select ESM under `default` can
+  now be bundled automatically. If you added an `ssr.noExternal` entry to
+  work around that detection gap, try the dev server without that entry.
 
 **The compiler**
 
@@ -1355,13 +1359,25 @@ whose code it affects and what to do.
   first value (read it with `untrack()`), and snapshot tests of compiled
   output, which see `_$plain` and `_$effect`. `{() => todos.remaining}`
   still works.
-- **Development reports a return decided on a plain value a hook
-  returned** (`ERR_STATE_READ_ONCE`): `const isMobile = useIsMobile(); if
-  (isMobile)` runs once, so its branch never changes. Have the hook return
+- **A live component prop derived from a hook getter, method or accessor
+  keeps its identity until a tracked input changes.** If the derived
+  value should refresh, make that dependency an explicit reactive input
+  instead of relying on another prop read to compute it again.
+- **Return-only switches and local helpers can follow more state.** A
+  return guard follows hook methods and local helpers that read state,
+  including calls with arguments. A return-only switch evaluates its
+  discriminant once per branch selection. Use `untrack(() => condition)`
+  for an intentional snapshot and move side effects out of the guard.
+- **Development can report a return decided on a plain value a hook
+  returned** (`ERR_STATE_READ_ONCE`) when it can trace the read to state.
+  With `const isMobile = useIsMobile(); if (isMobile)`, the guard sees only
+  the first value. Have the hook return
   an accessor (the signal, a `computed`, or `() => …`) and call it,
   `if (isMobile())`. A field read off the hook `createStore()` makes
-  (`auth.user`) is reported too: call the hook and read the field off what
-  it returns (`const state = auth(); state.user`).
+  (`auth.user`) can be reported too. Call the hook and read the field off
+  what it returns (`const state = auth(); state.user`). For a hook that
+  returns a snapshot field, return a getter and keep the object whole,
+  or return an accessor and call it from the guard.
 - **A `useEffect` cleanup sees the props and state of the run that made
   it**, so `return () => leave(roomId)` leaves the old room. A cleanup that
   meant to read the latest prop reads it through a function declared in the
@@ -1393,6 +1409,14 @@ whose code it affects and what to do.
 
 **Server rendering and islands**
 
+- **Synchronous errors from compiled JSX children reach their nearest
+  `<ErrorBoundary>`.** If the same child throws on the client, hydration
+  can keep the server fallback. If the error escapes the boundary tree,
+  `renderToString()` and `renderToHydratableString()` throw the original
+  error. Add a boundary with the intended fallback or catch the error at
+  the render call if you previously relied on an empty child. Streaming
+  still renders an empty region for an uncaught error and reports it
+  through `onError`.
 - **A failed async value inside a streamed `<Suspense>` writes its
   `<ErrorBoundary>`'s fallback on the server**, and the hydrating client
   keeps that fallback and fetches nothing. The fallback receives the Error the client makes from the
@@ -1410,6 +1434,26 @@ whose code it affects and what to do.
 
 **what-react**
 
+- **`cloneElement()` applies React's children, key and ref rules.**
+  Positional children take precedence. With no positional children, an
+  own `children` property in the config replaces the original value, even
+  when it is `undefined`. Omit that property to retain the original
+  children. Replacement keys are string-coerced. Use `undefined` to keep
+  the original key or ref, and `ref: null` to clear the ref.
+- **A translated tree can server-render and hydrate through what-react.**
+  Rebuild the server and browser together with translate mode enabled.
+  Hydrate the matching translated string or stream HTML and compile the
+  browser JSX for hydration. Use `what({ hydratable: true })` if Vite does
+  not enable it automatically. React-generated, manually written and
+  static markup lack the native hydration markers.
+- **React island refs and layout effects run after native placement.**
+  Keep mount-time DOM measurement in the ref or layout effect. A delay
+  added solely to wait for native insertion can be removed.
+- **A native translated `createRoot()` entry unwraps `StrictMode`.**
+  Development replay is absent throughout that native subtree, including
+  kept React islands. Disable translate mode for a root whose tests rely
+  on React's replay checks. Use the Vite plugin to resolve the internal
+  helper imports emitted by translation.
 - **Transitions render in the background.** `isPending` from
   `useTransition` is true from the call until the transition commits, also
   for a synchronous callback (it was true only while an async action ran).
@@ -1443,6 +1487,18 @@ whose code it affects and what to do.
   commit** instead of becoming a new React root, so its cleanups and
   effects run in React's order. The hydration markers for slots changed:
   build the server and the browser from the same build.
+
+**Build and scaffold**
+
+- **Computed `import()` keeps app filenames in `what build`.** If an app
+  module or inline script uses a computed import, the default hashed
+  build writes an empty `manifest.json`. Use the app filename as the
+  fallback for a missing manifest entry. A lookup of functions with
+  literal import paths lets the build hash app filenames.
+- **Scaffolded apps declare `^20.19.0 || ^22.13.0 || >=24`.** Use Node in
+  that range if your app uses the generated ESLint 10 toolchain and your
+  package manager enforces engines. The runtime packages and scaffolder
+  support Node `>=20`.
 
 ### Bundle size
 
