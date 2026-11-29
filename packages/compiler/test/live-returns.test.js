@@ -109,7 +109,8 @@ describe('the compiled branch', () => {
   it('lowers a switch of returns to one memoized index', () => {
     const code = quietly(() => compileJSX(SOURCE)).result;
     const status = code.slice(code.indexOf('export function Status'), code.indexOf('export function Panel'));
-    assert.match(status, /_\$lazyMemo\(\(\) => _props\d*\.status === 'load' \? 0 : _props\d*\.status === 'err' \|\| _props\d*\.status === 'fail' \? 1 : 2\)/);
+    assert.match(status, /_\$lazyMemo\(\(\) => \{\s+switch \(_props\d*\.status\) \{\s+case 'load':\s+return 0;\s+case 'err':\s+case 'fail':\s+return 1;/);
+    assert.equal([...status.matchAll(/_props\d*\.status/g)].length, 1);
   });
 
   it('lowers the same on the server target, with no runtime the server lacks', () => {

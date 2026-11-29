@@ -1817,6 +1817,7 @@ function transformComponentFineGrained(path, state) {
   const parts = [];
   let props = [];
   const slots = [];
+  const propMemos = [];
   // Whether a prop is live (a getter): the literal then has no prototype.
   let live = false;
   const flushProps = () => {
@@ -1912,7 +1913,15 @@ function transformComponentFineGrained(path, state) {
     // (what-core dom.js _isLiveProp), so `<Badge on={count() > 0} />` shows
     // the current count as `<b>{count() > 0}</b>` would.
     if (isLivePropValue(attrName, value, state)) {
-      props.push(t.objectMethod('get', propKey(attrName), [], t.blockStatement([t.returnStatement(value)])));
+      let read = value;
+      if (readsHookValue(value, state.signalNames)) {
+        const name = uniqueName(state, '_prop$');
+        propMemos.push(t.variableDeclarator(t.identifier(name), t.callExpression(helper(state, '_$lazyMemo'), [
+          t.arrowFunctionExpression([], value),
+        ])));
+        read = t.callExpression(t.identifier(name), []);
+      }
+      props.push(t.objectMethod('get', propKey(attrName), [], t.blockStatement([t.returnStatement(read)])));
       live = true;
       continue;
     }
@@ -1990,6 +1999,11 @@ function transformComponentFineGrained(path, state) {
   // child that builds the component again whenever the key's value changes
   // (render.js _$keyed). An element with one is built the same way
   // (transformElementFineGrained).
+  if (propMemos.length > 0) {
+    call = t.callExpression(t.arrowFunctionExpression([], t.blockStatement([
+      t.variableDeclaration('const', propMemos), t.returnStatement(call),
+    ])), []);
+  }
   const key = isHydrateRoot ? null : liveKey(node, state);
   if (key !== null) call = t.callExpression(helper(state, '_$keyed'), [t.arrowFunctionExpression([], key), t.arrowFunctionExpression([], call)]);
   return call;
@@ -2061,6 +2075,17 @@ function isPlainRead(node) {
     default:
       return false;
   }
+}
+
+// A hook result may run a getter or factory that allocates a value. Give it
+// a lazy memo per prop and component instance so every read shares that value.
+function readsHookValue(node, signalNames) {
+  if (!node || t.isFunction(node)) return false;
+  if ((t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) && isHookResultRead(node, signalNames)) return true;
+  if ((t.isCallExpression(node) || t.isOptionalCallExpression(node)) && isHookResultRead(node.callee, signalNames)) return true;
+  return (t.VISITOR_KEYS[node.type] || []).some((key) => Array.isArray(node[key])
+    ? node[key].some((child) => readsHookValue(child, signalNames))
+    : readsHookValue(node[key], signalNames));
 }
 
 // Whether a component prop is passed live, as a getter over its value: an

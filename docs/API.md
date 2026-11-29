@@ -498,7 +498,16 @@ caller, so a component that never renders its children never evaluates them.
 This has always been true of element children; an expression child with a side
 effect no longer runs for a component that discards it.
 
+A live prop derived from a hook's getter, method or accessor shares its value
+across reads until a reactive input changes.
+
 ### Conditional patterns
+
+In compiled components, an early return or a return-only `switch` can
+follow a value from a signal, prop, hook method or local helper that reads
+state. The switch evaluates its discriminant once per branch selection.
+A hook result's getter can read current state, but a field initialized
+with `count()` during setup captures a snapshot.
 
 ```jsx
 {ready() ? <Dashboard /> : <Spinner />}

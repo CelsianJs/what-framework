@@ -176,6 +176,8 @@ todos.set(t =&gt; t.map(item =&gt;
   item.id === id ? { ...item, done: <span class="keyword">true</span> } : item
 ));</code></pre>
 
+          <p>A compiled JavaScript <code>switch</code> whose cases return can follow a signal, a hook method, or a local function that reads state. Its discriminant runs once per branch selection. If the hook captured a snapshot such as <code>{ size: count() }</code> during setup, return a getter or an accessor so the guard can read current state.</p>
+
           <h2 id="switch">Switch / Match</h2>
           <p>Render one of multiple options based on conditions:</p>
 
