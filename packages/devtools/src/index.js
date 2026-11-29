@@ -760,6 +760,7 @@ export function installDevTools(coreModule) {
     onAsyncLanding: (c) => causes.change(c, 'async-landing'),
     onRecord: trackRecord,
     onSignalCreate: (sig) => registerSignal(sig),
+    onSignalDrop: (sig) => unregisterSignal(sig),
     onSignalUpdate: (sig, next, prev) => notifySignalUpdate(sig, next, prev),
     onEffectCreate: (e) => registerEffect(e),
     onEffectDispose: (e) => unregisterEffect(e),

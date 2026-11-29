@@ -1226,20 +1226,33 @@ export function lowerLiveReturns(fnPath, state) {
   const output = componentOutput(fnPath, state);
   if (output === null) return;
   const text = output === TEXT;
-  const live = liveReader(fnPath);
+  const live = returnReader(fnPath);
   const body = fnPath.node.body;
+  // Each condition the branch is decided on, and each text shown, that reads
+  // a live value is marked (_whatLive) for the JSX compiler (reactivity.js
+  // isPotentiallyReactive), which follows only the reads it sees made: a
+  // store's field off a hook another module exports (`const todos =
+  // useTodos(); if (todos.remaining === 0)`) is a property of an imported
+  // function's result, which it reads once, unless the module hands `todos`
+  // where it cannot follow (a branch's `{() => todos.remaining}`). Marked,
+  // the condition is a memo on both targets, as for a store of the module.
   if (!t.isBlockStatement(body)) {
     const expr = unwrapExpr(body);
     if (text ? readsLive(expr, live) : isBranch(expr) && liveTest(expr, live)) {
+      (text ? expr : t.isConditionalExpression(expr) ? expr.test : expr.left)._whatLive = true;
       fnPath.node.body = branchFragment(body);
       fnPath.scope.crawl();
     }
     return;
   }
   const start = body.body.findIndex((s) => holdsReturn(s) && branchTests(s).some((test) => readsLive(test, live)));
-  if (start !== -1) lowerBody(fnPath, state, start, text);
+  if (start !== -1) {
+    for (const stmt of body.body.slice(start)) for (const test of branchTests(stmt)) if (readsLive(test, live)) test._whatLive = true;
+    lowerBody(fnPath, state, start, text);
+  }
   if (text) showText(fnPath, live);
 }
+
 
 function lowerBody(fnPath, state, start, text) {
   const body = fnPath.node.body;
@@ -1268,6 +1281,7 @@ function showText(fnPath, live) {
     ReturnStatement(ret) {
       const arg = ret.node.argument;
       if (!arg || t.isJSXFragment(arg) || !readsLive(arg, live)) return;
+      arg._whatLive = true;
       ret.node.argument = branchFragment(arg);
       changed = true;
     },
@@ -1319,8 +1333,9 @@ function rendersText(fnPath, state) {
 // - a pattern destructured from such a value (`const { length } = value`),
 //   read as a field of one memo of it (`_value().length`);
 // - a context's value (`const theme = useContext(Theme)`, `const { user } =
-//   useContext(Auth)`): useContext reads the provider's signal, so the memo
-//   follows the provider's value.
+//   useContext(Auth)`), and one computed from it with no other hook (`const
+//   isDark = useContext(Theme) === 'dark'`): useContext reads the provider's
+//   signal, so the memo follows the provider's value.
 // A component that returns text (rendersText) has each `const` its returned
 // text reads chosen too: there the returned value is what it shows.
 export function memoBranchValues(fnPath, state) {
@@ -1337,7 +1352,7 @@ export function memoBranchValues(fnPath, state) {
     for (const decl of stmt.get('declarations')) {
       const { id, init } = decl.node;
       if (!init || t.isFunction(init)) continue;
-      const context = t.isCallExpression(init) && importedWhatName(fnPath, init.callee) === 'useContext';
+      const context = callsHookOrWhat(fnPath, init) && !callsHookOrWhat(fnPath, init, true);
       if (!context && (seedsOnce(fnPath, init) || callsHookOrWhat(fnPath, init))) continue;
       const bound = t.isIdentifier(id) ? [{ name: id.name, key: null }] : plainPattern(id);
       // A name used as a tag (`const Icon = useContext(Icons)`, `<Icon />`) names a component.
@@ -1556,13 +1571,16 @@ function returnedValues(body) {
 }
 
 // Whether `node` calls a hook (`useX()`), a What primitive or builds JSX,
-// outside the functions written in it: work a memo must not repeat.
-function callsHookOrWhat(fnPath, node) {
+// outside the functions written in it: work a memo must not repeat. With
+// `context`, What's useContext does not count: it reads the provider's
+// signal, which a memo may read again.
+function callsHookOrWhat(fnPath, node, context = false) {
   let found = false;
   const visit = (n) => {
     if (found || !n || typeof n !== 'object') return;
     if (Array.isArray(n)) { n.forEach(visit); return; }
     if (typeof n.type !== 'string' || t.isFunction(n)) return;
+    if (context && t.isCallExpression(n) && importedWhatName(fnPath, n.callee) === 'useContext') { visit(n.arguments); return; }
     if (t.isJSXElement(n) || t.isJSXFragment(n) || (t.isCallExpression(n) && seedsOnce(fnPath, n))) { found = true; return; }
     for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
   };
@@ -1594,10 +1612,12 @@ function hookCall(fnPath, init) {
 // The names of the component's body that hold what a hook returned
 // (`const auth = useAuth()`, `const { user } = useAuth()`, `const [on] =
 // useToggle()`), What's state hooks and the stateless ones left out:
-// `results` hold the object (`auth`), `parts` the names destructured from it,
-// with the hook each came from, and `own` tells a hook of the app's.
+// `results` hold what it returned as it is (`auth`, `isMobile`), `parts` the
+// names destructured from it, each with the hook it came from, and `own`
+// tells a hook of the app's.
 function hookNames(fnPath) {
-  const results = new Set();
+  /** @type {Map<string, { hook: string, own: boolean }>} */
+  const results = new Map();
   /** @type {Map<string, { hook: string, own: boolean }>} */
   const parts = new Map();
   for (const stmt of t.isBlockStatement(fnPath.node.body) ? fnPath.node.body.body : []) {
@@ -1606,7 +1626,7 @@ function hookNames(fnPath) {
       const hook = hookCall(fnPath, decl.init);
       if (hook === null || (hook.what && (UNLIVE_HOOKS.has(hook.name) || STATE_SOURCES.has(hook.name)))) continue;
       const part = { hook: hook.name, own: hook.own };
-      if (t.isIdentifier(decl.id)) results.add(decl.id.name);
+      if (t.isIdentifier(decl.id)) results.set(decl.id.name, part);
       else if (t.isObjectPattern(decl.id)) {
         for (const p of decl.id.properties) if (t.isObjectProperty(p) && t.isIdentifier(p.value)) parts.set(p.value.name, part);
       } else if (t.isArrayPattern(decl.id)) {
@@ -1615,6 +1635,29 @@ function hookNames(fnPath) {
     }
   }
   return { results, parts };
+}
+
+// --- What a hook returns, read in JSX ---
+// `const todos = useTodos()`, then `{todos.remaining}` or `class={todos.filter
+// === 'all' ? 'on' : ''}`: a store's fields are getters, and a field or a
+// method of any hook's object (the app's or a package's) may read state. The
+// JSX compiler reads a property of an imported function's result once
+// (reactivity.js), so the text kept its first value, unless the store was
+// made in the same module, where the walk sees the getters. The declarator of
+// each name holding what a hook returned (hookNames: What's state hooks, its
+// ref, effect, context and route hooks left out) is marked, so a property
+// read or a method call off it is reactive in JSX (reactivity.js
+// isHookResultRead), on both targets, as a return decided on it is
+// (liveReader). An object whose fields are plain costs one effect that runs
+// once.
+
+/** Mark what the function's hooks return as read live in JSX (see above). */
+export function markHookResults(fnPath, state) {
+  if (state.frameworkFile) return;
+  for (const name of hookNames(fnPath).results.keys()) {
+    const binding = fnPath.scope.getBinding(name);
+    if (binding !== undefined && binding.scope === fnPath.scope && binding.path.isVariableDeclarator()) binding.path.node._whatHookResult = true;
+  }
 }
 
 // A name of the module whose call reads state the component does not own: a
@@ -1655,10 +1698,11 @@ function declaredFunction(fnPath, binding) {
 // - a call of a module's state: a signal or computed of the module, a
 //   function imported from outside What (moduleAccessor), a method of an
 //   object imported so (`auth.session()`);
-// - what a hook returned (hookNames): a call of a name destructured from it
-//   (`const { user } = useAuth()` with `user()`), and a call of a method or
-//   a read of a field of the object (`auth.user()`, `todos.remaining`: a
-//   store's fields are getters);
+// - what a hook returned (hookNames): a call of it, an accessor (`const
+//   isMobile = useMediaQuery(q)` with `isMobile()`), a call of a name
+//   destructured from it (`const { user } = useAuth()` with `user()`), and a
+//   call of a method or a read of a field of the object (`auth.user()`,
+//   `todos.remaining`: a store's fields are getters);
 // - a call of a function of the module or of the component whose body reads
 //   any of these (`const isEmpty = () => items().length === 0`).
 // `children`, a route's `params` and `route` are not live: reading children
@@ -1670,7 +1714,7 @@ function liveReader(fnPath) {
   const names = new Set();
   const accessors = stateAccessors(fnPath);
   const { results, parts } = hookNames(fnPath);
-  for (const name of parts.keys()) accessors.add(name);
+  for (const name of [...results.keys(), ...parts.keys()]) accessors.add(name);
   const add = (pattern) => {
     for (const p of pattern.properties) {
       const key = t.isRestElement(p) ? null : propertyName(p.key, p.computed);
@@ -1727,6 +1771,17 @@ function liveReader(fnPath) {
     return live ? { name: `${callee.object.name}.${callee.property.name}()`, prop: false } : null;
   };
   return read;
+}
+
+// What a return is decided on: what liveReader reads, and a context's value
+// read in the condition itself (`if (useContext(Theme) === 'dark')`). The
+// lowered condition is a memo, which calls What's useContext again when the
+// provider's value changes, as the memo of `const theme = useContext(Theme)`
+// does (memoBranchValues).
+function returnReader(fnPath) {
+  const live = liveReader(fnPath);
+  return (node) => live(node) ?? (t.isCallExpression(node) && importedWhatName(fnPath, node.callee) === 'useContext'
+    ? { name: `useContext(${t.isIdentifier(node.arguments[0]) ? node.arguments[0].name : '…'})`, prop: false } : null);
 }
 
 function readsLive(node, live) {
@@ -1942,6 +1997,8 @@ function lowerSwitch(stmt, rest, arm) {
     if (branch === null) return null;
     const test = groups[g].tests.map((c) => t.binaryExpression('===', t.cloneNode(stmt.discriminant, true), c))
       .reduce((a, b) => t.logicalExpression('||', a, b));
+    // A clone loses the discriminant's live mark (lowerLiveReturns).
+    if (stmt.discriminant._whatLive === true) test._whatLive = true;
     lowered = t.conditionalExpression(test, branch, lowered);
   }
   return lowered;
@@ -2010,21 +2067,25 @@ function stateReadIn(node, names) {
 }
 
 // A return the lowering left is decided by any state the component reads
-// (liveReader: its own, a module's, a hook's result). One decided by a value
-// a hook of the app's returned (`const { user } = useAuth(); if (!user)`) is
-// decided once too: the hook ran once, with the component, so the value is
-// the one of then, where React runs the hook again on every render.
+// (returnReader: its own, a module's, a hook's result, a context's value).
+// One decided by a value a hook of the app's returned, read as it is (`const
+// { user } = useAuth(); if (!user)`, `const isMobile = useIsMobile(); if
+// (isMobile)`), is decided once too: the hook ran once, with the component,
+// so the value is the one of then, where React runs the hook again on every
+// render.
 export function warnStateReadOnce(fnPath, state) {
   if (process.env.NODE_ENV === 'production' || state.ssr || state.frameworkFile || !isComponentFunction(fnPath) || isRowFunction(fnPath, state)) return;
   const body = fnPath.node.body;
   if (!t.isBlockStatement(body) || !(containsJsx(fnPath.node) || componentWithoutJsx(fnPath, state) !== null)) return;
-  const live = liveReader(fnPath);
+  const live = returnReader(fnPath);
   const stateRead = (n) => {
     const read = live(n);
     return read !== null && !read.prop ? read.name : null;
   };
-  const { parts } = hookNames(fnPath);
-  const values = new Set([...parts].filter(([name, part]) => part.own && fnPath.scope.getBinding(name)?.scope === fnPath.scope).map(([name]) => name));
+  const { results, parts } = hookNames(fnPath);
+  const ofApp = (map) => new Map([...map].filter(([name, part]) => part.own && fnPath.scope.getBinding(name)?.scope === fnPath.scope));
+  const objects = ofApp(results);
+  const values = new Map([...ofApp(parts), ...objects]);
   const code = state.file?.code;
   for (const test of returnTests(body)) {
     const read = propReadIn(test, stateRead);
@@ -2034,11 +2095,14 @@ export function warnStateReadOnce(fnPath, state) {
         `branch where it renders, \`<>{() => (${text} ? <A /> : <B />)}</>\` or \`<Show when={${text}}>\``);
       break;
     }
-    const value = values.size > 0 ? uncalledRead(test, values) : null;
+    const value = values.size > 0 ? uncalledRead(test, values, objects) : null;
     if (value !== null) {
-      const hook = /** @type {any} */ (parts.get(value)).hook;
+      const hook = /** @type {any} */ (values.get(value)).hook;
+      const keep = objects.has(value)
+        ? `have it return an accessor (\`return () => …\`, or the signal or \`computed\` itself) and call it here (\`${value}()\`)`
+        : `have it return an accessor, or keep its result and read the field where it is used (\`const result = ${hook}(); if (!result.${value}) …\`)`;
       warnStateOnce(fnPath, state, test, value, `\`${value}\` is what \`${hook}()\` returned when the component ran, and it decides what the component returns`,
-        `if \`${value}\` is an accessor, call it (\`${value}()\`), and the return follows it; if \`${hook}()\` returns the value itself, have it return an accessor, or keep its result and read the field where it is used (\`const result = ${hook}(); if (!result.${value}) …\`)`);
+        `if \`${value}\` is an accessor, call it (\`${value}()\`), and the return follows it; if \`${hook}()\` returns the value itself, ${keep}`);
       break;
     }
   }
@@ -2063,8 +2127,10 @@ export function warnStateReadOnce(fnPath, state) {
 }
 
 // The first of `names` that `node` reads as a value (`user`, `user.name`)
-// rather than calls, outside the functions written in it.
-function uncalledRead(node, names) {
+// rather than calls, outside the functions written in it. A field read off
+// one of `objects` (`todos.remaining`, what a hook returned as it is) is not
+// one: it reads the object's getter.
+function uncalledRead(node, names, objects) {
   let found = null;
   const visit = (n) => {
     if (found !== null || !n || typeof n !== 'object') return;
@@ -2072,6 +2138,7 @@ function uncalledRead(node, names) {
     if (typeof n.type !== 'string' || t.isFunction(n)) return;
     if ((t.isCallExpression(n) || t.isOptionalCallExpression(n)) && t.isIdentifier(n.callee) && names.has(n.callee.name)) visit(n.arguments);
     else if (t.isIdentifier(n)) { if (names.has(n.name)) found = n.name; }
+    else if ((t.isMemberExpression(n) || t.isOptionalMemberExpression(n)) && t.isIdentifier(n.object) && objects.has(n.object.name)) { if (n.computed) visit(n.property); }
     else if ((t.isMemberExpression(n) || t.isOptionalMemberExpression(n)) && !n.computed) visit(n.object);
     else for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
   };

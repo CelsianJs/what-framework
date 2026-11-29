@@ -157,8 +157,8 @@ function CartSummary() {
   const cart = useCart();
   return (
     <div>
-      <p>{() => cart.itemCount} items</p>
-      <p>{() => `Total: $${cart.total.toFixed(2)}`}</p>
+      <p>{cart.itemCount} items</p>
+      <p>{`Total: $${cart.total.toFixed(2)}`}</p>
     </div>
   );
 }

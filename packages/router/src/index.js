@@ -11,7 +11,7 @@
 // A newer navigation supersedes one still preparing.
 
 import { signal, effect, computed, batch, untrack, flushSync, startTransition, createRoot, runWithOwner, getOwner, onCleanup, h, ErrorBoundary, getResponse } from 'what-core';
-import { _tagQueries, _pathLoaded, _urgent, _currentTransition, _onCommit, _contextOf, _provide, _isServerProcess, __DEV__, getServerContext, reportDiagnostic, _thrownMessage, _devNewContent, _hotKeep, __ownerPath } from 'what-core/internal';
+import { _tagQueries, _pathLoaded, _urgent, _currentTransition, _onCommit, _contextOf, _provide, _isServerProcess, __DEV__, getServerContext, reportDiagnostic, _thrownMessage, _devNewContent, _devDropped, _hotKeep, __ownerPath } from 'what-core/internal';
 import { matchRoute, parseQuery, _comparable } from './match.js';
 
 // --- URL Sanitization ---
@@ -255,6 +255,14 @@ function devReportReads(v, reads) {
       loc: owner.loc,
     });
   }
+}
+
+// Development: a view replaced no longer holds the signal of its
+// preparation, which the router's view computed made, and which no unmount
+// lets go of: devtools stop listing it, so a session does not hold one more
+// per navigation.
+function devDropView(v) {
+  if (v !== null && v.prep !== undefined) _devDropped(v.prep);
 }
 
 // A state of its own: a server render's, a nested <Router>'s. `url` reads
@@ -1312,7 +1320,10 @@ export function Router({ routes, fallback, globalLayout, url = null }) {
     const url = untrack(state.url);
     const loading = pendingView === null ? null : pendingView();
     const { matched, query } = matchOf(url);
-    if (!matched) return shownView = {};
+    if (!matched) {
+      if (__DEV__) devDropView(shownView);
+      return shownView = {};
+    }
     const { route: r, params } = matched;
     const prep = untrack(() => {
       enter(r, params, query);
@@ -1326,6 +1337,7 @@ export function Router({ routes, fallback, globalLayout, url = null }) {
       if (__DEV__ && v.devReads && !sameRecord(v.devQuery, query)) devReportQueryReads(v);
       return v;
     }
+    if (__DEV__) devDropView(shownView);
     return shownView = { route: r, params, verdict, loading, ok, prep: signal(prep) };
   };
   const view = server ? viewFor : computed(viewFor);

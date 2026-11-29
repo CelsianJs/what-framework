@@ -167,4 +167,39 @@ test('the signals devtools lists follow their components', async (t) => {
     assert.equal(again[0].value, 2);
     assert.equal(again[0].componentId, null);
   });
+
+  // The router makes a signal for each view it shows (its preparation, which
+  // the page's `data` follows), in a computed of the Router, which never
+  // unmounts: each navigation listed, and held, one more.
+  await t.test('a router\'s navigations leave as many signals listed as they found', async () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    window.scrollTo = () => {};
+    const { Router, navigate } = await import('../../router/src/index.js');
+    const routes = [
+      { path: '/', component: () => h('p', { id: 'home' }, 'home') },
+      { path: '/about', component: () => h('p', { id: 'about' }, 'about') },
+    ];
+    const stop = mount(h(Router, { routes }), '#app');
+    try {
+      await navigate('/about', { transition: false });
+      await navigate('/', { transition: false });
+      flushSync();
+      const total = getSnapshot().signals.length;
+      for (let i = 0; i < 4; i++) {
+        await navigate('/about', { transition: false });
+        await navigate('/', { transition: false });
+      }
+      flushSync();
+      assert.ok(document.getElementById('home'));
+      assert.equal(getSnapshot().signals.length, total, 'no signal added by a round trip');
+      // A query alone keeps the view, and the signal of its preparation, written.
+      const home = document.getElementById('home');
+      await navigate('/?tab=1', { transition: false });
+      flushSync();
+      assert.equal(document.getElementById('home'), home, 'the page is kept');
+      assert.equal(getSnapshot().signals.length, total);
+    } finally {
+      stop();
+    }
+  });
 });

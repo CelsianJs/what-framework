@@ -81,7 +81,7 @@ const next = batch(() => {
 ${ON_CLEANUP}
 
 ## Common Bugs
-- **A value read once is a snapshot**: \`const n = count()\` in a component body never changes, because the body runs once. Read the signal where the value is used: in JSX, an effect or a computed. What a component returns is the exception: in compiled JSX an early return or a returned ternary on a prop or on state (\`if (loading()) return <Spinner />\`; state is the component's own, a module's signal, what a hook returns, \`const { user } = useAuth(); if (!user())\`, or a context's value) follows it, also through a \`const\` or a \`let\` the body computes from them (\`const empty = items.length === 0; if (empty) return <Empty />\`), and the code above it runs once. In a React file compiled with \`reactCompat({ translate: true })\`, every such value is read where it is used; \`ERR_NOT_TRANSLATED\` names a component that stayed on what-react and why.
+- **A value read once is a snapshot**: \`const n = count()\` in a component body never changes, because the body runs once. Read the signal where the value is used: in JSX, an effect or a computed. What a component returns is the exception: in compiled JSX an early return or a returned ternary on a prop or on state (\`if (loading()) return <Spinner />\`; state is the component's own, a module's signal, what a hook returns, \`const { user } = useAuth(); if (!user())\`, or a context's value) follows it, also through a \`const\` or a \`let\` the body computes from them (\`const empty = items.length === 0; if (empty) return <Empty />\`), and the code above it runs once. A hook that returns a plain value (\`const isMobile = useIsMobile(); if (isMobile)\`) ran once, so its value is read once (ERR_STATE_READ_ONCE): have it return an accessor and call it (\`isMobile()\`). In a React file compiled with \`reactCompat({ translate: true })\`, every such value is read where it is used; \`ERR_NOT_TRANSLATED\` names a component that stayed on what-react and why.
 - **Effect writes to a signal it reads**: a loop (\`ERR_INFINITE_EFFECT\`). Read it with \`untrack()\`, or derive the value with \`computed()\`.
 - **Reading in an event handler subscribes nothing**: a handler reads the current value when it runs, which is what you want; it does not make anything re-run.
 `;
@@ -202,7 +202,7 @@ mount(<Suspense fallback={<p>Loading…</p>}><Todos /></Suspense>, '#app');
 - Event handlers: \`onClick\` in JSX; \`onclick\` also works
 
 ## Stores
-- \`createStore(definition)\`: returns a hook; call it for the state (reactive getters) and the actions. Plain values are state, methods are actions that read and assign state through \`this\` (batched), \`derived(state => ...)\` fields are computed
+- \`createStore(definition)\`: returns a hook; call it for the state (reactive getters) and the actions. Compiled JSX tracks a field where it is shown, \`const todos = useTodos()\` then \`{todos.remaining}\`, with the store in any module. Plain values are state, methods are actions that read and assign state through \`this\` (batched), \`derived(state => ...)\` fields are computed
 - \`derived(fn)\`: a computed store field; \`fn\` receives the state
 
 ## Forms (\`what-framework/form\`)

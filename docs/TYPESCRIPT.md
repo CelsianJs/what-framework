@@ -127,13 +127,15 @@ const useTodos = createStore({
 
 function TodoCount() {
   const todos = useTodos();
-  return <button onClick={() => todos.add('Write docs')}>{() => todos.filtered.length} shown</button>;
+  return <button onClick={() => todos.add('Write docs')}>{todos.filtered.length} shown</button>;
 }
 ```
 
 The hook's object reads state and derived fields as values (`todos.filtered` is
-a `Todo[]`, not a function); read them inside a reactive child or an effect to
-track them. Actions assign state through `this`, and each runs as one batch.
+a `Todo[]`, not a function). Compiled JSX tracks a read of them where it is
+written (`{todos.filtered.length}`); elsewhere read them inside a reactive child,
+an effect or a computed. Actions assign state through `this`, and each runs as
+one batch.
 
 ### Typed Components
 

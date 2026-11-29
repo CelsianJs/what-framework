@@ -9,6 +9,10 @@
 // made. Compiled output, a DOM, a server render that hydrates, and the
 // warnings.
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { after, describe, it } from 'node:test';
 import { installDOM } from '../../../test-utils/dom.js';
 import { compileJSX } from '../../../test-utils/compile.js';
@@ -118,7 +122,7 @@ describe('the compiled branch', () => {
   it('lowers the same branch on the server target', () => {
     const code = quietly(() => compileJSX(SOURCE, { pluginOptions: { generate: 'ssr' } })).result;
     assert.match(code, /export function Gate\(\) \{\s+return _\$ssrFragment\(\[\(\) => !session\(\) \?/);
-    assert.match(code, /export function Account\(\) \{\s+const \{\s+user\s+\} = useContext\(Auth\);\s+return _\$ssrFragment\(\[!user \?/);
+    assert.match(code, /export function Account\(\) \{\s+const \{\s+user\s+\} = useContext\(Auth\);\s+return _\$ssrFragment\(\[\(\) => !user \?/);
     assert.doesNotMatch(code, /lazyMemo|untrack/);
   });
 });
@@ -243,5 +247,272 @@ describe('what cannot follow is reported in development', () => {
     } finally {
       process.env.NODE_ENV = env;
     }
+  });
+});
+
+// The usual layout of an app: the store and the hooks in modules of their
+// own. A guard on a store's field (`const todos = useTodos(); if
+// (todos.remaining === 0)`) was lowered, but the JSX compiler took the
+// lowered condition for a read of an imported function's result, read once,
+// unless a branch also read `todos` in a function: the branch it took first
+// stayed. The same goes for a `switch` on a field, a text a component
+// returns, an accessor a hook returns (`isWide()`) and a context read in the
+// condition itself.
+const MODULES = {
+  'todos.js': `
+    import { createStore, derived } from 'what-framework';
+    export const useTodos = createStore({
+      items: [], filter: 'all', remaining: derived((s) => s.items.length),
+      add(t) { this.items = [...this.items, t]; }, clear() { this.items = []; this.filter = 'all'; }, show(f) { this.filter = f; },
+    });
+  `,
+  'hooks.js': `
+    import { signal, createContext } from 'what-framework';
+    export const wide = signal(false);
+    export function useIsWide() { return wide; }
+    export const tick = signal(0);
+    export function useClock() { return { get now() { return tick(); } }; }
+    export const Theme = createContext('light');
+    export const mode = signal('light');
+  `,
+  'App.jsx': `
+    import { useContext } from 'what-framework';
+    import { useTodos } from './todos.js';
+    import { useIsWide, useClock, Theme, mode } from './hooks.js';
+    export { useTodos } from './todos.js';
+    export { wide, mode, tick } from './hooks.js';
+    export function List() { const todos = useTodos(); if (todos.remaining === 0) return <p class="list">empty</p>; return <p class="list">items</p>; }
+    export function Status() {
+      const todos = useTodos();
+      switch (todos.remaining) { case 0: return <p class="status">none</p>; case 1: return <p class="status">one</p>; default: return <p class="status">many</p>; }
+    }
+    function Left(props) { const todos = useTodos(); return todos.remaining + ' left'; }
+    export function Wide() { const isWide = useIsWide(); if (isWide()) return <p class="wide">wide</p>; return <p class="wide">narrow</p>; }
+    function Dark() { if (useContext(Theme) === 'dark') return <p class="dark">dark</p>; return <p class="dark">light</p>; }
+    function DarkConst() { const isDark = useContext(Theme) === 'dark'; if (isDark) return <p class="dark-const">dark</p>; return <p class="dark-const">light</p>; }
+    export function Summary() {
+      const todos = useTodos();
+      const clock = useClock();
+      return <footer>
+        <p class={todos.remaining === 0 ? 'summary empty' : 'summary'}>{todos.remaining} left</p>
+        <a class={todos.filter === 'all' ? 'all on' : 'all'}>All</a>
+        <i class="clock">{clock.now}</i>
+      </footer>;
+    }
+    export function Page() {
+      return <div><List /><Status /><span class="left"><Left /></span><Wide /><Theme value={mode()}><Dark /><DarkConst /></Theme><Summary /></div>;
+    }
+  `,
+};
+
+let modulesDir = null;
+let loads = 0;
+async function loadModules(options = {}) {
+  if (modulesDir === null) {
+    const created = mkdtempSync(join(tmpdir(), 'what-guards-'));
+    modulesDir = created;
+    process.on('exit', () => rmSync(created, { recursive: true, force: true }));
+  }
+  const dir = join(modulesDir, String(++loads));
+  mkdirSync(dir);
+  const { seen } = quietly(() => {
+    for (const [name, source] of Object.entries(MODULES)) {
+      const code = compileJSX(source, { ...options, filename: `/proj/src/${name}` })
+        .replace(/(['"])(what-framework(?:\/[\w-]+)?)\1/g, (_m, _q, entry) => JSON.stringify(import.meta.resolve(entry)))
+        .replace(/from (['"])\.\/(\w+)\.jsx?\1/g, "from './$2.mjs'");
+      writeFileSync(join(dir, name.replace(/\.jsx?$/, '.mjs')), code);
+    }
+  });
+  return { mod: await import(pathToFileURL(join(dir, 'App.mjs')).href), seen };
+}
+
+function resetModules(mod) {
+  mod.useTodos().clear();
+  mod.wide(false);
+  mod.mode('light');
+  mod.tick(0);
+  flushSync();
+}
+
+const shown = (host) => ['list', 'status', 'left', 'wide', 'dark', 'dark-const'].map((cls) => text(host, cls));
+
+describe('state from the app\'s other modules', () => {
+  it('compiles a guard on an imported store\'s field to a memo, as for a store of the module', async () => {
+    const { seen } = await loadModules();
+    assert.deepEqual(readOnce(seen), []);
+    const code = compileJSX(MODULES['App.jsx'], { filename: '/proj/src/App.jsx' });
+    assert.match(code, /_\$memo\(\(\) => !!\(todos\.remaining === 0\)\);\s+return \(\) => _c\$\d+\(\) \?/);
+    const server = compileJSX(MODULES['App.jsx'], { filename: '/proj/src/App.jsx', pluginOptions: { generate: 'ssr' } });
+    assert.match(server, /return _\$ssrFragment\(\[\(\) => todos\.remaining === 0 \?/);
+  });
+
+  it('follows the store, an accessor a hook returns and a context read in the condition', async () => {
+    const { mod } = await loadModules();
+    resetModules(mod);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const stop = mount(h(mod.Page, {}), host);
+    flushSync();
+    assert.deepEqual(shown(host), ['empty', 'none', '0 left', 'narrow', 'light', 'light']);
+    mod.useTodos().add('a');
+    mod.wide(true);
+    mod.mode('dark');
+    flushSync();
+    assert.deepEqual(shown(host), ['items', 'one', '1 left', 'wide', 'dark', 'dark']);
+    mod.useTodos().add('b');
+    flushSync();
+    const status = host.querySelector('.status');
+    const list = host.querySelector('.list');
+    assert.deepEqual(shown(host), ['items', 'many', '2 left', 'wide', 'dark', 'dark']);
+    mod.useTodos().add('c');
+    flushSync();
+    assert.equal(host.querySelector('.status'), status, 'a branch that stays is kept');
+    assert.equal(host.querySelector('.list'), list);
+    mod.useTodos().clear();
+    mod.mode('light');
+    flushSync();
+    assert.deepEqual(shown(host), ['empty', 'none', '0 left', 'wide', 'light', 'light']);
+    stop();
+    host.remove();
+  });
+
+  it('the server renders the branches the state picks, a context under its provider included', async () => {
+    const { mod: server } = await loadModules({ pluginOptions: { generate: 'ssr' } });
+    resetModules(server);
+    assert.match(renderToString(h(server.Page, {})), /<p class="list">empty<\/p><p class="status">none<\/p><span class="left">0 left<\/span><p class="wide">narrow<\/p><p class="dark">light<\/p><p class="dark-const">light<\/p>/);
+    server.useTodos().add('a');
+    server.wide(true);
+    server.mode('dark');
+    const html = quietly(() => renderToString(h(server.Page, {})));
+    assert.deepEqual(readOnce(html.seen), []);
+    assert.match(html.result, /<p class="list">items<\/p><p class="status">one<\/p><span class="left">1 left<\/span><p class="wide">wide<\/p><p class="dark">dark<\/p><p class="dark-const">dark<\/p>/);
+  });
+
+  it('hydration adopts every server node, and the branches follow the state after it', async () => {
+    const { mod: server } = await loadModules({ pluginOptions: { generate: 'ssr' } });
+    const { mod: client } = await loadModules({ pluginOptions: { hydratable: true } });
+    resetModules(server);
+    resetModules(client);
+    const host = document.createElement('div');
+    host.innerHTML = renderToHydratableString(h(server.Page, {}));
+    document.body.appendChild(host);
+    const before = [...host.querySelectorAll('*')];
+    clearDiagnostics();
+    const errors = [];
+    const stop = hydrate(h(client.Page, {}), host, { onHydrationError: (e) => errors.push(e) });
+    flushSync();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(getDiagnostics().events.filter((e) => /HYDRATION|HOOK_OUTSIDE/.test(e.code)), []);
+    assert.deepEqual([...host.querySelectorAll('*')], before, 'every server node adopted');
+    client.useTodos().add('a');
+    client.wide(true);
+    client.mode('dark');
+    flushSync();
+    assert.deepEqual(shown(host), ['items', 'one', '1 left', 'wide', 'dark', 'dark']);
+    stop();
+    host.remove();
+  });
+
+  it('reports a hook\'s plain value read as it is, with the fix: return an accessor', () => {
+    const { seen } = quietly(() => compileJSX(`
+      import { useState } from 'what-framework';
+      function useIsWide() { const [wide] = useState(false); return wide(); }
+      export function Layout() { const isWide = useIsWide(); if (isWide) return <p>wide</p>; return <p>narrow</p>; }
+      export function Fine() { const auth = useAuth(); if (!auth.user) return <p>sign in</p>; return <p>hello</p>; }
+      function useAuth() { const [user] = useState(null); return { get user() { return user(); } }; }
+    `, { filename: '/proj/src/layout.jsx' }));
+    const reports = readOnce(seen);
+    assert.equal(reports.length, 1, reports.join('\n'));
+    assert.match(reports[0], /ERR_STATE_READ_ONCE: `isWide`, state of <Layout>.*`isWide` is what `useIsWide\(\)` returned when the component ran.*have it return an accessor \(`return \(\) => …`, or the signal or `computed` itself\) and call it here \(`isWide\(\)`\)/);
+  });
+});
+
+// A field of what a hook returned, read in JSX where it renders (`{todos.remaining}`,
+// `class={todos.filter === 'all' ? 'on' : ''}`), follows it as a return decided on it
+// does, with the store in a module of its own (common.js markHookResults).
+const footer = (host) => ({
+  summary: [host.querySelector('.summary')?.className, text(host, 'summary')],
+  all: host.querySelector('.all')?.className,
+  clock: text(host, 'clock'),
+});
+
+describe('a hook\'s fields read in JSX, with the store in another module', () => {
+  it('compiles the text and the class to bindings, and leaves handlers and an object read as it is alone', () => {
+    const { result: code } = quietly(() => compileJSX(`
+      import { useTodos } from './todos.js';
+      import { useRef } from 'what-framework';
+      export function Bar() {
+        const todos = useTodos();
+        const box = useRef(null);
+        return <p ref={box} class={todos.filter === 'all' ? 'on' : ''} onClick={todos.clear} data-box={box.current}>{todos.remaining} left</p>;
+      }
+    `, { filename: '/proj/src/Bar.jsx' }));
+    assert.match(code, /_\$effect\(\(\) => _\$className\(_el\$\d+, todos\.filter === 'all' \? 'on' : ''\)\)/);
+    assert.match(code, /_\$plain\(_el\$\d+, \(\) => todos\.remaining/);
+    assert.match(code, /\$\$click = todos\.clear;/);
+    assert.match(code, /\n {2}_\$setAttr\(_el\$\d+, "data-box", box\.current\);/, 'a ref is not state: set once');
+  });
+
+  it('spreads a method\'s result once, as `{...register(\'title\')}`, and again for arguments that read state', () => {
+    const { result: code } = quietly(() => compileJSX(`
+      import { signal } from 'what-framework';
+      import { useForm } from './form.js';
+      const field = signal('title');
+      export function Once() { const form = useForm(); return <input {...form.register('title')} />; }
+      export function Again() { const form = useForm(); return <input {...form.register(field())} />; }
+    `, { filename: '/proj/src/Form.jsx' }));
+    const part = (name) => code.slice(code.indexOf(`export function ${name}`));
+    assert.match(part('Once'), /_\$spread\(_\$controlled\(_el\$\d+\), form\.register\('title'\)\)/);
+    assert.match(part('Again'), /_\$spreads\(_\$controlled\(_el\$\d+\), \(\) => \[form\.register\(field\(\)\)\]\)/);
+  });
+
+  it('follows the store and a getter object another hook returns, in a DOM', async () => {
+    const { mod } = await loadModules();
+    resetModules(mod);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const stop = mount(h(mod.Summary, {}), host);
+    flushSync();
+    assert.deepEqual(footer(host), { summary: ['summary empty', '0 left'], all: 'all on', clock: '0' });
+    const p = host.querySelector('.summary');
+    mod.useTodos().add('a');
+    mod.useTodos().show('done');
+    mod.tick(5);
+    flushSync();
+    assert.deepEqual(footer(host), { summary: ['summary', '1 left'], all: 'all', clock: '5' });
+    assert.equal(host.querySelector('.summary'), p, 'updated in place');
+    stop();
+    host.remove();
+  });
+
+  it('the server renders the current values, and hydration adopts them and follows', async () => {
+    const { mod: server } = await loadModules({ pluginOptions: { generate: 'ssr' } });
+    const { mod: client } = await loadModules({ pluginOptions: { hydratable: true } });
+    resetModules(server);
+    resetModules(client);
+    server.useTodos().add('a');
+    server.tick(2);
+    client.useTodos().add('a');
+    client.tick(2);
+    assert.match(renderToString(h(server.Summary, {})), /<p class="summary">1 left<\/p><a class="all on">All<\/a><i class="clock">2<\/i>/);
+    const host = document.createElement('div');
+    host.innerHTML = renderToHydratableString(h(server.Summary, {}));
+    document.body.appendChild(host);
+    const before = [...host.querySelectorAll('*')];
+    clearDiagnostics();
+    const errors = [];
+    const stop = hydrate(h(client.Summary, {}), host, { onHydrationError: (e) => errors.push(e) });
+    flushSync();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(getDiagnostics().events.filter((e) => /HYDRATION/.test(e.code)), []);
+    assert.deepEqual([...host.querySelectorAll('*')], before, 'every server node adopted');
+    assert.deepEqual(footer(host), { summary: ['summary', '1 left'], all: 'all on', clock: '2' });
+    client.useTodos().clear();
+    client.useTodos().show('active');
+    client.tick(3);
+    flushSync();
+    assert.deepEqual(footer(host), { summary: ['summary empty', '0 left'], all: 'all', clock: '3' });
+    stop();
+    host.remove();
   });
 });

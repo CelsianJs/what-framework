@@ -46,6 +46,28 @@ describe('context as its own provider', () => {
     mount(h(Page), app());
     assert.equal(app().textContent, 'darklight');
   });
+
+  // A compiled condition is a memo (render.js _$memo), which runs when it is
+  // made. Its first run used to have no owner yet, so useContext found no
+  // provider: the default, ERR_HOOK_OUTSIDE_COMPONENT, and no dependency on
+  // the provider's value, so it never changed.
+  it('a condition in JSX reads the provider from its first run on, and follows it', async () => {
+    const { Page, mode } = await loadCompiled(`
+      import { createContext, useContext, signal } from 'what-framework';
+      const Theme = createContext('light');
+      export const mode = signal('dark');
+      function Reader() { return <div>{useContext(Theme) === 'dark' ? <b>dark</b> : <i>light</i>}</div>; }
+      export function Page() { return <Theme value={mode()}><Reader /></Theme>; }
+    `);
+    let stop;
+    const events = quietly(() => { stop = mount(h(Page), app()); });
+    assert.deepEqual(events.map((e) => e.code), []);
+    assert.equal(app().querySelector('div').innerHTML, '<b>dark</b>');
+    mode('light');
+    flushSync();
+    assert.equal(app().querySelector('div').innerHTML, '<i>light</i>');
+    stop();
+  });
 });
 
 describe('ERR_CONTEXT_NOT_PROVIDED', () => {

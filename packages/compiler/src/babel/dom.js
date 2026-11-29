@@ -14,7 +14,7 @@ import {
   islandOptions, renderFunctionChild, diagnosticRecord, hostSpreadArgument,
 } from './common.js';
 import {
-  buildEachValue, buildWhenCondition, isPotentiallyReactive, isSignalIdentifier, isUncertainReactive,
+  buildEachValue, buildWhenCondition, isHookResultRead, isPotentiallyReactive, isSignalIdentifier, isUncertainReactive,
 } from './reactivity.js';
 import { enterJsxRoot } from './jsx-root.js';
 import { bindingMetadata, componentMetadata } from './dev-metadata.js';
@@ -342,9 +342,13 @@ function liveSpread(arg, state) {
   // A call handed arguments is made again where its callee or an argument
   // reads state (`{...make(state())}`, `{...pick(props.kind)}`), as React
   // calls it again in the render the state change causes; with arguments
-  // that read none (`{...register('title')}`) it is made once.
+  // that read none (`{...register('title')}`) it is made once. So is a
+  // method named on what a hook returned (`{...form.register('title')}`):
+  // the object's field reads are live, its method is the same one.
   if (t.isCallExpression(arg) && arg.arguments.length > 0 && arg.callee._whatRowItem !== true) {
-    return reads(arg.callee) || arg.arguments.some((a) => reads(t.isSpreadElement(a) ? a.argument : a));
+    const method = t.isMemberExpression(arg.callee) && !arg.callee.computed && t.isIdentifier(arg.callee.object)
+      && isHookResultRead(arg.callee, state.signalNames);
+    return (!method && reads(arg.callee)) || arg.arguments.some((a) => reads(t.isSpreadElement(a) ? a.argument : a));
   }
   return reads(arg);
 }

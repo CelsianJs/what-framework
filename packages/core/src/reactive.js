@@ -1023,10 +1023,15 @@ export function computed(fn) {
 }
 
 // memo(): a computed evaluated at creation. Subscribers re-run only when its
-// value changes, and a read right after a write is fresh.
+// value changes, and a read right after a write is fresh. That first run
+// already points at the owner, so it finds the context above it (a compiled
+// `{useContext(Theme) === 'dark' ? … : …}`), as later runs do; the owner
+// takes it only after the run (own), which may have thrown or disposed it.
 export function memo(fn) {
   const node = createComputedNode(fn);
   const read = computedReader(node);
+  const now = ownerNow();
+  if (now !== null) node.owner = scopeOf(now);
   refresh(node);
   if (node.flags & ERRORED) {
     disposeComputed(node);                      // roll back the partial graph
@@ -4430,6 +4435,15 @@ function devAdoptState(sig) {
  */
 export function _devNewContent() {
   if (__DEV__ && runningEffect !== null) runningEffect.devNew = true;
+}
+
+/**
+ * @internal Development: what made `sig` no longer holds it (the view
+ * what-router replaced on a navigation), so devtools stop listing it and let
+ * it go. A later write lists it again.
+ */
+export function _devDropped(sig) {
+  if (__DEV__ && __devtools !== null) devHook('onSignalDrop', sig);
 }
 
 function devHeldState(o) {

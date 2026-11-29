@@ -196,6 +196,17 @@ function isPropsRead(expr, signalNames) {
     && binding.path.parentPath.node._whatPropsParam === root.name;
 }
 
+// A read off what a hook returned (`todos.remaining`, `query.data.title`,
+// the callee of `form.field('email')`): its root names a declarator
+// common.js markHookResults marked, which the read's scope still binds.
+export function isHookResultRead(expr, signalNames) {
+  let root = expr;
+  while (t.isMemberExpression(root) || t.isOptionalMemberExpression(root)) root = root.object;
+  if (!t.isIdentifier(root)) return false;
+  const binding = bindingOf(root, signalNames.scope);
+  return binding !== null && binding.path.node._whatHookResult === true;
+}
+
 // A `collectSignalNames` wrapper lived here, commented "legacy wrapper for
 // backward compat (used in collectSignalNames calls)". Nothing called it;
 // every call site uses collectSignalNamesFromScope directly.
@@ -258,6 +269,10 @@ export function isUncertainReactive(expr, signalNames, importedIds) {
 export function isPotentiallyReactive(expr, signalNames, importedIds) {
   if (!signalNames) signalNames = new Set();
 
+  // A condition or a text a lowered return reads live (common.js
+  // lowerLiveReturns), which may read state this walk cannot see made.
+  if (expr?._whatLive === true) return true;
+
   // A placing read of a prop (common.js placingRead) is the property read.
   // Off a name (the props, a rest element of them) the place itself follows a
   // live prop (what-core dom.js _place), so the read needs no binding.
@@ -310,7 +325,7 @@ export function isPotentiallyReactive(expr, signalNames, importedIds) {
   // declares) and the read may run an accessor of it. A read of a value the
   // compiler did not see built (a prop, a parameter) is a plain read.
   if (t.isMemberExpression(expr) || t.isOptionalMemberExpression(expr)) {
-    return isPropsRead(expr, signalNames) ||
+    return isPropsRead(expr, signalNames) || isHookResultRead(expr, signalNames) ||
            isPotentiallyReactive(expr.object, signalNames, importedIds) ||
            (expr.computed && isPotentiallyReactive(expr.property, signalNames, importedIds)) ||
            mayRunAccessor(expr, signalNames.scope, importedIds);

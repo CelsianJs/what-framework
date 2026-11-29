@@ -297,7 +297,7 @@ function App() {
 
   return (
     <div>
-      <h1>Todos ({() => store.items.length})</h1>
+      <h1>Todos ({store.items.length})</h1>
       <button onClick={() => store.add('New task')}>Add</button>
       {store.filtered.map(t => (
         <div key={t.id} onClick={() => store.toggle(t.id)}>
@@ -311,11 +311,11 @@ function App() {
 mount(<App />, '#app');
 ```
 
-`store.items` and `store.filtered` read as values, and a read tracks only inside
-a reactive child or an effect: `{() => store.items.length}` updates, while a
-bare `{store.items.length}` would render the first count forever. The keyed
-`.map()` is a reactive list already. Actions assign through `this` and run as
-one batch.
+`store.items` and `store.filtered` read as values, and the compiler tracks a
+read of them where JSX shows it: `{store.items.length}` updates, as
+`{() => store.items.length}` does. In the component body, outside JSX, the
+same read is the value of that moment. The keyed `.map()` is a reactive list
+already. Actions assign through `this` and run as one batch.
 
 ---
 

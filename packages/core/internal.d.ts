@@ -240,6 +240,8 @@ export const _svgOnlyTag: RegExp;
 export function _devHoldsState(): void;
 /** Development: the region running now shows something else than its last run did (what-router's next route), for ERR_REBUILT_COMPONENT. */
 export function _devNewContent(): void;
+/** Development: what made `sig` no longer holds it (what-router's replaced view), so devtools stop listing it; a later write lists it again. */
+export function _devDropped(sig: () => unknown): void;
 /** Development: what `render()` returns, built once and kept in `holder` under `key` across a hot update of what holds it (what-router's page inside an edited layout); `render()`'s value as it is without the dev server's hot runtime. */
 export function _hotKeep(holder: object, key: unknown, render: () => unknown): unknown;
 /**

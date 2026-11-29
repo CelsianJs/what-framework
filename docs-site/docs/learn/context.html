@@ -305,13 +305,13 @@
   <span class="keyword">const</span> store = <span class="function">useCounter</span>();
   <span class="keyword">return</span> (
     &lt;div&gt;
-      &lt;p&gt;Count: {<span class="function">() =&gt;</span> store.count} / Doubled: {<span class="function">() =&gt;</span> store.doubled}&lt;/p&gt;
+      &lt;p&gt;Count: {store.count} / Doubled: {store.doubled}&lt;/p&gt;
       &lt;button onClick={store.increment}&gt;+&lt;/button&gt;
     &lt;/div&gt;
   );
 }</code></pre>
 
-          <p>Keep the store object and read through it inside a thunk. State and derived keys on the returned object are plain getters over the underlying signals, not accessors, so <code>count()</code> throws and <code>const { count } = useCounter()</code> snapshots the value at that instant and never updates. Actions are ordinary properties and can be destructured safely. See <a href="./stores.html">Stores</a>.</p>
+          <p>Keep the store object and read through it where the value is shown: compiled JSX tracks <code>{store.count}</code> as written, and <code>h()</code> code reads it inside a thunk, <code>() =&gt; store.count</code>. State and derived keys on the returned object are plain getters over the underlying signals, not accessors, so <code>count()</code> throws and <code>const { count } = useCounter()</code> snapshots the value at that instant and never updates. Actions are ordinary properties and can be destructured safely. See <a href="./stores.html">Stores</a>.</p>
 
           <div class="callout callout-info">
             <p class="callout-title">Why derived()?</p>

@@ -206,7 +206,7 @@ which the plugin aliases too; see
 | `mount(node, container)` | Mount compiled DOM, a vnode, a thunk or an array into a container; returns the unmount function. A container that already holds a mounted or hydrated tree has it disposed first |
 | `hydrate(node, container, { onHydrationError }?)` | Adopt the server-rendered DOM in `container` (an element or a selector) instead of creating it: where the markup matches, no node is created and nothing the server sent is fetched again. Returns the unmount function, as `mount()` does. The tree is built in a root under the current owner; a later `mount()` or `hydrate()` into the container disposes it. A mismatch reports `ERR_HYDRATION_MISMATCH` (`{ kind, component, ownerPath, path, expected, found, recovery }`) in development and to `onHydrationError` in every build, and the differing part is rendered on the client. A `<noscript>`'s content is the server's alone, as in React: with scripts on the browser keeps it as text, so the client neither builds nor hydrates it. A field the user changed before hydration keeps its value, and no event is dispatched for it; `onMount` and `useEffect` already see every field as the user left it. To react to such a change (a country picked while the page loaded, which decides the regions offered), read the field in `onMount` and write your state from it: `onMount(() => country(select.value))` (the forms guide has the dependent-select example). Compiled JSX hydrates when compiled with what-compiler's `hydratable` option (what-compiler/vite's `'auto'` turns it on for a project that renders on the server) |
 | `applyStreamedBoundaries()` | Swap in streamed boundaries on a page streamed with `noScripts`; call before `hydrate` |
-| `h(tag, props, ...children)` | Create vnodes directly (exported from core). A `key` outside a list starts the component or element again when its value changes, as compiled JSX's does: where the vnode is made once (a component body) the key is a signal or a getter, `h(Editor, { key: id })`, `h(Editor, { key: () => doc().id })` (a function that takes an argument is a prop: `<For key={(item) => item.id}>`); in a reactive child, `() => h(Editor, { key: doc().id })`, the same key keeps the instance while the vnode renders what the last one did (a keyed row's rule) and another key builds it again. A key that is a value cannot change and costs nothing. The automatic JSX runtime is the same (`<Editor key={id} />`) |
+| `h(tag, props, ...children)` | Create vnodes directly (exported from core). A `key` outside a list starts the component or element again when its value changes, as compiled JSX's does: where the vnode is made once (a component body) the key is a signal or a getter, `h(Editor, { key: id })`, `h(Editor, { key: () => doc().id })` (a function that takes an argument is a prop: `<For key={(item) => item.id}>`); in a reactive child, `() => h(Editor, { key: doc().id })`, the same key keeps the instance while the vnode renders what the last one did (a keyed row's rule) and another key builds it again. A key that is a value cannot change and costs nothing. Keys are compared as values, in a list too: `1` and `'1'` are two keys, where React compares `String(key)`. The automatic JSX runtime is the same (`<Editor key={id} />`) |
 
 > JSX is the primary authoring format. The compiler transforms JSX into optimized DOM operations. `h()` is also exported for programmatic vnode creation and is used internally by the compiler. An app that never makes a vnode (no `h()`, no `Suspense`, `ErrorBoundary` or `Portal`) does not carry the vnode renderer.
 
@@ -536,7 +536,7 @@ const useTodos = createStore({
 
 function TodoCount() {
   const todos = useTodos();
-  return <button onClick={() => todos.add('Write docs')}>{() => todos.remaining} left</button>;
+  return <button onClick={() => todos.add('Write docs')}>{todos.remaining} left</button>;
 }
 ```
 
@@ -549,13 +549,14 @@ function TodoCount() {
   returns, and an action it calls (`this.add(…)`) joins the same batch. It
   returns what the function returns.
 - `const { remaining } = useTodos()` reads the value once. Keep the object and
-  read `todos.remaining` where it should update, inside a function in JSX:
-  `{() => todos.remaining}`, `class={() => (todos.filter === 'all' ? 'on' : '')}`.
-  A bare `{todos.remaining}` may be evaluated once: it updates when the store
-  is made in the same module as the component (the compiler sees the getters
-  it reads), and is read once when the store is imported from another file,
-  the usual layout of an app. The function form `{() => todos.remaining}`
-  always updates.
+  read `todos.remaining` where it should update. In compiled JSX that is where
+  you write it: `{todos.remaining}`, `class={todos.filter === 'all' ? 'on' : ''}`
+  and a return decided on a field (`if (todos.remaining === 0) return
+  <Empty />`) update, whether the store is made in the component's module or,
+  as usual, in a module of its own. The compiler takes a property read or a
+  method call off what any hook returned for a read of state (docs/GOTCHAS.md
+  sections 2 and 12). The function form `{() => todos.remaining}` works too,
+  and is what `h()` code and the automatic JSX runtime need.
 
 ### Decision matrix
 

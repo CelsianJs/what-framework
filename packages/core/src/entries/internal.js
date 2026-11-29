@@ -11,7 +11,7 @@ export { _formStatusContext, _formStatus } from '../actions.js';
 // what-router's navigation: progress written outside the transition it may
 // run in (it shows at once), and the commit it waits for there; and the state
 // each <Router> provides to what it renders.
-export { _urgent, _currentTransition, _onCommit, _contextOf, _provide, _devHoldsState, _devNewContent } from '../reactive.js';
+export { _urgent, _currentTransition, _onCommit, _contextOf, _provide, _devHoldsState, _devNewContent, _devDropped } from '../reactive.js';
 // Development: a page and the layouts inside an edited layout keep their
 // state across its hot update.
 export { _hotKeep } from '../render.js';

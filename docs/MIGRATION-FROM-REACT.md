@@ -504,6 +504,8 @@ Keep `.map()` with a `key` prop, and call the list's accessor (`items()`). The c
 
 A `key` outside a list resets state as in React: `{editing() ? <EditIssue key={editing().id} issue={editing()} /> : null}` builds a new `EditIssue` (its `useState` seeded again, the old one's cleanups run) whenever the key's value changes, and keeps it while the value stays, on the client, on the server and through hydration. An element with a key (`<input key={id()} />`) is built again the same way. A key that cannot change (`key="a"`, a module constant) costs nothing.
 
+A key is compared as the value it is, in a list and outside one: `1` and `'1'` are two keys, so a key that changes from one to the other builds the row or the component again, where React compares `String(key)` and keeps it (React components on what-react compare as React does). Give a key one type, `String(id)` where ids come both from the URL and from data. Comparing strings would cost a conversion for each row of each keyed list update.
+
 An index key works as React keys it: `key={i}` and `` key={`${t.term}-${i}`} `` are keyed lists, with no warning: a row stays while its key does, so a refetch that hands the same places new objects keeps the rows. A render callback in a row (`{renderCell(item)}`, a column's `render(row)`) is handed the raw item, as in React, and the JSX it returns is built again when a refetch replaces the item. To keep the cell's DOM, hand it a live view, `renderCell(live(() => item))`, or render a component, `<Cell item={item} />` ([GOTCHAS 26](GOTCHAS.md#26-rest-props-and-polymorphic-components-stay-live)).
 
 ## What's Better

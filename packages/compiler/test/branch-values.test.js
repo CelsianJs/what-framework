@@ -71,7 +71,7 @@ describe('a derived value the return is decided on', () => {
   it('on the server, stays a value and lowers the same branch', () => {
     const code = quietly(() => compileJSX(SOURCE, { pluginOptions: { generate: 'ssr' } })).result;
     assert.doesNotMatch(code, /lazyMemo/);
-    assert.match(code, /const empty = n === 0;\s+return _\$ssrFragment\(\[empty \? /);
+    assert.match(code, /const empty = n === 0;\s+return _\$ssrFragment\(\[\(\) => empty \? /);
   });
 
   it('follows the value in a DOM, and the code before it runs once', async () => {
