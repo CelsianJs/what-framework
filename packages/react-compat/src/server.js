@@ -126,7 +126,10 @@ function expand(v, parent, svg) {
   if (renderFn === undefined && !/** @type {{ _compat?: boolean }} */ (v)._compat) return h(Native, { children: v });
   const component = renderFn || compatTag;
   const nativeTag = nativeType(component);
-  if (nativeTag !== undefined) return nativeComponent(nativeTag, v.props || {}, parent, svg);
+  if (nativeTag !== undefined) {
+    const Comp = nativeTag._whatNative === true ? nativeTag._getNative() : nativeTag._whatNative;
+    return nativeComponent(Comp, nativeTag, v.props || {}, parent, svg);
+  }
   if (component._activity === true) return v.props?.mode === 'hidden' ? null : expand(v.props?.children, parent, svg);
   return reactComponent(component, v.props || {}, parent, svg);
 }
@@ -153,11 +156,11 @@ function reactComponent(type, props, parent, svg) {
 // A native component a React tree renders: what-server renders it, under a
 // frame that names its compat host, so a React island inside it finds the
 // React context above.
-function nativeComponent(type, props, parent, svg) {
-  const Comp = type._whatNative === true ? type._getNative() : type._whatNative;
+export function nativeComponent(Comp, type, props, parent, svg) {
+  _islandIds(treeId);
   const inst = _serverInstance(type, props, parent);
   const plain = {};
-  const at = tree;
+  const at = inst._nativeIdTree = tree;
   let slots = 0;
   // React elements a native component is handed, as the browser hands them
   // over (mixed.js createLeaf): one placeholder, or an array of one per

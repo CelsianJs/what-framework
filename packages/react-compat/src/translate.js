@@ -645,8 +645,10 @@ function staleClosure(t, fn, react, code, fail) {
  * translated components (they are native components now: what-compiler
  * compiles their JSX) and the function nodes whose JSX is native.
  * `use(name, from)` gives the local identifier of an import the output needs.
+ * The server build attaches native renderers without importing them in the
+ * client runtime or in a standalone React-only server entry.
  */
-export function translateModule(babel, programPath, verdicts, use) {
+export function translateModule(babel, programPath, verdicts, use, server = false) {
   const t = babel.types;
   const react = reactNames(t, programPath);
   /** @type {Set<string>} */
@@ -690,13 +692,16 @@ export function translateModule(babel, programPath, verdicts, use) {
     const self = t.identifier(verdict.name);
     fnPath.get('body').unshiftContainer('body', t.ifStatement(t.callExpression(use('_$inReact', TRANSLATED_MODULE), [self]),
       t.returnStatement(t.callExpression(use('_$renderNative', TRANSLATED_MODULE), [t.identifier(verdict.name), t.identifier(props.name)]))));
+    const markComponent = (component) => t.callExpression(
+      server ? use('_$translatedServer', TRANSLATED_MODULE) : use('_$translated', TRANSLATED_MODULE),
+      server ? [component, use('renderToString', 'what-framework/server'), use('renderToHydratableString', 'what-framework/server')] : [component]);
     if (fnPath.isFunctionDeclaration()) {
       // Hoisted, as it was: marked before the module's code runs.
-      marks.push(t.expressionStatement(t.callExpression(use('_$translated', TRANSLATED_MODULE), [t.identifier(verdict.name)])));
+      marks.push(t.expressionStatement(markComponent(self)));
     } else {
       // `memo(Row)`: a native component renders once, so memo() has nothing
       // to skip. Pure: a bundle leaves out one nothing reads.
-      const mark = t.callExpression(use('_$translated', TRANSLATED_MODULE), [fnPath.node]);
+      const mark = markComponent(fnPath.node);
       t.addComment(mark, 'leading', '#__PURE__');
       (verdict.memo ?? fnPath).replaceWith(mark);
     }
@@ -925,8 +930,10 @@ function translateFunction(t, fn, kind, env) {
         return;
       }
       case 'useRef':
-      case 'useId':
         call.get('callee').replaceWith(use(which, 'what-framework'));
+        return;
+      case 'useId':
+        call.get('callee').replaceWith(use('_$id', TRANSLATED_MODULE));
         return;
       case 'useDebugValue':
         (d ? d.parentPath : call.parentPath).remove();

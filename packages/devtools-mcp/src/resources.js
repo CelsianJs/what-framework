@@ -627,7 +627,10 @@ const ssrSsg = () => `# What Framework SSR / SSG
 Full-compat React apps use \`what-react/dom/server\` and hydrate with
 \`hydrateRoot\` from \`what-react/dom\`. The \`reactCompat()\` Vite plugin
 aliases the corresponding React DOM imports. Use the same
-\`identifierPrefix\` on both sides. Mixed-mode islands use the native
+\`identifierPrefix\` on both sides. Translate-mode hydration also needs the
+matching translated server build's string or stream markup and a client
+compiled for hydration (\`what({ hydratable: true })\` if Vite does not enable
+it automatically). Mixed-mode islands use the native
 document renderer and collect resources into the document head.
 
 ## Render to String (SSR)

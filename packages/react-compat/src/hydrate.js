@@ -38,9 +38,9 @@
  *   browser builds, hidden; a standalone server render marks a shown one's
  *   content (<!--&-->…<!--/&-->), as React does.
  *
- * What native What renders inside an island (a native component, a What
- * vnode, an accessor) is built again in place of the server's bracketed
- * nodes: only what React renders is adopted.
+ * The native components a React tree renders adopt the server's nodes
+ * within their brackets, using what-core's hydration walk. Other opaque
+ * output, such as a raw DOM node, is placed as on a client mount.
  *
  * Installed by the hydrating entry (mixed.js _hydrateIslands): a page that
  * never hydrates does not carry this module.
@@ -474,6 +474,9 @@ function claimNative(c, v, svg, owner, into) {
   const region = hydrateRange === null ? null : regionAt(c);
   if (region === null || region[0].data !== '[]') return rebuild(c, () => mountComponent(v, c.p, c.n, svg, owner, into), owner);
   c.n = region[1].nextSibling;
+  // A standalone hydrateRoot can reach a native leaf even when no mixed
+  // island installed this builder (for example a component returning null).
+  _setNativeBuilder(buildNative);
   nativeRegion = region;
   try {
     return mountComponent(v, c.p, region[1], svg, owner, into);

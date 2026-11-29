@@ -567,14 +567,14 @@ export function _canFlushSynchronously() {
   return currentInstance === null && commitDepth === 0 && effectDepth === 0;
 }
 
-export function runInCommit(fn) {
+export function runInCommit(fn, deferLayout = false) {
   // An urgent render: a background render in progress starts again after it.
   if (concurrent !== null && commitDepth === 0) concurrent.interrupt();
   commitDepth++;
   try {
     return fn();
   } finally {
-    exitCommit();
+    exitCommit(deferLayout);
   }
 }
 
@@ -647,7 +647,7 @@ export function _installBoundaries() {
   };
 }
 
-function exitCommit() {
+function exitCommit(deferLayout) {
   if (commitDepth === 1) {
     if (renderCaught !== null && caught.length > 0) renderCaught();
     runMutations();
@@ -661,6 +661,16 @@ function exitCommit() {
   // later.
   if (mirrors.size > 0) syncMirrors();
   flushInsertionQueue();
+  if (deferLayout) {
+    const layout = layoutQueue.splice(0);
+    const passive = passiveQueue.splice(0);
+    queueMicrotask(() => {
+      layoutQueue.push(...layout);
+      passiveQueue.push(...passive);
+      runInCommit(() => {});
+    });
+    return;
+  }
   flushEffectQueue(layoutQueue);
   // (In development, a StrictMode tree that mounted is checked in it.)
   if ((passiveQueue.length > 0 || unmountedPassive.length > 0 || (__DEV__ && strictMounted.length > 0)) && !passiveScheduled) {
@@ -2912,7 +2922,7 @@ function mountIsland(view, container, parent, nativeOwner, svg, deferred) {
     const inst = newInstance(view, EMPTY_OBJ, null, parent, null, null, svg);
     inst._nativeOwner = nativeOwner;
     inst._top = true;
-    runInCommit(() => renderOutput(inst, container, null, true));
+    _commitPlaced(container, () => renderOutput(inst, container, null, true));
     return inst;
   }
   const start = document.createComment('w$');
@@ -2970,28 +2980,7 @@ export function _mountMarked(view, parentDom, before, parent, nativeOwner, svg) 
  * them: React runs them on nodes in the page.
  */
 export function _commitPlaced(node, render) {
-  if (commitDepth !== 0 || node.isConnected) {
-    runInCommit(render);
-    return;
-  }
-  if (concurrent !== null) concurrent.interrupt();
-  commitDepth++;
-  try {
-    render();
-  } finally {
-    if (renderCaught !== null && caught.length > 0) renderCaught();
-    runMutations();
-    runAll(fields);
-    commitDepth--;
-  }
-  flushInsertionQueue();
-  const layout = layoutQueue.splice(0);
-  const passive = passiveQueue.splice(0);
-  queueMicrotask(() => {
-    layoutQueue.push(...layout);
-    passiveQueue.push(...passive);
-    runInCommit(() => {});
-  });
+  runInCommit(render, commitDepth === 0 && !node.isConnected);
 }
 
 /**

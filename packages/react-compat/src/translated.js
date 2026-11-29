@@ -9,7 +9,7 @@
  * a translated component (mixed-translate.js).
  */
 
-import { signal, computed, effect, untrack, useEffect, onCleanup, mount } from 'what-core';
+import { signal, computed, effect, untrack, useEffect, useId, onCleanup, mount } from 'what-core';
 import { _contextOf } from 'what-core/internal';
 import { _$merge } from 'what-core/render';
 import { _hostInstance, _effectError, rootContainer } from './host.js';
@@ -78,6 +78,18 @@ export function _$root(container) {
       mount(node, container);
     },
   };
+}
+
+// Native leaves of a React tree render in independent native server scopes.
+// Use a leaf's React path plus a local index for matching, distinct ids.
+export function _$id() {
+  const host = /** @type {{ _nativeIdTree?: import('./tree-id.js').TreeId | null, _nativeIdIndex?: number } | null} */ (_hostInstance());
+  if (host === null || host._nativeIdTree == null) return useId();
+  const path = host._nativeIdTree;
+  const index = host._nativeIdIndex ?? 0;
+  host._nativeIdIndex = index + 1;
+  const island = path.island === undefined ? '' : path.island + '_';
+  return '_' + path.prefix + 'W_' + island + path.bits.toString(32) + '_' + index.toString(32) + '_';
 }
 
 // React's comparison of two deps arrays: the same length, each `Object.is`.
@@ -376,4 +388,18 @@ export function _$dispatch(dispatch) {
       queueMicrotask(() => _effectError(host, error));
     }
   };
+}
+
+// Only server-compiled components carry the native renderer. Standalone
+// React SSR itself does not need to load what-server for a React-only tree.
+/**
+ * @template {Function} T
+ * @param {T} Comp
+ * @param {(tree: any) => string} renderString
+ * @param {(tree: any) => string} renderHydratable
+ */
+export function _$translatedServer(Comp, renderString, renderHydratable) {
+  /** @type {any} */ (Comp)._whatString = renderString;
+  /** @type {any} */ (Comp)._whatHydratable = renderHydratable;
+  return _$translated(Comp);
 }

@@ -17,6 +17,13 @@ function treeBits(id) {
   return typeof id === 'number' ? id ^ (1 << (31 - Math.clz32(id))) : id ^ (1n << BigInt(id.toString(2).length - 1));
 }
 
+// Switch from the standalone renderer's compact counter to the mixed
+// renderer's cursor without changing the ids of React slots.
+export function mixedTreeId(path, prefix) {
+  const length = typeof path === 'number' ? 31 - Math.clz32(path) : path.toString(2).length - 1;
+  return { prefix, length: BigInt(length), bits: BigInt(treeBits(path)) };
+}
+
 const componentIds = new WeakMap();
 
 export function serverId(inst) {

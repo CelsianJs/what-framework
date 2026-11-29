@@ -190,7 +190,10 @@ build logs the first rewrite in each file.
 React-compat applications render their React trees through
 `what-react/dom/server` and adopt the HTML with `hydrateRoot` from
 `what-react/dom`. The `reactCompat()` Vite plugin aliases the matching
-`react-dom` entry points. Mixed-mode islands use the native document
+`react-dom` entry points. In translate mode use the matching server build's
+string or stream output and enable what-compiler's hydratable client output
+(`what({ hydratable: true })` when the Vite configuration needs it).
+Mixed-mode islands use the native document
 renderer and collect React resource tags in its head. See
 [React compatibility](../REACT-COMPAT.md#known-limitations).
 Renderers for hosts that are not the DOM (react-three-fiber, ink,

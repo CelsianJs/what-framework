@@ -500,6 +500,7 @@ const readOnly = (_target, key) => {
  * list changes, and React state inside them survives.
  */
 function createLeaf(inst, Comp, first) {
+  inst._nativeIdTree = tree;
   /** @type {Record<string, any>} */
   let current = first;
   /** @type {Set<string>} The keys the React parent passed, on any render. */
@@ -703,7 +704,7 @@ function CompatSlot(props) {
   } else {
     frag = document.createDocumentFragment();
     inst = _mountMarked(view, frag, null, slot.inst, getOwner(), placeMode(null));
-    untrack(() => runInCommit(() => renderInstance(inst)));
+    untrack(() => _commitPlaced(frag, () => renderInstance(inst)));
   }
   slot.mounts.add(inst);
   onCleanup(() => {
@@ -712,6 +713,9 @@ function CompatSlot(props) {
   });
   return frag;
 }
+// The server renders the slot through an accessor, without a component
+// step in the native owner path. Keep the next island's useId in sync.
+/** @type {any} */ (CompatSlot)._lowered = true;
 
 function patchSlot(inst) {
   if (inst.end.parentNode !== null) renderInstance(inst);

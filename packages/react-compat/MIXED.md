@@ -296,6 +296,20 @@ renders by React's rules, as in a native file. React code the plugin does
 not compile (a `.js` file's `createRoot(el).render(createElement(App))`)
 renders a translated component natively as well.
 
+To hydrate a translated app, build the server with what-compiler and
+`reactCompat({ translate: true })`, and compile the browser JSX for
+hydration (`what({ hydratable: true })`, or an SSR-oriented Vite configuration
+that enables it automatically). The standalone `react-dom/server` string and
+stream renderers write the native hydration markers. `hydrateRoot()` uses
+them to claim the server nodes, preserving focus and values typed before
+hydration. Use the HTML from the matching translated server build. HTML from
+React, manually written HTML, and `renderToStaticMarkup()` output lack the
+markers needed by translated components.
+
+`what-react/translated` is an internal import in generated code. The
+`reactCompat()` Vite plugin resolves it. Translate mode requires that plugin
+and what-compiler for both builds.
+
 What keeps a component on what-react, and the reason a development build
 reports for it (`ERR_NOT_TRANSLATED` with the construct's location, on the
 page and in `what_errors`):
@@ -684,6 +698,11 @@ reloads the page. Tests: `test/refresh.test.js`, and
 dev server, in Chromium, WebKit and Firefox).
 
 ## Limits
+
+- A `<StrictMode>` wrapper removed by the native `createRoot` rewrite does
+  not run React's development double render or effect replay. This includes
+  React islands inside that native root. React-only roots still run
+  StrictMode checks on their React subtrees.
 
 - A React element that native code places in a hole itself (a value a React
   file made and handed over, not a React tag and not `children` given to a

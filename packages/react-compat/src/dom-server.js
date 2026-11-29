@@ -3,11 +3,12 @@ import { isVNode } from 'what-core/internal';
 import { Suspense, version, use } from './index.js';
 import { _islandIds } from './hooks.js';
 import { VOID, RAW, escape, attributes, safeRaw, resourceMarkup } from './server-markup.js';
-import { _serverInstance, _renderOnServer } from './runtime.js';
+import { _serverInstance, _renderOnServer, nativeType } from './runtime.js';
 import { withTree } from './tree-id.js';
-import { pushId, serverId, afterServerComponent } from './server-tree-id.js';
+import { pushId, serverId, afterServerComponent, mixedTreeId } from './server-tree-id.js';
 import { resourceKey, resourceProps } from './host-resources.js';
 import { withResources, imagePreload } from './resources.js';
+import { nativeComponent } from './server.js';
 
 export { version };
 
@@ -111,6 +112,16 @@ function render(value, parent, path, env, out, request) {
     render(props.children, parent, path, env, out, request);
     if (request.hydratable) appendMarkup(out, '<!--/&-->');
     return;
+  }
+  const native = nativeType(type);
+  if (native !== undefined) {
+    const Comp = native._whatNative === true ? native._getNative() : native._whatNative;
+    const renderHost = request.hydratable ? Comp._whatHydratable : Comp._whatString;
+    if (renderHost !== undefined) {
+      const host = withTree(mixedTreeId(path, request.prefix), () => nativeComponent(Comp, type, props, parent, env.svg));
+      appendMarkup(out, renderHost(host));
+      return;
+    }
   }
   const inst = _serverInstance(type, props, parent, path, request.prefix);
   const children = _renderOnServer(inst);

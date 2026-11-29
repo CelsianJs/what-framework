@@ -17,6 +17,9 @@ The plugin:
 - Server rendering uses `what-react/dom/server` and `what-react/dom/static`
   with the standard `react-dom/server` and `react-dom/static` aliases. Pass
   the same `identifierPrefix` when rendering and calling `hydrateRoot`.
+  For translated components, hydrate the matching server build's string or
+  stream markup with the browser JSX compiled for hydration (`what({
+  hydratable: true })` if Vite does not enable it automatically).
 - Aliases `react`, `react-dom`, `react/jsx-runtime`, `react-dom/client` and the
   `use-sync-external-store` shims to the package `what-react` (deduped to the
   app's root, so the name resolves from any importer).

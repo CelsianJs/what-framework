@@ -1225,7 +1225,7 @@ export function mixedJsx(options = {}) {
         // What stays React in the file: what-compiler leaves it alone.
         if (components.size > 0 || nativeScopes.size > 0) markReactFunctions(babel, programPath, verdicts);
         if (components.size > 0) {
-          const translated = translateModule(babel, programPath, verdicts, use);
+          const translated = translateModule(babel, programPath, verdicts, use, isServerTransform(this, opts));
           for (const scope of translated.scopes) nativeScopes.add(scope);
           // In translated code, a tag of the file that is not a translated
           // component is React code (it is a React file's); a translated one

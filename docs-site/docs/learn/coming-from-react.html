@@ -90,7 +90,7 @@
           <h1>Coming from React</h1>
           <p class="subtitle">If you know React, you already know most of What. This page covers the key differences so you can be productive immediately.</p>
 
-          <p>To server-render a React-compat app, import from <code>react-dom/server</code> and call <code>hydrateRoot</code> from <code>react-dom/client</code> in the browser. The <code>reactCompat()</code> Vite plugin maps those imports to what-react. Use the same <code>identifierPrefix</code> on both sides to keep <code>useId()</code> stable.</p>
+          <p>To server-render a React-compat app, import from <code>react-dom/server</code> and call <code>hydrateRoot</code> from <code>react-dom/client</code> in the browser. The <code>reactCompat()</code> Vite plugin maps those imports to what-react. Use the same <code>identifierPrefix</code> on both sides to keep <code>useId()</code> stable. For translate mode, use the matching translated server build and compile the browser build with <code>what({ hydratable: true })</code> when Vite does not enable hydratable output automatically.</p>
 
           <h2 id="the-big-difference">The Big Difference: No Re-Renders</h2>
 

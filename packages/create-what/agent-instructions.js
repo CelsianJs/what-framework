@@ -123,7 +123,7 @@ Six rules:
 
 \`what-framework\` has the reactivity, async values (\`computed\` of a promise, \`refresh\`, \`startTransition\`, \`useOptimistic\`, \`use\`, \`settled\`), actions (\`useActionState\`, \`useFormStatus\`), components, hooks and context. The domain kits are subpaths: \`what-framework/form\`, \`/data\` (\`query\`, \`useQuery\`, \`useSWR\`: one shared query cache), \`/a11y\`, \`/ui\` (skeletons), \`/motion\` and \`/dom\` (the DOM read/write scheduler \`scheduleRead\`, \`scheduleWrite\` and \`flushScheduler\`, \`cls\`, \`useLocalStorage\`, \`useMediaQuery\`).
 
-**React compatibility SSR.** In full-compat React files, use \`react-dom/server\` and \`hydrateRoot\` from \`react-dom/client\` through \`reactCompat()\`. Match \`identifierPrefix\` on the server and client. Mixed-mode apps render their React islands through the native document renderer.
+**React compatibility SSR.** In full-compat React files, use \`react-dom/server\` and \`hydrateRoot\` from \`react-dom/client\` through \`reactCompat()\`. Match \`identifierPrefix\` on the server and client. In translate mode, hydrate the matching translated server build's markup with a browser build compiled for hydration (\`what({ hydratable: true })\` if the Vite config does not enable it). Mixed-mode apps render their React islands through the native document renderer.
 
 **React's hooks, in a component that runs once.** ${HOOKS_CONTRACT}`;
 

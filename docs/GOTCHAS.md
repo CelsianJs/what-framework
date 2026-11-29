@@ -405,7 +405,9 @@ For full-compat SSR, pass the same `identifierPrefix` to the server
 renderer and `hydrateRoot`. The browser adopts matching inputs and keeps
 values entered before hydration. An early `root.render()` switches the
 root to client rendering, so schedule initial updates from the first
-commit or later.
+commit or later. In translate mode, use a matching translated server build
+and compile the client for hydration. Markup from React or
+`renderToStaticMarkup()` lacks the native hydration markers.
 
 
 Code a React developer writes by habit, with the hooks that keep React's names. Each of these compiles and runs.
