@@ -3473,7 +3473,8 @@ export function _inert(el) {
     delete el[track.field];
     el._compatTrack = undefined;
   }
-  if (typeof el._compatAction === 'function') el._compatAction = null;
+  // Null marks server action owners waiting for this boundary to hydrate.
+  el._compatAction = null;
 }
 
 export function isReactChange(native, ownTarget) {
@@ -3665,7 +3666,9 @@ export function setProperty(el, name, value, oldValue, svg) {
     el._compatAction = typeof value === 'function' ? value : null;
     if (typeof value === 'function') {
       listenForSubmit(el);
-      el.removeAttribute(name);
+      // A provisional hydration claim can still suspend. Keep the server
+      // guard so a submit while its handler is detached is captured again.
+      if (claim === null) el.removeAttribute(name);
       return;
     }
   }

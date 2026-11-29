@@ -93,6 +93,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install the mixed fixture for the blocking size check
+        run: npm ci --prefix packages/react-compat/test/fixtures/mixed --ignore-scripts --no-audit --no-fund
+
       # A publish run MUST have a real browser. playwright has no postinstall, so
       # `npm ci` installs the library and no browser at all. Without this step the
       # three browser-backed gates below do not fail, they silently DEGRADE on the

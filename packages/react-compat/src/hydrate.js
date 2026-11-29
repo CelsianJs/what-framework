@@ -59,7 +59,7 @@ import {
   onlyText, setText, setProperty, trackField, controlField, insertionQueue, layoutQueue, passiveQueue, formActionRunner,
   runInCommit, renderInstance, unmountRNode, nativeType,
 } from './runtime.js';
-import { registerEventHost } from './events.js';
+import { hostKey, registerEventHost } from './events.js';
 
 // <Suspense> and <Activity>, known by their marks (index.js), so that a page
 // that hydrates does not carry them where it renders neither.
@@ -111,18 +111,22 @@ function adopt(inst, start, end) {
 // island (or <Suspense>) to hydrate.
 function replaySubmits() {
   const queue = typeof document !== 'undefined' ? /** @type {any} */ (document).$$whatForms : undefined;
-  if (!Array.isArray(queue) || queue.length === 0 || formActionRunner === null) return;
+  if (!Array.isArray(queue) || formActionRunner === null) return;
   for (let i = 0; i < queue.length;) {
     const form = queue[i];
-    const submitter = queue[i + 1];
-    const action = submitter && typeof submitter._compatAction === 'function' ? submitter._compatAction : form._compatAction;
-    if (typeof action !== 'function' || !form.isConnected) {
+    const owner = queue[i + 1] ?? form;
+    const action = owner._compatAction;
+    const data = queue[i + 2];
+    const connected = form.isConnected && owner.isConnected;
+    if (connected && !owner[hostKey]) {
+      // A provisional claim inside Suspense must replay in order. An
+      // untouched root can keep its queue entries until it starts hydration.
+      if (action === null || form[hostKey]) break;
       i += 3;
       continue;
     }
-    const data = queue[i + 2];
     queue.splice(i, 3);
-    formActionRunner(form, action, data);
+    if (connected && typeof action === 'function') formActionRunner(form, action, data);
   }
 }
 
@@ -225,6 +229,7 @@ export function claimRoot(container, element, svg, root, options, early = false)
     rendered = patchChildren(container, NO_RNODES, element, null, svg, null, root);
     recoverable(options, hydrationError(cause));
   }
+  replaySubmits();
   return rendered;
 }
 
@@ -968,6 +973,7 @@ function writtenAttrs(props, tag, svg) {
     /** @type {string | null} */
     let name = null;
     if (key === 'style') name = typeof value === 'object' && styleText(value) === '' ? null : 'style';
+    else if ((key === 'action' || key === 'formAction') && typeof value === 'function') name = key;
     else if (key === 'value' || key === 'defaultValue') name = typeof value === 'function' ? null : 'value';
     else if (key === 'checked' || key === 'defaultChecked') name = value ? 'checked' : null;
     else {

@@ -94,18 +94,19 @@ function runFormAction(e) {
   if (form == null || form.tagName !== 'FORM') return;
   if (e.defaultPrevented) return;
   const submitter = /** @type {any} */ (e).submitter;
-  const action = submitter && typeof submitter._compatAction === 'function' ? submitter._compatAction : form._compatAction;
+  const override = submitter && (submitter._compatAction || submitter.hasAttribute('formaction'));
+  const action = (override ? submitter : form)._compatAction;
   if (typeof action !== 'function' || formActionRunner === null) return;
   e.preventDefault();
   let data;
-  try { data = submitter ? new FormData(form, submitter) : new FormData(form); } catch { data = new FormData(form); }
+  try { data = new FormData(form, override ? null : submitter); } catch { data = new FormData(form); }
   formActionRunner(form, action, data);
 }
 
 
 // Each host points into its rendered list. Those links follow the React
 // tree, including when the next host is in a different DOM container.
-const hostKey = Symbol('what-react.events');
+export const hostKey = Symbol('what-react.events');
 const installed = new WeakMap();
 const registrations = new Map();
 const eventProps = new Map();

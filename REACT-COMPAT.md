@@ -178,33 +178,34 @@ next to What's run-once renderer. what-core is not modified.
 `packages/react-compat/test/matrix-browser.mjs` builds a fixture for each
 package with Vite and drives it in headless Chromium: open, type, select,
 navigate, drag, sort, with assertions on the DOM after each step. Every
-fixture runs four ways with the same assertions:
+fixture runs against real React, full compat and mixed mode with the same
+assertions. Fixtures with a native variant run a fourth way.
 
 | Column | What runs |
 |---|---|
-| Real React | React 19.3.1 and react-dom. The control: a fixture that fails here is a fixture bug. All 40 pass. |
+| Real React | React 19.3.1 and react-dom. The control: a fixture that fails here is a fixture bug. |
 | Full compat | `reactCompat()` alone, the whole fixture on what-react. |
 | Mixed, React file | `what()` + `reactCompat()`: a native What app mounts the fixture (a React file) as a React island. |
 | Mixed, native file | `what()` + `reactCompat()`: the same screen written as a native What file, with signals for state and the package's tags as plain JSX. "not written" means no native variant exists for that fixture (see the note under the table). |
 
-and each way is served three ways (`--serve`), because each finds failures
-the others cannot see:
+The three required CI jobs exercise different parts of the application.
 
 | Served as | What it is | Real React | Full compat | Mixed, React file | Mixed, native file |
 |---|---|---|---|---|---|
-| `build` | A production client build, static files | 40 of 40 | 40 of 40 | 40 of 40 | 20 of 20 |
-| `dev` | Vite's dev server: dependencies pre-bundled, modules served one by one | 40 of 40 | 40 of 40 | 40 of 40 | 20 of 20 |
-| `ssr` | A production server build renders the fixture in Node; the production client build hydrates it, then the same steps run | 40 of 40 | not run | 40 of 40 | 20 of 20 |
+| `build` | A production client build, static files | 41 of 41 | 41 of 41 | 41 of 41 | 21 of 21 |
+| `dev` | Vite's dev server: dependencies pre-bundled, modules served one by one | 41 of 41 | 41 of 41 | 41 of 41 | 21 of 21 |
+| `ssr` | A production server build renders the fixture in Node; the production client build hydrates it, then the same steps run | 41 of 41 | 41 of 41 | 41 of 41 | 21 of 21 |
 
-Full compat has no server renderer (Known limitations), so it has no `ssr`
-run. In the `ssr` run a what-react column fails when real React rendered the
+Full compat uses the standalone `react-dom/server` alias and `hydrateRoot`.
+The mixed variants use `renderToHydratableString` and native hydration.
+In the `ssr` run a what-react column fails when real React rendered the
 fixture on the server and the island came out empty, even if the browser then
 rendered it and every step passed. Eight fixtures do not render on the server
 with real React either (jotai, redux, zustand, react-i18next and the React
 surface fixture read `window` or `localStorage` as they load; the two
 react-router fixtures and react-select read `document` while rendering): that
 is recorded from the control, the page mounts in the browser, and the steps
-run. The other 32 render on the server in every column, and the `ssr` run
+run. The other 33 render on the server in the React and full-compat columns, and the `ssr` run
 checks each what-react column against the control's hydration of the same
 fixture: no more element and text nodes created than React's hydration
 creates, and, for the 12 fixtures with a text field, the focus and the text
@@ -215,15 +216,13 @@ the server's HTML before the page hydrates (`beforeHydration`, then
 what real React does with it what-react has to do. What hydration does to an
 island's HTML is in MIXED.md, "Server rendering".
 
-The 0.15 release candidate adds a `react-tabs` 6.1.3 fixture. It checks
+The matrix includes a `react-tabs` 6.1.3 fixture. It checks
 that the active tab has `aria-selected="true"` and that its ID matches
 the panel's `aria-labelledby`, before and after a tab switch. It runs in
 the mixed and translate matrices as well as full compat. The library
 uses `cloneElement` to pass the tab state through replacement children.
 
-Results of 2026-11-24, on the 0.15 working tree: 40 fixtures, covering 50
-packages besides React itself. The table below is the `build` run; the `dev`
-and `ssr` runs have the same result in every cell they have.
+The table lists the package versions and interactions exercised by the fixtures.
 `pass` = every step of the fixture passed.
 
 | Package | Version | Full compat | Mixed, React file | Mixed, native file | What the fixture does |
@@ -231,7 +230,7 @@ and `ssr` runs have the same result in every cell they have.
 | react, react-dom (API surface) | 19.3.1 | pass | pass | not written | Events through portals, ref callbacks with cleanup, `ref` as a prop, `useImperativeHandle`, context as provider with `use`, `use(promise)` and `lazy` under Suspense, a subtree that suspends after mounting keeps its state, `useTransition` with an async action, `useOptimistic`, `useActionState` with a form `action` and `useFormStatus`, class components (context in the constructor, `shouldComponentUpdate`, `PureComponent`, ref to the instance, `setState` callback), child slots and keys, DOM props, synthetic events, controlled fields (a refused edit, a radio group, a multiple select, an `onChange` on the form, a field that stops being controlled), uncontrolled selects, `useSyncExternalStore`, `useEffectEvent`, `flushSync`, effect order, error boundaries for render and effect errors and for a reducer that throws |
 | react, react-dom (hydration edges) | 19.3.1 | pass | pass | pass | `draggable={false}` on an image and a link; a form whose `action` is a `useActionState` function, submitted after mounting and, in the `ssr` run, before the page hydrates (no navigation; the action runs once it has, as in React); in the native file an island that throws while it hydrates, beside two islands and native text that stay live |
 | @radix-ui/react-dialog, react-popover, react-tooltip, react-slot | 1.3.1, 1.3.1, 1.4.1, 1.5.0 | pass | pass | pass | Dialog: `asChild` trigger, portal to `<body>`, focus moved in and trapped, a controlled input inside, a Popover nested in the dialog (its portal counts as inside), Escape closes the top layer only, focus returned. Popover positioned and closed by an outside press. Tooltip on hover. `Slot` merging props and joining the class names of both sides. The page's scroll locked while the dialog is open (react-remove-scroll, switched on by a function component's `defaultProps`) |
-| @radix-ui/react-dropdown-menu, react-select, react-tabs | 2.2.1, 2.4.1, 1.2.1 | pass | pass | pass | Menu in a portal, arrow keys past a disabled item, Enter selects and closes, a checkbox item, a submenu by keyboard. Select by keyboard and by pointer. Tabs by click and arrow keys |
+| @radix-ui/react-dropdown-menu, @radix-ui/react-select, @radix-ui/react-tabs | 2.2.1, 2.4.1, 1.2.1 | pass | pass | pass | Menu in a portal, arrow keys past a disabled item, Enter selects and closes, a checkbox item, a submenu by keyboard. Select by keyboard and by pointer. Tabs by click and arrow keys |
 | @mui/material, @emotion/react, @emotion/styled | 9.6.0, 11.14.0, 11.14.1 | pass | pass | pass | Emotion styles from a custom theme, Button, a controlled TextField, Select (Popover and Modal portal, keyboard and pointer), Dialog (focus trap, `autoFocus`, a Select inside it, fade-out then unmount), Checkbox, Autocomplete, Tabs, Tooltip, Snackbar auto-hide |
 | antd | 6.7.2 | pass | pass | pass | CSS-in-JS theme token, a controlled Input with clear, Select, Modal with `message`, Form validation fail then pass, Table sort and pagination, Tabs, the static `message.info` |
 | react-aria-components | 1.22.1 | pass | pass | not written | Button `onPress`, a controlled TextField, Select (collection built from JSX, keyboard pick), ComboBox, modal Dialog (portal, autoFocus, focus containment, Escape), Checkbox, Switch, Tabs |
@@ -260,6 +259,7 @@ and `ssr` runs have the same result in every cell they have.
 | recharts | 3.11.1 | pass | pass | pass | BarChart with grid, axes, legend, a hover Tooltip and a click on a bar, new data in the same SVG, a LineChart in `ResponsiveContainer`, a PieChart |
 | styled-components | 6.6.0 | pass | pass | not written | Styles from props and `ThemeProvider`, a prop and a theme change in place, `styled(Component)`, `css`, `as`, `.attrs`, transient props, `createGlobalStyle` mounted and unmounted, `keyframes`, a ref to a styled element, `useTheme` in an effect, a keyed list of styled items reordered |
 | react-markdown, remark-gfm | 10.1.0, 4.0.1 | pass | pass | pass | CommonMark and GFM to elements, custom `components` (one with an effect and a ref, one with state, a link with a click handler), raw HTML kept as text, a block inserted before a list whose items keep their state, new source |
+| react-tabs | 6.1.3 | pass | pass | pass | Selected tab and panel have matching ARIA IDs before and after a switch |
 | @tiptap/react, @tiptap/starter-kit, @tiptap/pm | 3.35.0, 3.35.0, 3.35.0 | pass | pass | not written | A ProseMirror editor: typing, bold from a toolbar button and from Mod-b, undo and redo from a button and the keyboard, a toolbar that follows the selection (`useEditorState`), and two React node views drawn inside ProseMirror's DOM: an inline chip that marks itself when selected, a block whose hint shows while its editable content is empty |
 | lucide-react | 1.79.0 | pass | pass | pass | Icons as `forwardRef` SVG components: size, color, stroke and class as real SVG attributes, a ref, swapping icons |
 | react-i18next, i18next | 18.0.3, 27.2.7 | pass | pass | not written | `useTranslation` with interpolation, plurals and a namespace, `<Trans>` with an element, `changeLanguage` from inside and outside React |
@@ -285,7 +285,7 @@ for it.
   and react-hook-form (`npm run test:browser:mixed`), for a CommonJS file of
   a bundled package (`test/vite-plugin.test.js`) and not per package.
 - **Streaming.** The `ssr` run renders to a string
-  (`renderToHydratableString`).
+  (`renderToString` or `renderToHydratableString`).
 - **Hot replacement.** The matrix edits no file. Fast Refresh of React files
   is covered by `npm run test:browser:refresh` (a mixed app and a
   full-compat app), and native-file hot replacement by

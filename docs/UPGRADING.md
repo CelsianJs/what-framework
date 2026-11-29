@@ -509,7 +509,10 @@ and navigations that are transitions. Each change below has its migration.
   key no longer both run `onSuccess` for one response.
 - **Inactive client entries expire after `gcTime`** (five minutes by default).
   0.14 also evicted older inactive entries when the cache grew past 200 keys,
-  alongside the `useQuery` cleanup timer. 0.15 has no entry-count limit.
+  alongside the `useQuery` cleanup timer. In 0.15, all the keys visited
+  within the retention window may still be cached. For a search or feed
+  that creates many distinct query keys, set a shorter `gcTime` on its
+  `useQuery` readers to release inactive results sooner.
 - **Unmounting the last reader cancels its in-flight fetch** unless an explicit
   `prefetchQuery` started or joined it. With no readers, that prefetch runs
   to settlement, then its `gcTime` starts. **`setQueryData` drops a fetch in

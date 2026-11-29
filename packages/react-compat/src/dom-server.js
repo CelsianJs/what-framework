@@ -8,6 +8,7 @@ import { withTree } from './tree-id.js';
 import { pushId, serverId, afterServerComponent, mixedTreeId } from './server-tree-id.js';
 import { resourceKey, resourceProps } from './host-resources.js';
 import { withResources, imagePreload } from './resources.js';
+import { FORM_GUARD, CAPTURE } from './form-capture.js';
 import { nativeComponent } from './server.js';
 
 export { version };
@@ -43,7 +44,7 @@ function state(stream, options, hydratable = true) {
 }
 
 function segment() {
-  return { resources: new Map(), pending: [], chunks: [], parts: [], unflushed: 0, text: false, images: 0 };
+  return { resources: new Map(), pending: [], chunks: [], parts: [], unflushed: 0, text: false, images: 0, captureForms: false };
 }
 
 function sealChunks(out) {
@@ -133,6 +134,7 @@ function merge(out, child) {
     if (!out.resources.has(key)) out.resources.set(key, resource);
   }
   out.images += child.images;
+  if (child.captureForms) out.captureForms = true;
   for (const pending of child.pending) out.pending.push(pending);
 }
 
@@ -206,7 +208,12 @@ function host(tag, props, children, parent, path, env, out, request) {
     const value = String(props.value ?? optionText(children));
     props = { ...props, selected: Array.isArray(select) ? select.some((item) => String(item) === value) : String(select) === value };
   }
-  const open = '<' + tag + attributes(tag, props, svg);
+  let action = '';
+  if (tag === 'form' && typeof props.action === 'function') action = 'action';
+  else if ((tag === 'button' || tag === 'input') && typeof props.formAction === 'function') action = 'formaction';
+  if (action && request.hydratable && !env.inert) out.captureForms = true;
+  const guard = action ? ' ' + action + '="' + escape(FORM_GUARD) + '"' : '';
+  const open = '<' + tag + attributes(tag, props, svg) + guard;
   if (VOID.has(tag)) {
     if (children != null || raw != null) throw new Error(tag + ' is a void element.');
     appendMarkup(out, open + '/>');
@@ -250,8 +257,12 @@ function optionText(children) {
 }
 
 function renderResources(out, request) {
-  if (out.resources.size === 0) return '';
   let html = '';
+  if (out.captureForms && !request.emitted.has(CAPTURE)) {
+    request.emitted.add(CAPTURE);
+    html = script(CAPTURE + ';document.currentScript.remove()', request.options);
+  }
+  if (out.resources.size === 0) return html;
   const resources = [...out.resources].sort(([, a], [, b]) => order(a) - order(b));
   for (const [key, { tag, props, children }] of resources) {
     if (request.emitted.has(key)) continue;
