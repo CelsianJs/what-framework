@@ -20,6 +20,7 @@ console.log(`[bench] Running benchmarks for what-framework v${version}...`);
 execSync(`node benchmark/run.js --json "${jsonPath}"`, { cwd: repoRoot, stdio: 'inherit' });
 
 const data = JSON.parse(readFileSync(jsonPath, 'utf8'));
+writeFileSync(jsonPath, JSON.stringify({ version, ...data }, null, 2) + '\n');
 const results = data.results;
 
 function find(name) {
@@ -48,10 +49,8 @@ function row(name, displayName) {
           </tr>`;
 }
 
-// The published size claim comes from the repo's own size harness, never from
-// a literal: check-size.mjs bundles the counter app against the production
-// condition and gzips it, which is exactly what the page claims to report.
-function measureCoreGzip() {
+// Measure both counter apps from the same production build.
+function measureCounterSizes() {
   let out = '';
   try {
     out = execSync('node scripts/check-size.mjs', { cwd: repoRoot, encoding: 'utf8' });
@@ -59,23 +58,24 @@ function measureCoreGzip() {
     // Over budget exits non-zero; the measurement itself is still on stdout.
     out = err.stdout || '';
   }
-  const match = out.match(/core-counter: min [\d.]+ KB, gzip ([\d.]+) KB/);
-  if (!match) {
-    console.error('[bench] Could not read the core-counter gzip size from check-size.mjs.');
+  const core = out.match(/ core-counter: min [\d.]+ KB, gzip ([\d.]+) KB/);
+  const compiled = out.match(/ compiled-counter: min [\d.]+ KB, gzip ([\d.]+) KB/);
+  if (!core || !compiled) {
+    console.error('[bench] Could not read both counter gzip sizes from check-size.mjs.');
     console.error('[bench] Run `npm run build` first so dist/ exists, then retry.');
     process.exit(1);
   }
-  return match[1];
+  return { core: core[1], compiled: compiled[1] };
 }
 
 function bundleRow() {
   return `          <tr>
-            <td>what-framework (core)</td>
-            <td class="value">~${coreGzipKb} KB</td>
+            <td>Counter app written with h(), production build</td>
+            <td class="value">~${counterSizes.core} KB</td>
           </tr>`;
 }
 
-const coreGzipKb = measureCoreGzip();
+const counterSizes = measureCounterSizes();
 
 const now = new Date();
 const dateStr = now.toLocaleDateString('en-US', {
@@ -431,14 +431,14 @@ ${row('renderToString() component tree', 'SSR component tree (50 items)')}
 ${bundleRow()}
         </tbody>
       </table>
-      <p class="note">Measured using gzip -9 compression.</p>
+      <p class="note">The whole counter app as an app ships it (what-framework's production build, bundled by esbuild and minified), gzipped at level 9 (scripts/check-size.mjs, scenario core-counter). A counter compiled from JSX by what-compiler/vite is ${counterSizes.compiled} KB.</p>
     </div>
 
     <!-- Methodology -->
     <div class="methodology">
       <h2>Methodology</h2>
       <p>All benchmarks run on Node.js ${data.node} with the following approach:</p>
-      <p>• <strong>Warmup:</strong> 100–1000 iterations discarded before measurement</p>
+      <p>• <strong>Warmup:</strong> 1000 iterations discarded before measurement</p>
       <p>• <strong>Iterations:</strong> 500–10,000 per test (varies by operation cost)</p>
       <p>• <strong>Timing:</strong> High-resolution <code>performance.now()</code></p>
       <p>• <strong>Calculation:</strong> Trimmed mean (discard top/bottom 10%)</p>
