@@ -9,6 +9,7 @@
 // Run: node --test packages/react-compat/test/native-wrapped.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { register } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -84,8 +85,13 @@ test('the server renders a native component under memo() and forwardRef() as the
   }
 });
 
-test("react-window renders its rows on the server with a native rowComponent, as React DOM does (it memoizes the row)", async () => {
-  const { List } = await import('./fixtures/mixed/node_modules/react-window/dist/react-window.js');
+const REACT_WINDOW = path.join(here, 'fixtures/mixed/node_modules/react-window/dist/react-window.js');
+const reactWindowSkip = fs.existsSync(REACT_WINDOW)
+  ? false
+  : 'the mixed fixture is not installed (npm ci --prefix packages/react-compat/test/fixtures/mixed)';
+
+test("react-window renders its rows on the server with a native rowComponent, as React DOM does (it memoizes the row)", { skip: reactWindowSkip }, async () => {
+  const { List } = await import(REACT_WINDOW);
   const { out, warnings } = quiet(() => server.renderToString(h(ReactIsland, {
     view: () => e(List, { rowComponent: nativeValue(Row), rowCount: 100, rowHeight: 20, defaultHeight: 100, rowProps: {} }),
   })));
