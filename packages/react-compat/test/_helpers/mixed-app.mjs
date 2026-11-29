@@ -25,6 +25,7 @@ const SPECIFIERS = {
   'what-framework/render': path.join(pk, 'core/src/render.js'),
   'what-core/render': path.join(pk, 'core/src/render.js'),
   'what-react/mixed': path.join(pk, 'react-compat/src/mixed.js'),
+  'what-react/translated': path.join(pk, 'react-compat/src/translated.js'),
   'react': path.join(pk, 'react-compat/src/index.js'),
   'react/jsx-runtime': path.join(pk, 'react-compat/src/jsx-runtime.js'),
   'react-dom': path.join(pk, 'react-compat/src/dom.js'),
@@ -62,10 +63,17 @@ export async function mixedApp(files, options = {}) {
     return fs.existsSync(path.join(dir, 'index.js')) ? path.join(dir, 'index.js') : null;
   };
   const plugin = mixedJsx(options.plugin);
-  plugin.configResolved({ root, command: 'build' });
+  // A production build when what-compiler compiles for one (`compile: { production: true }`), as Vite's config gives both.
+  plugin.configResolved({ root, command: 'build', isProduction: options.compile?.production === true });
+  // Translate mode, as what-react's Vite plugin has it: what-react/mixed
+  // installs how React code renders a translated component
+  // (mixed-translate.js), and a React root loads it
+  // (what-react-translated-roots), also the roots the tests make with dom.js.
+  const specifiers = options.plugin?.translate ? { ...SPECIFIERS, 'what-react/mixed': path.join(pk, 'react-compat/src/mixed-translate.js') } : SPECIFIERS;
+  if (options.plugin?.translate) await import(specifiers['what-react/mixed']);
   const ctx = { resolve: async (s, i) => ({ id: await resolve(s, i) }), environment: null, warn() {} };
   const rewrite = (code) => code.replace(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])([^'"]+)\2/g, (all, lead, q, spec) => {
-    if (SPECIFIERS[spec]) return lead + JSON.stringify(SPECIFIERS[spec]);
+    if (specifiers[spec]) return lead + JSON.stringify(specifiers[spec]);
     if (spec.startsWith('what-framework/')) return lead + JSON.stringify(path.join(pk, 'what/src', spec.slice(15) + '.js'));
     if (spec.startsWith('.')) return lead + JSON.stringify(spec.replace(/\.jsx?$/, '') + '.mjs');
     if (packages[spec] !== undefined) return lead + JSON.stringify(path.join(root, 'node_modules', spec, 'index.mjs'));

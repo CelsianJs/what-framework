@@ -3057,7 +3057,7 @@ function placingRead(propsId, key, state, fallback = null) {
 // So the spread is compiled as `{...rest}`, and the element is handed the
 // call (hostSpreadArgument).
 
-/** Each such spread of the program as the spread of its argument, its call kept on the attribute. `names`: the local names of what-react/mixed's `_$hostProps`. */
+/** Each such spread of the program as the spread of its argument, its call kept on the attribute. `names`: the local names of what-react/translated's `_$hostProps`. */
 export function unwrapHostSpreads(programPath, names) {
   if (names.size === 0) return;
   let unwrapped = false;

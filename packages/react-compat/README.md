@@ -32,7 +32,9 @@ that imports `react` or calls a React package's hook is a React file. See
 
 With `reactCompat({ translate: true })`, the components of your React files
 compile to native What components where they behave as React's, and the
-others stay on what-react, per component (MIXED.md, "Translate mode").
+others stay on what-react, per component (MIXED.md, "Translate mode"). An
+entry's `createRoot(el).render(<App />)` whose `App` translated mounts it
+natively, so an app whose components all translate ships no React runtime.
 
 ### Every file React (migrating a React app as it is)
 

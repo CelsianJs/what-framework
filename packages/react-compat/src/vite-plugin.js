@@ -402,7 +402,11 @@ export function reactCompat(options = {}) {
         exactAlias('react-reconciler/constants.js', 'what-react/reconciler/constants'),
         exactAlias('react-reconciler', 'what-react/reconciler'),
         // Vite installs the selected hydration tier in its compiled modules.
-        ...(mixedOn ? [exactAlias('what-react/mixed', path.join(compatDir, 'src', 'mixed.js'))] : []),
+        // In translate mode, with how React code renders a translated
+        // component installed (mixed-translate.js).
+        ...(mixedOn ? [exactAlias('what-react/mixed', path.join(compatDir, 'src', options.translate ? 'mixed-translate.js' : 'mixed.js'))] : []),
+        // What translate mode's components call (mixed-plugin.js, translate.js).
+        ...(mixedOn ? [exactAlias('what-react/translated', path.join(compatDir, 'src', 'translated.js'))] : []),
         // use-sync-external-store shims (needed by react-redux, zustand
         // internals). with-selector is a file of what-react that no export
         // names; it imports the package's index.js as a sibling, which is the
@@ -482,7 +486,7 @@ export function reactCompat(options = {}) {
       // build for the browser gets a stand-in, and its bundle does not carry
       // the server's renderer (the dev server, and tests run through Vite,
       // keep the file).
-      if (id === './server.js' && building && importer !== undefined && !isServerResolve(this, opts) && isWhatReactMixed(importer)) return SERVER_STUB;
+      if (id === './server.js' && building && importer !== undefined && !isServerResolve(this, opts) && isWhatReactFile(importer, 'mixed.js')) return SERVER_STUB;
       // An app whose root cannot resolve `what-react`: the name is this
       // plugin's own package.
       if (ownEntries === null || !Object.prototype.hasOwnProperty.call(ownEntries, id)) return null;
@@ -584,6 +588,19 @@ export function reactCompat(options = {}) {
       return { code: `${code}\nimport ${JSON.stringify(install)};\n`, map: null };
     },
   }, {
+    // Translate mode: a React root hands a translated component it renders to
+    // its native leaf through what-react/mixed (translated.js _$renderNative),
+    // which React code the mixed plugin compiles imports. A root that code it
+    // does not compile makes (a .js file's createRoot and createElement) has
+    // it too: what-react's root module imports it. A program none of whose
+    // modules make a React root does not carry either.
+    name: 'what-react-translated-roots',
+    enforce: 'post',
+    transform(code, id) {
+      if (!mixedOn || !options.translate || !isWhatReactFile(id, 'dom.js')) return null;
+      return { code: `${code}\nimport ${JSON.stringify(MIXED_INSTALL)};\n`, map: null };
+    },
+  }, {
     // Class components come with Component's definition (src/index.js), so a
     // program none of whose classes extends Component does not carry them. A
     // module whose code has the class marker's name in it, `isReactComponent`
@@ -651,20 +668,20 @@ function isServerResolve(ctx, opts) {
 }
 
 /** @type {Map<string, boolean>} */
-const mixedFiles = new Map();
+const ownFiles = new Map();
 
-// Whether `importer` is what-react's src/mixed.js (any copy of the package).
-function isWhatReactMixed(importer) {
-  const file = importer.split('?')[0];
-  if (!file.endsWith(path.join('src', 'mixed.js'))) return false;
-  let known = mixedFiles.get(file);
+// Whether `id` is what-react's src/<name> (any copy of the package).
+function isWhatReactFile(id, name) {
+  const file = id.split('?')[0];
+  if (!file.endsWith(path.join('src', name))) return false;
+  let known = ownFiles.get(file);
   if (known === undefined) {
     try {
       known = JSON.parse(fs.readFileSync(path.join(path.dirname(path.dirname(file)), 'package.json'), 'utf8')).name === 'what-react';
     } catch {
       known = false;
     }
-    mixedFiles.set(file, known);
+    ownFiles.set(file, known);
   }
   return known;
 }
@@ -675,5 +692,6 @@ function isWhatReactMixed(importer) {
 const HYDRATABLE_OUTPUT = /^import\s*\{[^}]*\b_\$(?:claim|claimControl|componentVNode)\b[^}]*\}\s*from\s*['"]what-(?:framework|core)\/render['"]/m;
 const HYDRATE_ISLANDS = 'what-react/hydrate-islands';
 const CLAIM_ISLANDS = 'what-react/claim-islands';
+const MIXED_INSTALL = 'what-react/mixed';
 
 export default reactCompat;

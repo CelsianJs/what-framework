@@ -19,9 +19,8 @@ const { mixedApp } = await import('./_helpers/mixed-app.mjs');
 const { mount, flushSync, h, getDiagnostics, clearDiagnostics } = await import('what-core');
 const { createRoot } = await import('../src/dom.js');
 const { createElement } = await import('../src/index.js');
-const { analyzeModule, SVG_ATTR_NAMES, FOCUS_EVENTS } = await import('../src/translate.js');
+const { analyzeModule, FOCUS_EVENTS } = await import('../src/translate.js');
 const { FOCUS_PROPS } = await import('../src/translated.js');
-const { SVG_ATTR_MAP } = await import('../src/runtime.js');
 const babel = createRequire(createRequire(import.meta.url).resolve('what-compiler'))('@babel/core');
 const pk = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -451,8 +450,7 @@ export function Dom({ onOuter }) {
   assert.deepEqual([circle.getAttribute('stroke-width'), circle.getAttribute('fill-opacity')], ['2', '0.5']);
 });
 
-test('translate mode renames the SVG props what-react writes, and no others', () => {
-  assert.deepEqual(SVG_ATTR_NAMES, SVG_ATTR_MAP);
+test('translate mode bubbles the focus props what-react writes, and no others', () => {
   assert.deepEqual(FOCUS_EVENTS, FOCUS_PROPS);
 });
 

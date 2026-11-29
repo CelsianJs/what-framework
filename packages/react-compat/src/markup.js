@@ -6,7 +6,7 @@
  * (vite-plugin.js stubs it out of a client build).
  */
 
-import { SVG_ATTR_MAP } from './runtime.js';
+import { SVG_ATTR_MAP } from './svg-attrs.js';
 
 // --- Attributes ---
 

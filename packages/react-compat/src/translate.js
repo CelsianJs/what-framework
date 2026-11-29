@@ -43,13 +43,10 @@
  * an interval) while those values are not in its deps.
  */
 
-// React's camelCase SVG props and the SVG attribute each writes: runtime.js
-// SVG_ATTR_MAP, which the plugin cannot load in Node (test/translate.test.js
-// checks the two agree).
-export const SVG_ATTR_NAMES = { tabIndex: 'tabindex' };
-for (const name of ('strokeWidth strokeDasharray strokeDashoffset strokeLinecap strokeLinejoin strokeMiterlimit strokeOpacity fillOpacity fillRule clipPath clipRule stopColor stopOpacity textAnchor dominantBaseline alignmentBaseline baselineShift colorInterpolation colorInterpolationFilters floodColor floodOpacity letterSpacing wordSpacing pointerEvents shapeRendering vectorEffect paintOrder markerStart markerMid markerEnd fontSize fontFamily fontWeight fontStyle fontVariant fontStretch textRendering imageRendering writingMode lightingColor').split(' ')) {
-  SVG_ATTR_NAMES[name] = name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
-}
+import { SVG_ATTR_MAP } from './svg-attrs.js';
+
+// The module translated code imports its runtime from (translated.js).
+export const TRANSLATED_MODULE = 'what-react/translated';
 
 // Hooks of React this mode translates, by what they become.
 const STATE_HOOKS = new Set(['useState', 'useReducer']);
@@ -691,15 +688,17 @@ export function translateModule(babel, programPath, verdicts, use) {
     // server renderer and hydration.
     const props = fnPath.node.params[0];
     const self = t.identifier(verdict.name);
-    fnPath.get('body').unshiftContainer('body', t.ifStatement(t.callExpression(use('_$inReact', 'what-react/mixed'), [self]),
-      t.returnStatement(t.callExpression(use('_$renderNative', 'what-react/mixed'), [t.identifier(verdict.name), t.identifier(props.name)]))));
+    fnPath.get('body').unshiftContainer('body', t.ifStatement(t.callExpression(use('_$inReact', TRANSLATED_MODULE), [self]),
+      t.returnStatement(t.callExpression(use('_$renderNative', TRANSLATED_MODULE), [t.identifier(verdict.name), t.identifier(props.name)]))));
     if (fnPath.isFunctionDeclaration()) {
       // Hoisted, as it was: marked before the module's code runs.
-      marks.push(t.expressionStatement(t.callExpression(use('_$translated', 'what-react/mixed'), [t.identifier(verdict.name)])));
+      marks.push(t.expressionStatement(t.callExpression(use('_$translated', TRANSLATED_MODULE), [t.identifier(verdict.name)])));
     } else {
       // `memo(Row)`: a native component renders once, so memo() has nothing
-      // to skip.
-      (verdict.memo ?? fnPath).replaceWith(t.callExpression(use('_$translated', 'what-react/mixed'), [fnPath.node]));
+      // to skip. Pure: a bundle leaves out one nothing reads.
+      const mark = t.callExpression(use('_$translated', TRANSLATED_MODULE), [fnPath.node]);
+      t.addComment(mark, 'leading', '#__PURE__');
+      (verdict.memo ?? fnPath).replaceWith(mark);
     }
   }
   if (marks.length > 0) {
@@ -920,7 +919,7 @@ function translateFunction(t, fn, kind, env) {
           const own = uid(second.name);
           d.node.id.elements[1] = own;
           d.parentPath.insertAfter(t.variableDeclaration('const', [t.variableDeclarator(t.identifier(second.name),
-            t.callExpression(use('_$dispatch', 'what-react/mixed'), [t.identifier(own.name)]))]));
+            t.callExpression(use('_$dispatch', TRANSLATED_MODULE), [t.identifier(own.name)]))]));
           scope.crawl();
         }
         return;
@@ -933,7 +932,7 @@ function translateFunction(t, fn, kind, env) {
         (d ? d.parentPath : call.parentPath).remove();
         return;
       case 'useContext': {
-        const read = t.callExpression(use('_$context', 'what-react/mixed'), [args[0]]);
+        const read = t.callExpression(use('_$context', TRANSLATED_MODULE), [args[0]]);
         if (t.isIdentifier(d.node.id)) {
           call.replaceWith(computed(read));
           values.set(d.node.id.name, accessor(d.node.id.name));
@@ -946,7 +945,7 @@ function translateFunction(t, fn, kind, env) {
         const fnArg = call.get('arguments.0');
         if (fnArg.isFunction()) roles.set(fnArg.node, 'R');
         const memo = args[1] === undefined ? fnArg.node
-          : t.callExpression(use('_$memo', 'what-react/mixed'), [fnArg.node, depsThunk(args[1])]);
+          : t.callExpression(use('_$memo', TRANSLATED_MODULE), [fnArg.node, depsThunk(args[1])]);
         if (t.isIdentifier(d.node.id)) {
           call.replaceWith(computed(memo));
           values.set(d.node.id.name, accessor(d.node.id.name));
@@ -967,7 +966,7 @@ function translateFunction(t, fn, kind, env) {
         const make = t.arrowFunctionExpression([], fnArg.node);
         roles.set(make, 'C');
         if (t.isFunction(fnArg.node)) roles.set(fnArg.node, 'inner');
-        call.replaceWith(t.callExpression(use('_$callback', 'what-react/mixed'), [make, depsThunk(args[1])]));
+        call.replaceWith(t.callExpression(use('_$callback', TRANSLATED_MODULE), [make, depsThunk(args[1])]));
         return;
       }
       case 'useEffect':
@@ -975,7 +974,7 @@ function translateFunction(t, fn, kind, env) {
         const fnArg = call.get('arguments.0');
         if (fnArg.isFunction()) roles.set(fnArg.node, 'C');
         const deps = args[1] === undefined ? [] : t.isArrayExpression(args[1]) && args[1].elements.length === 0 ? [t.nullLiteral()] : [depsThunk(args[1])];
-        call.replaceWith(t.callExpression(use('_$effect', 'what-react/mixed'), [fnArg.node, ...deps]));
+        call.replaceWith(t.callExpression(use('_$effect', TRANSLATED_MODULE), [fnArg.node, ...deps]));
         return;
       }
       default:
@@ -1148,17 +1147,17 @@ function translateFunction(t, fn, kind, env) {
     JSXSpreadAttribute(p) {
       const el = p.parentPath;
       if (!t.isJSXIdentifier(el.node.name) || !/^[a-z]/.test(el.node.name.name)) return;
-      p.node.argument = t.callExpression(use('_$hostProps', 'what-react/mixed'), inSvg(t, el) ? [p.node.argument, t.booleanLiteral(true)] : [p.node.argument]);
+      p.node.argument = t.callExpression(use('_$hostProps', TRANSLATED_MODULE), inSvg(t, el) ? [p.node.argument, t.booleanLiteral(true)] : [p.node.argument]);
     },
     JSXAttribute(p) {
       const el = p.parentPath;
       if (!t.isJSXIdentifier(el.node.name) || !/^[a-z]/.test(el.node.name.name)) return;
       // React's camelCase SVG prop is the SVG attribute (`strokeWidth` is stroke-width).
-      if (t.isJSXIdentifier(p.node.name) && Object.hasOwn(SVG_ATTR_NAMES, p.node.name.name) && inSvg(t, el)) {
-        p.node.name = t.jsxIdentifier(SVG_ATTR_NAMES[p.node.name.name]);
+      if (t.isJSXIdentifier(p.node.name) && Object.hasOwn(SVG_ATTR_MAP, p.node.name.name) && inSvg(t, el)) {
+        p.node.name = t.jsxIdentifier(SVG_ATTR_MAP[p.node.name.name]);
       }
       if (t.isJSXIdentifier(p.node.name, { name: 'ref' }) && t.isJSXExpressionContainer(p.node.value) && !t.isJSXEmptyExpression(p.node.value.expression)) {
-        p.node.value.expression = t.callExpression(use('_$ref', 'what-react/mixed'), [p.node.value.expression]);
+        p.node.value.expression = t.callExpression(use('_$ref', TRANSLATED_MODULE), [p.node.value.expression]);
         return;
       }
       if (t.isJSXIdentifier(p.node.name) && /^on[A-Z]/.test(p.node.name.name) && t.isJSXExpressionContainer(p.node.value)) {
@@ -1169,16 +1168,16 @@ function translateFunction(t, fn, kind, env) {
         const focus = FOCUS_EVENTS[p.node.name.name];
         if (focus !== undefined) {
           p.node.name = t.jsxIdentifier(focus[0]);
-          p.node.value.expression = t.callExpression(use('_$handler', 'what-react/mixed'), [handler, t.stringLiteral(focus[1])]);
+          p.node.value.expression = t.callExpression(use('_$handler', TRANSLATED_MODULE), [handler, t.stringLiteral(focus[1])]);
         } else if (handsEventOn(t, handler)) {
-          p.node.value.expression = t.callExpression(use('_$handler', 'what-react/mixed'), [handler]);
+          p.node.value.expression = t.callExpression(use('_$handler', TRANSLATED_MODULE), [handler]);
         }
         return;
       }
       if (!t.isJSXIdentifier(p.node.name, { name: 'style' })) return;
       const value = p.node.value;
       if (!t.isJSXExpressionContainer(value) || t.isStringLiteral(value.expression) || t.isTemplateLiteral(value.expression)) return;
-      value.expression = t.callExpression(use('_$style', 'what-react/mixed'), [value.expression]);
+      value.expression = t.callExpression(use('_$style', TRANSLATED_MODULE), [value.expression]);
     },
   });
   scope.crawl();

@@ -271,6 +271,26 @@ translated component throws inside a React tree goes to the React error
 boundary above, and React's `flushSync` shows a native component's new
 props before it returns.
 
+**The root.** In an entry, `createRoot(el).render(<App />)` whose `App` is a
+component translate mode made native (the file's own or an imported one),
+or a native component, mounts `App` as native What mounts a component:
+React's root would only hand it to its native leaf. The entry then imports
+nothing of what-react's runtime, so an app whose components all translated
+ships native What and translate mode's few helpers (`what-react/translated`,
+under 1 kB gzip). `ReactDOM.createRoot(el)`, `const root = createRoot(el);
+root.render(<App />)` with `root` used nowhere else, and `<StrictMode>`
+around the element mount natively too. A root given options
+(`createRoot(el, { identifierPrefix })`), one the app holds and uses again
+(`root.unmount()`, a second `render`), one written inside a function or a
+block, and one whose element is anything else (a component that stays
+React, a host element, two children of `<StrictMode>`) stay React's, and so
+does `hydrateRoot()`. A React component in the translated tree (a package's
+component, one kept on what-react, a React context's provider, a `lazy()`
+route) is an island: it brings what-react's runtime into the bundle and
+renders by React's rules, as in a native file. React code the plugin does
+not compile (a `.js` file's `createRoot(el).render(createElement(App))`)
+renders a translated component natively as well.
+
 What keeps a component on what-react, and the reason a development build
 reports for it (`ERR_NOT_TRANSLATED` with the construct's location, on the
 page and in `what_errors`):
@@ -306,7 +326,10 @@ mode, against 1.44 for native What with a component per row, 1.33 for
 native What with the rows inline, 3.32 on what-react and 5.53 on React 19
 (`node build-all.mjs && node bench.mjs --throttle 1 vanilla what what-rows
 react react-compat react-translate` in `benchmark/krausest`; a loaded
-machine moves each figure by about a tenth).
+machine moves each figure by about a tenth). Its bundle is 13.1 kB gzip in
+translate mode, every component translated and its root mounted natively,
+against 12.6 kB for native What with a component per row, 21.4 kB on
+what-react and 61.4 kB with React 19 (2026-11-29, `node build-all.mjs`).
 
 What is not the same as React:
 
@@ -339,12 +362,24 @@ What is not the same as React:
   render, with `null` and then the element.
 - In the dev server an edit to a file that has translated components
   reloads the page (Fast Refresh is for React files that translate
-  nothing).
+  nothing). An edit that makes a component translate, or stay React,
+  compiles the page's modules again, so the files that import it render it
+  the new way.
 - A component exported as `export default () => …` or
   `export default function () {}` has no name: it is not translated.
+- A root that mounts natively has no React root around the tree: the
+  passive effects another React root has pending do not run before it
+  mounts, as they do before a React root renders.
+- A translated component a file declares with `function` is in the bundle
+  even where nothing renders it: it is marked when the module runs, and
+  what its JSX holds comes with it (an island in it brings what-react's
+  runtime). One written `const Row = memo(function Row() {…})` is left out
+  where nothing reads it.
 
 Tests: `test/translate.test.js` (the rules above, kept components and their
 reasons, both directions, server rendering and hydration),
+`test/translate-root.test.js` and `test/translate-root-build.test.js` (the
+root, in Vite builds and the dev server too),
 `test/matrix-browser.mjs --translate` (the 40 package fixtures with their
 own components translated).
 

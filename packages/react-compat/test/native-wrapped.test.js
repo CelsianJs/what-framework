@@ -25,7 +25,8 @@ const { h, signal, flushSync, getDiagnostics, clearDiagnostics } = await import(
 const { hydrate } = await import(path.join(pk, 'core/src/render.js'));
 const React = await import('../src/index.js');
 const { createRoot } = await import('../src/dom.js');
-const { ReactIsland, native, nativeValue, nativeRef, _$translated, _$inReact, _$renderNative, _hydrateIslands } = await import('../src/mixed.js');
+const { ReactIsland, native, nativeValue, nativeRef, _hydrateIslands } = await import('../src/mixed.js');
+const { _$translated, _$inReact, _$renderNative } = await import('../src/translated.js');
 const { createElement: e, memo, forwardRef, useState, startTransition, act } = React;
 
 _hydrateIslands();

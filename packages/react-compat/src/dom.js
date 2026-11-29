@@ -18,24 +18,12 @@ import {
   claim,
 } from './runtime.js';
 import { flushSync as whatFlushSync } from 'what-core';
-import { _thrownMessage, __DEV__ } from 'what-core/internal';
 import { useFormStatus, useActionState, _islandIds } from './hooks.js';
 import { createElement } from './index.js';
 import { claimRoot } from './hydrate.js';
+import { rootContainer } from './host.js';
 
 // ---- createRoot (React 18) ----
-
-// A root renders into a DOM element; anything else is a coded error naming
-// the function called, worded as mount() and hydrate() word it in
-// development (what-core dom.js _mountTarget).
-function rootContainer(container, fn) {
-  if (container == null || typeof container.nodeType !== 'number') {
-    throw Object.assign(new Error(__DEV__
-      ? _thrownMessage('ERR_MOUNT_TARGET_MISSING', `${fn}() got no container element: it was ${String(container)}`)
-      : `[what] ${fn}() got no container element: it was ${String(container)}`), { code: 'ERR_MOUNT_TARGET_MISSING' });
-  }
-  return container;
-}
 
 // One root per handle (runtime.js _createRoot): render() and unmount() go
 // as React's updateContainer schedules them.

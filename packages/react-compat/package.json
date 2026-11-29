@@ -6,7 +6,8 @@
   "sideEffects": [
     "./src/hydrate-islands.js",
     "./src/claim-islands.js",
-    "./src/class.js"
+    "./src/class.js",
+    "./src/mixed-translate.js"
   ],
   "main": "src/index.js",
   "types": "index.d.ts",

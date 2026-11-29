@@ -15,7 +15,8 @@ It is used two ways:
   `reactCompat({ translate: true })` also compiles the components of your
   React files as native What components where they behave as React's, and
   keeps the others on what-react, per component (MIXED.md, "Translate
-  mode").
+  mode"); a React root whose element translated mounts it natively, so an
+  app whose components all translate carries no what-react runtime.
 - **Full compat** (`reactCompat()` alone): every JSX file is React code and
   the whole app runs on what-react.
 

@@ -40,8 +40,8 @@ node bench.mjs --throttle 1 what what-rows solid solid-rows solid2 solid2-rows
 built as a React file of a What app is: what-react's Vite plugin beside
 what-compiler (`plugins: [what(), reactCompat()]`), so it runs on
 what-react, and with `reactCompat({ translate: true })`, where its
-components compile to native What components (packages/react-compat/MIXED.md,
-"Translate mode"). Both resolve what and what-react to the repo's sources,
+components compile to native What components and its `createRoot(…).render()`
+mounts them natively (packages/react-compat/MIXED.md, "Translate mode"). Both resolve what and what-react to the repo's sources,
 and `bench.mjs` refuses either build if it bundles React. They are built
 with the rest and run only when named:
 

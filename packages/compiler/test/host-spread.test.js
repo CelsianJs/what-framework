@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { transformSync } from '@babel/core';
 import babelPlugin from '../src/babel-plugin.js';
 
-const IMPORT = "import { _$hostProps as _hostProps } from 'what-react/mixed';\n";
+const IMPORT = "import { _$hostProps as _hostProps } from 'what-react/translated';\n";
 
 const babel = (code, plugins, parserPlugins = ['jsx']) => transformSync(code, {
   filename: '/app/App.jsx', configFile: false, babelrc: false, parserOpts: { plugins: parserPlugins }, plugins,
@@ -66,7 +66,7 @@ for (const [name, source] of SPREADS) {
   }
 }
 
-test('only what-react/mixed\'s _$hostProps is taken for it', () => {
+test('only what-react/translated\'s _$hostProps is taken for it', () => {
   const other = "import { _$hostProps as _hostProps } from './mine.js';\nfunction A({ x, ...rest }) { return <div {..._hostProps(rest)} />; }\n";
   // A call of anything else is a call: read again, and its children not placed.
   assert.doesNotMatch(compile(other, {}), /_\$place\(rest/);

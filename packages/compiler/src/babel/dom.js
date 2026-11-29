@@ -1960,7 +1960,7 @@ function transformComponentFineGrained(path, state) {
   // And one whose every component is a plain function imports the call that
   // does not look for a class component.
   const scope = path.scope ?? state.file?.path?.scope;
-  const plain = isPlainFunctionComponent(scope, openingElement.name);
+  const plain = isPlainFunctionComponent(scope, openingElement.name, state.translatedMarks);
   if (!plain) state.classComponents = true;
   // A tag held in a binding can name a form field (render.js tagComponent).
   const holdsTag = !plain && mayHoldTag(scope, openingElement.name);
@@ -3207,7 +3207,7 @@ const FRAMEWORK_SOURCES = new Set(['what-framework', 'what-core', 'what-framewor
 // only in JSX (so nothing can give its prototype a render()), and a component
 // imported from what-framework. In every case the binding is never
 // reassigned.
-function isPlainFunctionComponent(scope, name) {
+function isPlainFunctionComponent(scope, name, marks) {
   if (!t.isJSXIdentifier(name) || scope == null) return false;
   const binding = scope.getBinding(name.name);
   if (!binding || !binding.constant) return false;
@@ -3215,10 +3215,17 @@ function isPlainFunctionComponent(scope, name) {
   if (binding.kind === 'module') {
     return t.isImportSpecifier(decl.node) && FRAMEWORK_SOURCES.has(decl.parent.source.value);
   }
+  // A call of what-react translate mode's marks (babel-plugin.js
+  // TRANSLATED_MARKS) on the function: `_$translated(function Row() {…})`,
+  // `_$translated(App)`, `_$inReact(App)`.
+  const marked = (node) => t.isCallExpression(node) && t.isIdentifier(node.callee) && marks.has(node.callee.name);
   /** @type {any} */
   let fn = null;
   if (t.isFunctionDeclaration(decl.node)) fn = decl.node;
-  else if (t.isVariableDeclarator(decl.node) && (t.isArrowFunctionExpression(decl.node.init) || t.isFunctionExpression(decl.node.init))) fn = decl.node.init;
+  else if (t.isVariableDeclarator(decl.node)) {
+    const init = marked(decl.node.init) && decl.node.init.arguments.length === 1 ? decl.node.init.arguments[0] : decl.node.init;
+    if (t.isArrowFunctionExpression(init) || t.isFunctionExpression(init)) fn = init;
+  }
   if (fn === null || fn.async || fn.generator) return false;
   if (t.isArrowFunctionExpression(fn)) return true;
   // Another module could give an exported function a prototype with render().
@@ -3227,7 +3234,8 @@ function isPlainFunctionComponent(scope, name) {
   // A component call this compiler wrote is a tag too: Babel counts its
   // reference once the call stands in a function a later lowering made (the
   // element of a branch's arm, a key's build: render.js _$keyed).
-  return binding.referencePaths.every((ref) => ref.node._whatTag === true || t.isJSXOpeningElement(ref.parent) || t.isJSXClosingElement(ref.parent));
+  return binding.referencePaths.every((ref) => ref.node._whatTag === true || t.isJSXOpeningElement(ref.parent) || t.isJSXClosingElement(ref.parent)
+    || (ref.listKey === 'arguments' && marked(ref.parent)));
 }
 
 // Whether a component tag may hold a string at run time (a tag held in a

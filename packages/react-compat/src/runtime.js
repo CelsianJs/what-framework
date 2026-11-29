@@ -43,21 +43,8 @@ import { untrack, effect, runWithOwner, getOwner, mount as whatMount, onCleanup 
 import { isVNode, _contextOf, isHydrating, _claimRegion, _afterWalk, _devHoldsState, __DEV__ } from 'what-core/internal';
 import { _$outside, _$componentVNode } from 'what-core/render';
 import { registerEventHost, forgetHost, registerPortal, unregisterPortal, setEvent, listenForChange, listenForSubmit } from './events.js';
-
-/**
- * The key a native What subtree finds its compat host under (what-core
- * context): the compat instance it renders inside, set by a native component
- * that a React tree renders (mixed.js). A React island or a bridged compat
- * component created in that subtree takes the host as its parent, so React
- * context, Suspense and error boundaries reach across the native layer.
- */
-export const HOST = Symbol.for('what-react.host');
-
-/** The compat instance the current native code renders inside, or null. */
-export function _hostInstance() {
-  const map = _contextOf(HOST);
-  return map === null ? null : map.get(HOST) ?? null;
-}
+import { _hostInstance, _effectError } from './host.js';
+import { SVG_ATTR_MAP } from './svg-attrs.js';
 
 // ---- VNode kinds ----
 export const KIND_HOLE = 0;      // null / undefined / boolean / '': keeps its slot, no DOM node (see mountHole)
@@ -837,18 +824,6 @@ function flushInsertionQueue() {
   } finally {
     effectDepth--;
   }
-}
-
-// An error thrown by an effect goes to the nearest error boundary above the
-// component, as a render error does; with none, it is logged. (Also an
-// effect of a translated component below `inst`: translated.js _$effect.)
-export function _effectError(inst, error) {
-  let handler = inst.parent;
-  while (handler && !handler._errorHandler) handler = handler.parent;
-  if (handler) {
-    try { handler._errorHandler(error, inst); return; } catch (e) { error = e; }
-  }
-  console.error('[what-react] effect error:', error);
 }
 
 /**
@@ -1711,18 +1686,6 @@ function targetMode(target) {
   if (!target) return false;
   const ns = target.namespaceURI;
   return ns === SVG_NS ? target.tagName !== 'foreignObject' : ns === MATH_NS && MATH;
-}
-
-// camelCase React SVG prop → correct kebab/colon SVG attribute name.
-// Covers the presentation/text/clip attributes charting libs (recharts) emit,
-// and the font and rendering attributes recharts puts on <text>, axes, ticks
-// and legends: each is its camelCase name in kebab case. SVG keeps an
-// attribute's case, and only lowercase `tabindex` makes an SVG element
-// focusable (recharts' surface takes tabIndex).
-/** @type {Record<string, string>} */
-export const SVG_ATTR_MAP = { tabIndex: 'tabindex' };
-for (const name of ('strokeWidth strokeDasharray strokeDashoffset strokeLinecap strokeLinejoin strokeMiterlimit strokeOpacity fillOpacity fillRule clipPath clipRule stopColor stopOpacity textAnchor dominantBaseline alignmentBaseline baselineShift colorInterpolation colorInterpolationFilters floodColor floodOpacity letterSpacing wordSpacing pointerEvents shapeRendering vectorEffect paintOrder markerStart markerMid markerEnd fontSize fontFamily fontWeight fontStyle fontVariant fontStretch textRendering imageRendering writingMode lightingColor').split(' ')) {
-  SVG_ATTR_MAP[name] = name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 }
 
 // The text of an element whose children are one string or number, or null.

@@ -25,10 +25,11 @@ import { isVNode, _provide, isHydrating, _claimRegion, _placedNamespace, _svgOnl
 import { _$createComponent, _installVNodeRuntime, _installForeignRows, _$childrenChanged, _setForeignComponent, _delegatedWalk } from 'what-core/render';
 import { createElement as element, Fragment } from './index.js';
 import {
-  HOST, _island, _claimIsland, _setIslandClaim, _getCurrentInstance, _outsideRender, runInCommit, _flushUnmounted, _nativeBuilder, nativeType,
-  _vnodeIsland, renderInstance, _flushPendingPassive, _mountMarked, _flushWithin, unmountIsland, _hostInstance, _commitPlaced, _whenCommitted,
+  _island, _claimIsland, _setIslandClaim, _getCurrentInstance, _outsideRender, runInCommit, _flushUnmounted, _nativeBuilder, nativeType,
+  _vnodeIsland, renderInstance, _flushPendingPassive, _mountMarked, _flushWithin, unmountIsland, _commitPlaced, _whenCommitted,
   _adoptIsland, _childPlaces, _setPlaces, SVG_NS, MATH_NS, MATH,
 } from './runtime.js';
+import { HOST, _hostInstance } from './host.js';
 import { serverIsland } from './server.js';
 import { installIslandHydration, unwrapRows, unwrapSlot } from './hydrate.js';
 import { tree, slotTree } from './tree-id.js';
@@ -40,7 +41,6 @@ import { _setNativeWalk } from './events.js';
 // tag.
 export const createElement = element;
 export { Fragment };
-export { _$effect, _$memo, _$callback, _$context, _$style, _$handler, _$ref, _$hostProps, _$dispatch } from './translated.js';
 
 /**
  * Hydrating islands by adopting the server's HTML: an island takes the
@@ -359,31 +359,22 @@ function withRef(props, ref) {
 const asTheyAre = new WeakSet();
 
 /**
- * A component translate mode made native (translate.js): marked as native,
- * so React code that renders it (an element of it, by value, on the server
- * and while hydrating) mounts it once, as native() mounts a component.
- * @template {Function} T
- * @param {T} Comp
- * @returns {T}
- */
-export function _$translated(Comp) {
-  /** @type {any} */ (Comp)._whatNative = Comp;
-  return Comp;
-}
-
-/**
- * The first statement of a translated component: whether what-react is
- * rendering it as a React component (an element of it in a React tree), in
- * which case it returns _$renderNative(Comp, props), its native leaf.
+ * Whether what-react is rendering the component translate mode made native
+ * `Comp` as a React component now (an element of it in a React tree): what
+ * translated.js _$inReact asks, in translate mode (mixed-translate.js).
  * @param {Function} Comp
  */
-export function _$inReact(Comp) {
+export function _rendersTranslated(Comp) {
   const inst = _getCurrentInstance();
   return inst !== null && rendersAs(inst.type, Comp);
 }
 
-/** @param {Function} Comp @param {any} props */
-export function _$renderNative(Comp, props) {
+/**
+ * The native leaf of the translated component `Comp` that what-react is
+ * rendering, as native() renders one (translated.js _$renderNative).
+ * @param {Function} Comp @param {any} props
+ */
+export function _renderTranslated(Comp, props) {
   return renderNative(_getCurrentInstance(), Comp, props);
 }
 

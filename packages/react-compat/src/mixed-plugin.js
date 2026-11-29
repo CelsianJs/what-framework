@@ -26,7 +26,7 @@ import { createRequire } from 'node:module';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { addRefresh } from './refresh-transform.js';
-import { analyzeModule, translateModule } from './translate.js';
+import { analyzeModule, translateModule, TRANSLATED_MODULE } from './translate.js';
 
 const MIXED_MODULE = 'what-react/mixed';
 // what-compiler leaves a module carrying this alone: its JSX is already lowered.
@@ -604,6 +604,111 @@ function markReactFunctions(babel, programPath, verdicts) {
   }
 }
 
+const ROOT_SOURCES = new Set(['react-dom/client', 'react-dom']);
+
+/**
+ * Translate mode: a React root whose element is native code mounts it as
+ * native What mounts a component. In `createRoot(el).render(<App />)`, with
+ * `App` a component the file translated or one it imports from native code,
+ * React's root would only hand `App` to its native leaf: the statement
+ * becomes `_$root(el).render(<App />)` (translated.js), whose JSX is native,
+ * so a program whose components all translated carries none of what-react's
+ * runtime. Also `ReactDOM.createRoot(el)`, `const root = createRoot(el);
+ * root.render(…)` where nothing else uses `root`, and `<StrictMode>` around
+ * the element: what-react's StrictMode checks the React components of its
+ * tree, and a React root does not reach those inside native code, so it has
+ * nothing to check there. A root given options, held, rendered again or
+ * unmounted stays React's. `isNative(name)`: whether the module binding
+ * `name` is such a component. Returns the render calls, whose JSX is native.
+ */
+function nativeRoots(babel, programPath, isNative, use) {
+  const t = babel.types;
+  const createRoots = new Set();
+  const domObjects = new Set();
+  const stricts = new Set();
+  const reactObjects = new Set();
+  for (const node of programPath.node.body) {
+    if (!t.isImportDeclaration(node) || node.importKind === 'type') continue;
+    const source = node.source.value;
+    for (const s of node.specifiers) {
+      if (s.importKind === 'type') continue;
+      const named = t.isImportSpecifier(s) ? (s.imported.name ?? s.imported.value) : null;
+      if (ROOT_SOURCES.has(source)) {
+        if (named === 'createRoot') createRoots.add(s.local.name);
+        else if (named === null) domObjects.add(s.local.name);
+      } else if (source === 'react') {
+        if (named === 'StrictMode') stricts.add(s.local.name);
+        else if (named === null) reactObjects.add(s.local.name);
+      }
+    }
+  }
+  if (createRoots.size === 0 && domObjects.size === 0) return [];
+  const imported = [...createRoots, ...domObjects, ...stricts, ...reactObjects];
+  const readBefore = new Set(imported.filter((name) => programPath.scope.getBinding(name)?.referenced));
+  const onObject = (node, objects, name) => t.isMemberExpression(node) && !node.computed && t.isIdentifier(node.object)
+    && objects.has(node.object.name) && t.isIdentifier(node.property, { name });
+  // `createRoot(el)`: a container and no options.
+  const isCreateRoot = (node) => t.isCallExpression(node) && node.arguments.length === 1 && t.isExpression(node.arguments[0])
+    && ((t.isIdentifier(node.callee) && createRoots.has(node.callee.name)) || onObject(node.callee, domObjects, 'createRoot'));
+  const isStrict = (name) => (t.isJSXIdentifier(name) && stricts.has(name.name))
+    || (t.isJSXMemberExpression(name) && t.isJSXIdentifier(name.object) && reactObjects.has(name.object.name) && name.property.name === 'StrictMode');
+  const isBlank = (child) => t.isJSXText(child) && child.value.trim() === '';
+  // The element `<X />` of `.render(<X />)` (inside one `<StrictMode>`, with
+  // nothing else in it), or null where X is not native.
+  const rootElement = (arg) => {
+    if (!t.isJSXElement(arg)) return null;
+    let el = arg;
+    if (isStrict(el.openingElement.name)) {
+      const kids = el.children.filter((c) => !isBlank(c));
+      if (el.openingElement.attributes.length > 0 || kids.length !== 1 || !t.isJSXElement(kids[0])) return null;
+      el = kids[0];
+    }
+    const name = el.openingElement.name;
+    return t.isJSXIdentifier(name) && isNative(name.name) ? el : null;
+  };
+  // `.render(<X />)` on a root: one argument, the element.
+  const renderOf = (node) => (t.isCallExpression(node) && t.isMemberExpression(node.callee) && !node.callee.computed
+    && t.isIdentifier(node.callee.property, { name: 'render' }) && node.arguments.length === 1 ? node : null);
+  const native = [];
+  const mountNatively = (render, rootCall) => {
+    const el = rootElement(render.arguments[0]);
+    if (el === null) return;
+    rootCall.callee = use('_$root', TRANSLATED_MODULE);
+    render.arguments[0] = el;
+    native.push(render);
+  };
+  for (const stmt of programPath.get('body')) {
+    if (stmt.isExpressionStatement()) {
+      // createRoot(el).render(<App />)
+      const render = renderOf(stmt.node.expression);
+      if (render !== null && isCreateRoot(render.callee.object)) mountNatively(render, render.callee.object);
+    } else if (stmt.isVariableDeclaration() && stmt.node.declarations.length === 1) {
+      // const root = createRoot(el); root.render(<App />);
+      const decl = stmt.node.declarations[0];
+      if (!t.isIdentifier(decl.id) || !isCreateRoot(decl.init)) continue;
+      const binding = programPath.scope.getBinding(decl.id.name);
+      if (!binding || !binding.constant || binding.referencePaths.length !== 1) continue;
+      const member = binding.referencePaths[0].parentPath;
+      const call = member.parentPath;
+      const render = member.isMemberExpression({ object: binding.referencePaths[0].node }) ? renderOf(call.node) : null;
+      if (render !== null && render.callee === member.node && call.parentPath.isExpressionStatement() && call.parentPath.parentPath.isProgram()) {
+        mountNatively(render, decl.init);
+      }
+    }
+  }
+  if (native.length > 0) {
+    // The imports nothing reads now (createRoot, StrictMode) go with them.
+    programPath.scope.crawl();
+    const unread = new Set([...readBefore].filter((name) => !programPath.scope.getBinding(name)?.referenced));
+    for (const stmt of programPath.get('body')) {
+      if (!stmt.isImportDeclaration() || !stmt.node.specifiers.some((s) => unread.has(s.local.name))) continue;
+      for (const s of stmt.get('specifiers')) if (unread.has(s.node.local.name)) s.remove();
+      if (stmt.node.specifiers.length === 0) stmt.remove();
+    }
+  }
+  return native;
+}
+
 /**
  * Whether translate mode applies to `file`: `translate` is true, or names it
  * (path prefixes from the root, RegExps or functions, as the `react` option).
@@ -945,6 +1050,8 @@ export function mixedJsx(options = {}) {
   const signatures = new Map();
   /** @type {Map<string, boolean>} Whether each file was a React file when it was last compiled. */
   const kinds = new Map();
+  /** @type {Map<string, string>} The components translate mode made native in each file when it was last compiled. */
+  const translatedIn = new Map();
   let serving = false;
   // A development build: translate mode reports the components it keeps on
   // what-react (ERR_NOT_TRANSLATED).
@@ -1087,8 +1194,9 @@ export function mixedJsx(options = {}) {
         filename: file, configFile: false, babelrc: false, sourceType: 'module',
         parserOpts: { plugins: parserPlugins(file) },
       });
-      /** @type {{ components: Set<string>, scopes: Set<any> } | null} */
-      let translated = null;
+      // The code of the file that is native: its translated components, and
+      // a React root it mounts natively (nativeRoots).
+      const nativeScopes = new Set();
       /** @type {Map<string, Map<string, any>>} what the translated code imports: module → name → local */
       const imports = new Map();
       /** @type {any[]} */
@@ -1105,11 +1213,20 @@ export function mixedJsx(options = {}) {
           if (local === undefined) names.set(name, local = programPath.scope.generateUidIdentifier(name.startsWith('_$') ? name.slice(2) : name));
           return t.identifier(local.name);
         };
-        for (const v of verdicts.values()) if (!v.ok && v.kind === 'component') kept.push(v);
-        if ([...verdicts.values()].some((v) => v.ok && v.kind === 'component')) {
-          // What stays React in the file: what-compiler leaves it alone.
-          markReactFunctions(babel, programPath, verdicts);
-          translated = translateModule(babel, programPath, verdicts, use);
+        const components = new Set();
+        for (const v of verdicts.values()) {
+          if (v.kind !== 'component') continue;
+          if (v.ok) components.add(v.name);
+          else kept.push(v);
+        }
+        translatedIn.set(file, [...components].sort().join(','));
+        const isNative = (name) => components.has(name) || nativeTags.has(name);
+        for (const render of nativeRoots(babel, programPath, isNative, use)) nativeScopes.add(render);
+        // What stays React in the file: what-compiler leaves it alone.
+        if (components.size > 0 || nativeScopes.size > 0) markReactFunctions(babel, programPath, verdicts);
+        if (components.size > 0) {
+          const translated = translateModule(babel, programPath, verdicts, use);
+          for (const scope of translated.scopes) nativeScopes.add(scope);
           // In translated code, a tag of the file that is not a translated
           // component is React code (it is a React file's); a translated one
           // is native, `memo()` of React's around it or not.
@@ -1120,7 +1237,9 @@ export function mixedJsx(options = {}) {
           }
         }
       }
-      lowerJsx(babel, own, { reactFile, reactTags, nativeTags, reactCalls, nativeValues, nativeScopes: translated?.scopes });
+      // A React file with native code in it is what-compiler's to compile.
+      const nativeCode = nativeScopes.size > 0;
+      lowerJsx(babel, own, { reactFile, reactTags, nativeTags, reactCalls, nativeValues, nativeScopes });
       if (imports.size > 0) {
         own.program.body.unshift(...[...imports].map(([from, names]) => t.importDeclaration(
           [...names].map(([name, local]) => t.importSpecifier(t.identifier(local.name), t.identifier(name))), t.stringLiteral(from))));
@@ -1140,7 +1259,7 @@ export function mixedJsx(options = {}) {
         own.program.body.push(t.expressionStatement(t.callExpression(t.identifier(report.name), [t.arrayExpression(records)])));
       }
       // A file translate mode made native is what-compiler's to hot-update.
-      if (reactFile && translated === null && refresh && !isServerTransform(this, opts)) {
+      if (reactFile && !nativeCode && refresh && !isServerTransform(this, opts)) {
         addRefresh(babel, own, { code, moduleId: path.relative(root, file).split(path.sep).join('/') });
       }
       // retainLines: each statement stays on its source line, so what-compiler's
@@ -1149,7 +1268,7 @@ export function mixedJsx(options = {}) {
         filename: id, configFile: false, babelrc: false, sourceMaps: true, cloneInputAst: false, retainLines: true,
         parserOpts: { plugins: parserPlugins(file) },
       });
-      return { code: reactFile && translated === null ? out.code + REACT_SOURCE_TAIL : out.code, map: out.map };
+      return { code: reactFile && !nativeCode ? out.code + REACT_SOURCE_TAIL : out.code, map: out.map };
     },
 
     async handleHotUpdate({ file, server }) {
@@ -1162,6 +1281,20 @@ export function mixedJsx(options = {}) {
       if (classifier.parseFile(file, code) === null) return;
       const prev = signatures.get(file);
       const next = classifier.signature(file, code);
+      // Translate mode: a component that translated and now stays React (or
+      // the other way) is rendered another way by the files that import it
+      // (an island or not, a React root or a native one): start over.
+      if (translatedIn.has(file)) {
+        const names = await classifier.fileIsReact(file, code) ? (await classifier.translation(file, code)).names : new Set();
+        if ([...names].sort().join(',') !== translatedIn.get(file)) {
+          signatures.set(file, next);
+          // Vite keeps a module's compiled code until that module changes:
+          // the page loads again with every module compiled again.
+          server.moduleGraph.invalidateAll();
+          server.ws.send({ type: 'full-reload' });
+          return [];
+        }
+      }
       if (next === prev) return;
       signatures.set(file, next);
       // A React file that stays one, exporting what it did: what the files

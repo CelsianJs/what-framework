@@ -1,15 +1,84 @@
 /**
  * What a React component translate mode made native calls (translate.js,
  * MIXED.md "Translate mode"): React's deps and context on What's engine.
- * Re-exported by what-react/mixed; an app that translates nothing does not
- * import them.
+ * what-react's Vite plugin resolves `what-react/translated` here; an app
+ * that translates nothing does not import it. Nothing here imports the
+ * runtime that renders React trees, so a program whose components all
+ * translated does not carry it: a program with a React tree loads
+ * what-react/mixed, which in translate mode installs how React code renders
+ * a translated component (mixed-translate.js).
  */
 
-import { signal, computed, effect, untrack, useEffect, onCleanup } from 'what-core';
+import { signal, computed, effect, untrack, useEffect, onCleanup, mount } from 'what-core';
 import { _contextOf } from 'what-core/internal';
 import { _$merge } from 'what-core/render';
-import { _hostInstance, _effectError, SVG_ATTR_MAP } from './runtime.js';
+import { _hostInstance, _effectError, rootContainer } from './host.js';
+import { SVG_ATTR_MAP } from './svg-attrs.js';
 import { unitless } from './markup.js';
+
+/**
+ * How React code renders a translated component (mixed-translate.js
+ * installs it): whether what-react is rendering `Comp` as a React component
+ * now (an element of it in a React tree), and its native leaf there.
+ * @type {{ renders: (Comp: Function) => boolean, render: (Comp: Function, props: any) => any } | null}
+ */
+let react = null;
+
+/** @internal mixed-translate.js */
+export function _setReactRender(renders, render) {
+  react = { renders, render };
+}
+
+/**
+ * A component translate mode made native (translate.js): marked as native,
+ * so React code that renders it (an element of it, by value, on the server
+ * and while hydrating) mounts it once, as mixed.js native() mounts a
+ * component.
+ * @template {Function} T
+ * @param {T} Comp
+ * @returns {T}
+ */
+export function _$translated(Comp) {
+  /** @type {any} */ (Comp)._whatNative = Comp;
+  return Comp;
+}
+
+/**
+ * The first statement of a translated component: whether what-react is
+ * rendering it as a React component (an element of it in a React tree), in
+ * which case it returns _$renderNative(Comp, props), its native leaf. Never
+ * in a program without a React tree.
+ * @param {Function} Comp
+ */
+export function _$inReact(Comp) {
+  return react !== null && react.renders(Comp);
+}
+
+/** @param {Function} Comp @param {any} props */
+export function _$renderNative(Comp, props) {
+  return /** @type {NonNullable<typeof react>} */ (react).render(Comp, props);
+}
+
+/**
+ * A React root translate mode mounts natively (mixed-plugin.js nativeRoots):
+ * `createRoot(container).render(<App />)` where `App` is native code. The
+ * container is checked as createRoot() checks it and emptied, as React's
+ * root empties it before it renders (`<App />` is built before render() is
+ * called: while it builds, and after an error it throws, the container is
+ * empty, as under React's root). render() mounts what the element built, as
+ * mount() does.
+ * @param {any} container
+ */
+export function _$root(container) {
+  rootContainer(container, 'createRoot');
+  if (container.nodeType === 9) container.documentElement?.remove();
+  else container.textContent = '';
+  return {
+    render(/** @type {any} */ node) {
+      mount(node, container);
+    },
+  };
+}
 
 // React's comparison of two deps arrays: the same length, each `Object.is`.
 function sameDeps(a, b) {

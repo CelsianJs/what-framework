@@ -63,6 +63,10 @@ import { isFrameworkModule } from './framework-files.js';
 // what-react already, and it re-renders by React's rules, so none of the
 // compiler's passes for components applies to it.
 const REACT_DIRECTIVE = 'what-react';
+// The calls of what-react/translated that mark a component translate mode
+// made native and hand it over when React code renders it: they leave it a
+// plain function (dom.js isPlainFunctionComponent).
+const TRANSLATED_MARKS = new Set(['_$translated', '_$inReact', '_$renderNative']);
 function isReactFunction(fnPath) {
   const body = fnPath.node.body;
   return t.isBlockStatement(body) && body.directives.some((d) => d.value.value === REACT_DIRECTIVE);
@@ -128,6 +132,9 @@ export default function whatBabelPlugin({ types }) {
           // what-react translate mode's spread through React's host rules
           // (common.js unwrapHostSpreads), by its local names.
           const hostProps = new Set();
+          // And the calls that mark and hand over a component it made native
+          // (dom.js isPlainFunctionComponent), by their local names.
+          state.translatedMarks = new Set();
           for (const node of path.node.body) {
             if (t.isImportDeclaration(node)) {
               const source = node.source.value;
@@ -147,7 +154,11 @@ export default function whatBabelPlugin({ types }) {
                   localName = spec.local.name;
                 }
 
-                if (localName && source === 'what-react/mixed' && t.isImportSpecifier(spec) && (spec.imported.name ?? spec.imported.value) === '_$hostProps') hostProps.add(localName);
+                if (localName && source === 'what-react/translated' && t.isImportSpecifier(spec)) {
+                  const imported = spec.imported.name ?? spec.imported.value;
+                  if (imported === '_$hostProps') hostProps.add(localName);
+                  else if (TRANSLATED_MARKS.has(imported)) state.translatedMarks.add(localName);
+                }
                 if (localName) {
                   // Mark as reactive if from a reactive source, or if the name
                   // matches use*/create* conventions (hooks/signal creators)
