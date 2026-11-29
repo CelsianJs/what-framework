@@ -20,6 +20,8 @@ installDOM('<!DOCTYPE html><html><body></body></html>');
 const { createRoot, signal } = await import('../src/reactive.js');
 const { useQuery, prefetchQuery, invalidateQueries, setQueryData, getQueryData, clearCache } = await import('../src/data.js');
 
+const { runWithServerContext } = await import('../src/server-context.js');
+
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 // A fetcher whose calls the test answers.
@@ -78,6 +80,14 @@ describe('overlapping fetches', () => {
     assert.equal(getQueryData('join:key'), 'joined');
     await new Promise((resolve) => setTimeout(resolve, 25));
     assert.equal(getQueryData('join:key'), undefined);
+  });
+
+  it('a request-scoped prefetch settling outside its server context needs no GC timer', async (t) => {
+    const timer = t.mock.method(globalThis, 'setTimeout');
+    const done = runWithServerContext({ resources: new Map() }, () =>
+      prefetchQuery('request-only', async () => 'loaded'));
+    assert.equal(await done, 'loaded');
+    assert.equal(timer.mock.callCount(), 0);
   });
 
   for (const state of ['cold', 'stale']) {

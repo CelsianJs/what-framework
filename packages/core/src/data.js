@@ -371,7 +371,11 @@ function watch(at, promise) {
 // The pending transport keeps this continuation until it answers. Read both
 // the entry and the sharing function through the link that kill() clears.
 function shareResult(at, result) {
-  return result.then((next) => at.f === null ? next : at.f.conf.share(valueOf(at.e), next));
+  return result.then((next) => {
+    if (at.f === null) return next;
+    const share = at.f.conf.share;
+    return share(valueOf(at.e), next);
+  });
 }
 
 function callFetcher(e, f) {
@@ -691,7 +695,9 @@ function release(e, o) {
 }
 
 function armGc(e) {
-  if (getServerContext() !== null || e.observers.size > 0 || e.dropped) return;
+  // A server flight can land outside its request context on hosts without
+  // async context storage. Only the page's own cache needs eviction timers.
+  if (e.cache !== clientCache[e.kind] || e.observers.size > 0 || e.dropped) return;
   if (e.timer !== null) clearTimeout(e.timer);
   e.timer = !e.flight?.keep && Number.isFinite(e.gcTime)
     ? unrefTimer(setTimeout(() => {
