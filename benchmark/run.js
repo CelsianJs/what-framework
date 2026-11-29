@@ -1,7 +1,7 @@
 // What Framework - Benchmark Suite
 // Measures core operations in Node.js. No browser needed.
 
-import { signal, computed, effect, batch, flushSync } from '../packages/core/src/reactive.js';
+import { signal, computed, effect, batch, flushSync, __DEV__ } from '../packages/core/src/reactive.js';
 import { h } from '../packages/core/src/h.js';
 import { renderToString } from '../packages/server/src/index.js';
 import { writeFileSync } from 'node:fs';
@@ -315,6 +315,7 @@ if (jsonPath) {
       generatedAt: new Date().toISOString(),
       node: process.version,
       platform: process.platform,
+      runtimeTier: __DEV__ ? 'development' : 'production',
       results,
     }, null, 2) + '\n'
   );

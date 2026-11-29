@@ -3810,7 +3810,7 @@ migration notes their entries below carry.
     12 to 14); on Node 25, where the per-component async context costs
     about 22%, about 2 times. Plain compiled strings are at 1.00 to 1.07
     times Solid 2.0, and the 1,000-row table's string renders are faster
-    than Solid's. At the release (`benchmark/ssr/RESULTS.md`, fda18f23):
+    than Solid's. In the measurements at fda18f23 (`benchmark/ssr/RESULTS.md`):
     0.68 to 0.69 times Solid 2.0 on that table and 1.03 to 1.08 times on
     200 components; the table's plain stream finishes in 1.06 times Solid
     2.0's time at 1,000 rows and 0.86 times at 10,000.
@@ -3943,7 +3943,7 @@ migration notes their entries below carry.
   keyed-list commits, about 1% each), within its 10% tolerance. The release
   workflow's comment on why bench:gate does not run on shared runners now
   gives the real reasons.
-- **The release benchmarks are regenerated at fda18f23**
+- **The DOM and SSR benchmarks were regenerated at fda18f23**
   (`benchmark/krausest/RESULTS.md`, `benchmark/ssr/RESULTS.md`, each in a
   window where the machine's load stayed under about 8). Script time against
   vanilla JS, geometric mean, Chromium: native What 1.43, What with a
