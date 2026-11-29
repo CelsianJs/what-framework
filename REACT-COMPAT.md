@@ -483,24 +483,31 @@ Run on React 19.3.1 (the control) and on what-react, with the same checks
 Production builds through Vite, gzip, as `npm run check:size` measures them
 (Node 22.13.1), beside what React 19.3.1 ships for the same app:
 
-| Scenario | what-react now (`bfd3aa39`) | at `4c10ba18` | at `90c91c40` | React 19.3.1 |
+| Scenario | what-react now (`76b23d3c`) | at `4c10ba18` | at `90c91c40` | React 19.3.1 |
 |---|---|---|---|---|
-| `react-counter`: a counter, `reactCompat()` alone | 18,775 B | 16,379 B | 22,160 B | 67,599 B |
-| `mixed-recharts`: a native What page that draws a recharts chart; the chunk that holds what-core and what-react, recharts' own code apart | 31,205 B | 24,412 B | 29,074 B | 67,383 B (React and ReactDOM) |
-| `mixed-hydrate`: a native page with one React island, hydrating | 48,620 B | 44,027 B | 44,964 B | (none) |
+| `react-counter`: a counter, `reactCompat()` alone | 18,977 B | 16,379 B | 22,160 B | 67,599 B |
+| `mixed-recharts`: a native What page that draws a recharts chart; the chunk that holds what-core and what-react, recharts' own code apart | 31,959 B | 24,412 B | 29,074 B | 67,383 B (React and ReactDOM) |
+| `mixed-hydrate`: a native page with one React island, hydrating | 48,712 B | 44,027 B | 44,964 B | (none) |
 
 The bytes since `4c10ba18` pay for React behaviour the counter gets whether
 it uses it or not: React 19's head resources (a `<title>`, `<meta>` or
 precedence stylesheet recognised, hoisted and deduplicated, and its
 metadata kept up to date; about 1,130 B), events delegated from each root
 and portal (about 870 B), and the urgent path's hand-off to the background
-renderer, with commits that remove before they insert (about 300 B).
+renderer, with commits that remove before they insert (about 300 B), and
+native What handlers run in their place on a React root's event path
+(about 110 B), controlled-field defaults (about 70 B) and the Suspense
+fallback throttle (about 45 B).
 `mixed-recharts` carries every export, because recharts reads React through
 its namespace: the background renderer for transitions (about 2.7 kB of
-its +6,793 B), the hidden-content walk, and the rest. `mixed-hydrate` adds
+its +7,547 B), the hidden-content walk, and the rest. `mixed-hydrate` adds
 positional `useId` ids, the streamed-boundary claim, the adoption of the
-React elements a native component or a hole places, and what-core's faster
-hydration claims (about 140 B). The background renderer, the
+React elements a native component or a hole places, what-core's faster
+hydration claims (about 140 B), and the hydration cursor kept where a
+component throws, with the server's caught-error records (about 200 B),
+less about 205 B now that island hydration knows `<Suspense>` by its type;
+about 90 B more are gzip's alone (the SVG attribute table moved to a module
+of its own, with the minified bundle unchanged). The background renderer, the
 hidden-content walk, `Profiler`'s timing, the explicit hints, the
 standalone server renderer, `what-react/reconciler` and translate mode's
 runtime are left out of an app that uses no transition API (and no class

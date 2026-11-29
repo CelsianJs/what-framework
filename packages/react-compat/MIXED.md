@@ -100,6 +100,11 @@ A `.jsx`/`.tsx` file of your app is a **React file** when it:
 Every other file is a **native file**. `/** @jsxImportSource what-framework */`
 makes a file native whatever it imports.
 
+In the dev server, an edit that turns a file from one kind into the other
+(adding or removing its `react` import, say) reloads the page, but the files
+that import it stay compiled for what it was. Restart the dev server after
+such an edit (a known issue in 0.15.0).
+
 ## In a native file
 
 A JSX tag whose component comes from React (an npm package that depends on
@@ -321,12 +326,13 @@ page and in `what_errors`):
 Measured on 2026-11-28 (Chromium): the React-habit suite passes 16 of 16
 patterns in translate mode with every component translated, where swapping
 the import to native What passes 3. The unmodified js-framework-benchmark
-React app scores 1.45 (script time, geomean against vanilla JS) in translate
-mode, against 1.44 for native What with a component per row, 1.33 for
-native What with the rows inline, 3.32 on what-react and 5.53 on React 19
-(`node build-all.mjs && node bench.mjs --throttle 1 vanilla what what-rows
-react react-compat react-translate` in `benchmark/krausest`; a loaded
-machine moves each figure by about a tenth). Its bundle is 13.1 kB gzip in
+React app scores 1.47 (script time, geomean against vanilla JS) in translate
+mode, against 1.49 for native What with a component per row, 1.43 for
+native What with the rows inline, 3.61 on what-react and 5.67 on React 19
+(`benchmark/krausest/RESULTS.md`, at fda18f23 on a quiet machine; `node
+build-all.mjs && node bench.mjs --throttle 1 vanilla what what-rows react
+react-compat react-translate` in `benchmark/krausest` runs these columns
+alone; a loaded machine moves each figure by about a tenth). Its bundle is 13.1 kB gzip in
 translate mode, every component translated and its root mounted natively,
 against 12.6 kB for native What with a component per row, 21.4 kB on
 what-react and 61.4 kB with React 19 (2026-11-29, `node build-all.mjs`).
