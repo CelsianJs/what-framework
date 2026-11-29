@@ -3843,6 +3843,19 @@ migration notes their entries below carry.
   prints large drops that are a change of method (each process starts
   colder). `npm run bench` still runs every operation in one process.
   `scripts/benchmark/test/ab-gate.test.mjs`; docs/DEVELOPMENT.md.
+- **The regression gate's reference moves from 8c6e572b to 76b23d3c**
+  (`npm run bench:record`, each guarded operation measured alone, in a quiet
+  window). Against 8c6e572b every guarded core and DX operation passed, and
+  the DOM stage too, except `formState.errors getter read`, whose fast call
+  is about 9% slower (3.17 to 3.46 µs). That pays for features: one more
+  signal per form, so a whole-form reader follows fields registered after it
+  first ran (5c8a0705); the closures and maps of dotted paths, `unregister`
+  and `useFieldArray` (52930104); and development bookkeeping for signals
+  made outside any component. The DOM baseline is unchanged: `replace1k` is
+  about 3% slower than in the 8c6e572b bundle that recorded it (three
+  keyed-list commits, about 1% each), within its 10% tolerance. The release
+  workflow's comment on why bench:gate does not run on shared runners now
+  gives the real reasons.
 - **The release benchmarks are regenerated at fda18f23**
   (`benchmark/krausest/RESULTS.md`, `benchmark/ssr/RESULTS.md`, each in a
   window where the machine's load stayed under about 8). Script time against

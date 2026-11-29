@@ -106,13 +106,16 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Verify quality gates (correctness — blocking)
-        # Every correctness gate from release:verify EXCEPT bench:gate. The
-        # checked-in perf baselines are recorded on fast local hardware (M3 Max);
-        # GitHub shared runners are several× slower on some microbenchmarks
-        # (e.g. `batch() 100 writes`), so bench:gate false-fails here and must
-        # not block a publish. On CI the `bench-gate` job in ci.yml runs the same
-        # gate as a visible-but-non-blocking signal; perf is gated strictly by
-        # `release:verify` on local hardware.
+        # Every correctness gate from release:verify EXCEPT bench:gate, which
+        # runs below as a non-blocking signal, as ci.yml's `bench-gate` job
+        # does; perf is gated strictly by `release:verify` on local hardware.
+        # Core and DX are measured against a reference build on this same
+        # runner, interleaved (benchmark/ab.mjs), so the runner's speed cancels
+        # out. `batch() 100 writes, 1 effect` read low for two reasons, both
+        # since fixed: until 54cdc6d1 the gate compared ops/s with numbers
+        # recorded on an M3 Max, and until 61480b7b every operation ran in one
+        # process, where V8's major GC of the heap the operations before it
+        # left could mark through its 6 ms window.
         env:
           # Turn a missing browser into a hard failure rather than a silent
           # downgrade, so this gate can never again pass without having run.
