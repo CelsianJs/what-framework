@@ -13,6 +13,8 @@ const errorSignals = new Map();  // key -> signal(error)
 const validatingSignals = new Map(); // key -> signal(boolean)
 const cacheTimestamps = new Map(); // key -> last access time (for LRU)
 const MAX_CACHE_SIZE = 200;
+let cacheGeneration = 0;
+let trimScheduled = false;
 
 // --- Query key normalization ---
 // Array keys are joined into the same flat string space as useSWR's string keys,
@@ -34,14 +36,12 @@ function normalizeQueryKey(key) {
 }
 
 function getCacheSignal(key) {
-  cacheTimestamps.set(key, Date.now());
   if (!cacheSignals.has(key)) {
+    // The caller may be about to subscribe to this new signal.
+    if (cacheSignals.size >= MAX_CACHE_SIZE) evictOldest();
     cacheSignals.set(key, signal(null));
-    // Evict oldest entries if cache exceeds limit
-    if (cacheSignals.size > MAX_CACHE_SIZE) {
-      evictOldest();
-    }
   }
+  cacheTimestamps.set(key, Date.now());
   return cacheSignals.get(key);
 }
 
@@ -56,13 +56,12 @@ function getValidatingSignal(key) {
 }
 
 function evictOldest() {
-  // Remove the 20% oldest entries
-  const entries = [...cacheTimestamps.entries()].sort((a, b) => a[1] - b[1]);
-  const toRemove = Math.floor(MAX_CACHE_SIZE * 0.2);
+  // Reclaim inactive entries in batches. Live keys can exceed the target.
+  const entries = [...cacheTimestamps].filter(([key]) => !revalidationSubscribers.has(key));
+  entries.sort((a, b) => a[1] - b[1]);
+  const toRemove = Math.max(Math.floor(MAX_CACHE_SIZE * 0.2), cacheSignals.size - MAX_CACHE_SIZE + 1);
   for (let i = 0; i < toRemove && i < entries.length; i++) {
     const key = entries[i][0];
-    // Don't evict keys with active subscribers
-    if (revalidationSubscribers.has(key) && revalidationSubscribers.get(key).size > 0) continue;
     cacheSignals.delete(key);
     errorSignals.delete(key);
     validatingSignals.delete(key);
@@ -82,7 +81,17 @@ function subscribeToKey(key, revalidateFn) {
     const subs = revalidationSubscribers.get(key);
     if (subs) {
       subs.delete(revalidateFn);
-      if (subs.size === 0) revalidationSubscribers.delete(key);
+      if (subs.size === 0) {
+        revalidationSubscribers.delete(key);
+        if (cacheSignals.size > MAX_CACHE_SIZE && !trimScheduled) {
+          // A component can release many keys together, or immediately resubscribe.
+          trimScheduled = true;
+          queueMicrotask(() => {
+            trimScheduled = false;
+            if (cacheSignals.size > MAX_CACHE_SIZE) evictOldest();
+          });
+        }
+      }
     }
   };
 }
@@ -1228,10 +1237,15 @@ export function invalidateQueries(keyOrPredicate, options = {}) {
 
 export function prefetchQuery(key, fetcher) {
   key = normalizeQueryKey(key);
-  const cacheS = getCacheSignal(key);
+  const entry = getCacheSignal(key);
+  const generation = cacheGeneration;
   return fetcher(key).then(result => {
-    cacheS.set(result);
-    cacheTimestamps.set(key, Date.now());
+    // Reclaim an evicted slot, unless a clear or a replacement entry
+    // superseded this request.
+    const current = cacheSignals.get(key);
+    if (generation === cacheGeneration && (!current || current === entry)) {
+      getCacheSignal(key).set(result);
+    }
     return result;
   });
 }
@@ -1279,6 +1293,7 @@ export function getQueryData(key) {
 // detachment bug in the other channel. Subscriptions are owned by the effect
 // that created them and are released on unmount.
 export function clearCache() {
+  cacheGeneration++;
   batch(() => {
     for (const key of allKnownKeys()) {
       cacheSignals.get(key)?.set(undefined);
