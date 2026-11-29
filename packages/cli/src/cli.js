@@ -13,6 +13,10 @@ import { createHash } from 'crypto';
 import { gzipSync } from 'zlib';
 import { networkInterfaces } from 'os';
 
+const require = createRequire(import.meta.url);
+const LINE_TERMINATOR = /[\r\n\u2028\u2029]/;
+const MULTILINE_LITERAL = /[`\u2028\u2029]|\\[\r\n]/;
+
 // Security: Prevent path traversal attacks. `userPath` is a URL pathname, so it
 // starts with '/', so it must be joined onto the base as a RELATIVE path, otherwise
 // resolve() would discard the base entirely.
@@ -462,13 +466,11 @@ async function dev() {
     if (srcPath && existsSync(srcPath) && statSync(srcPath).isFile()) {
       const ext = extname(srcPath);
       if (ext === '.js' || ext === '.mjs') {
+        const code = transformImports(readFileSync(srcPath, 'utf-8'));
         res.writeHead(200, {
           'Content-Type': 'application/javascript',
           'Cache-Control': 'no-cache',
         });
-        let code = readFileSync(srcPath, 'utf-8');
-        // Transform bare imports to /@what/ paths
-        code = transformImports(code);
         res.end(code);
         return;
       }
@@ -600,13 +602,27 @@ async function build() {
   let totalSize = 0;
   let gzipSize = 0;
 
-  // App modules by their path under src/, written with '/'.
+  // App modules and executable inline scripts by their path under src/.
   const modules = new Map();
+  const pages = new Map();
   for (const file of files) {
+    const key = srcPath(srcDir, file);
     const ext = extname(file);
-    if (ext === '.js' || ext === '.mjs') modules.set(srcPath(srcDir, file), minifyJS(transformImports(readFileSync(file, 'utf-8'))));
+    if (ext === '.js' || ext === '.mjs') {
+      const code = minifyJS(transformImports(readFileSync(file, 'utf-8')));
+      modules.set(key, { code, references: useHash ? moduleReferences(code) : [] });
+    } else if (useHash && ext === '.html') {
+      pages.set(key, readHtml(readFileSync(file, 'utf-8')));
+    }
   }
-  const hashed = useHash ? hashModules(modules) : new Map();
+  // A computed import can name any app file at runtime. Keep the whole app
+  // under its original names so literal and computed loads share one instance.
+  const computedImporter = useHash && [...modules, ...pages].find(([, { computed, references }]) =>
+    computed || references?.some(({ value }) => value === null));
+  const hashed = useHash && !computedImporter ? hashModules(modules) : new Map();
+  if (computedImporter) {
+    console.log(`  Hash:    Skipped for app modules (computed import() in ${computedImporter[0]})`);
+  }
 
   for (const file of files) {
     const rel = relative(srcDir, file);
@@ -616,7 +632,7 @@ async function build() {
     mkdirSync(join(outDir, relative(srcDir, join(file, '..'))), { recursive: true });
 
     if (modules.has(key)) {
-      const code = modules.get(key);
+      const { code } = modules.get(key);
       const modulePath = hashed.has(key) ? join(outDir, hashed.get(key)) : outPath;
       writeFileSync(modulePath, code);
       totalSize += code.length;
@@ -624,11 +640,11 @@ async function build() {
       const gzipped = gzipSync(code);
       writeFileSync(modulePath + '.gz', gzipped);
       gzipSize += gzipped.length;
-    } else if (extname(file) === '.html') {
+    } else if (pages.has(key)) {
       // Written as authored: whitespace inside an attribute value, a <pre> or a
       // <textarea>, or between inline elements, is content. Only the references
       // to hashed modules change.
-      const html = rewriteHtmlReferences(readFileSync(file, 'utf-8'), key, hashed);
+      const html = rewriteHtmlReferences(pages.get(key), key, hashed);
       writeFileSync(outPath, html);
       totalSize += html.length;
     } else {
@@ -670,7 +686,7 @@ async function build() {
   }
 
   // Write manifest for production use
-  if (hashed.size > 0) {
+  if (hashed.size > 0 || computedImporter) {
     writeFileSync(
       join(outDir, 'manifest.json'),
       JSON.stringify(Object.fromEntries(hashed), null, 2)
@@ -1171,8 +1187,6 @@ const IMPORT_MAP = {
   'what/server': '/@what/server.js',
 };
 
-const SPECIFIER_RE = /(from\s*|import\s*\(\s*|import\s*)(['"])([^'"]+)\2/g;
-
 // Own entries only: a name from the URL (`/@what/__proto__`) must not reach
 // what an object inherits.
 function resolveFrameworkModule(name, runtimeDirs) {
@@ -1189,11 +1203,69 @@ function resolveFrameworkModule(name, runtimeDirs) {
   return rewriteRuntimeImports(readFileSync(file, 'utf-8'), name.split('/').length - 1);
 }
 
-function transformImports(code) {
-  return code.replace(SPECIFIER_RE, (match, prefix, quote, spec) => {
-    const mapped = IMPORT_MAP[spec];
-    return mapped ? `${prefix}${quote}${mapped}${quote}` : match;
+function parseJavaScript(code, options) {
+  const { parse } = require('@babel/parser');
+  return parse(code, {
+    sourceType: 'unambiguous',
+    allowReturnOutsideFunction: true,
+    createImportExpressions: true,
+    attachComment: false,
+    ...options,
   });
+}
+
+function walkJavaScript(root, visit) {
+  const pending = [root];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    visit(node);
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) {
+        for (const item of child) if (item?.type) pending.push(item);
+      } else if (child?.type) {
+        pending.push(child);
+      }
+    }
+  }
+}
+
+function moduleReferences(code, sourceType = 'unambiguous') {
+  const { program } = parseJavaScript(code, { sourceType });
+  const references = [];
+  walkJavaScript(program, (node) => {
+    if (node.type !== 'ImportDeclaration' && node.type !== 'ExportNamedDeclaration' &&
+        node.type !== 'ExportAllDeclaration' && node.type !== 'ImportExpression') return;
+    const source = node.source;
+    if (!source) return;
+    const { start, end } = source;
+    const value = source.type === 'StringLiteral' ? source.value
+      : source.type === 'TemplateLiteral' && source.expressions.length === 0 ? source.quasis[0].value.cooked
+      : null;
+    references.push({ start, end, value });
+  });
+  return references.sort((a, b) => a.start - b.start);
+}
+
+function replaceSpecifiers(code, references, resolveSpecifier) {
+  let out = '';
+  let offset = 0;
+  for (const { start, end, value } of references) {
+    if (value === null) continue;
+    const mapped = resolveSpecifier(value);
+    if (mapped == null || mapped === value) continue;
+    const quote = code[start];
+    const escaped = JSON.stringify(mapped).slice(1, -1);
+    const literal = quote === '"' ? escaped
+      : quote === "'" ? escaped.replaceAll("'", "\\'")
+      : escaped.replaceAll('`', '\\`').replaceAll('${', '\\${');
+    out += code.slice(offset, start) + quote + literal + quote;
+    offset = end;
+  }
+  return out + code.slice(offset);
+}
+
+function transformImports(code) {
+  return replaceSpecifiers(code, moduleReferences(code), (spec) => Object.hasOwn(IMPORT_MAP, spec) ? IMPORT_MAP[spec] : null);
 }
 
 // Rewrites the runtime's own cross-package imports ('what-core',
@@ -1201,9 +1273,9 @@ function transformImports(code) {
 // many directories below /@what/ the importing file sits.
 function rewriteRuntimeImports(code, depth) {
   const prefix = depth > 0 ? '../'.repeat(depth) : './';
-  return code.replace(SPECIFIER_RE, (match, p, quote, spec) => {
+  return replaceSpecifiers(code, moduleReferences(code), (spec) => {
     const target = runtimeTarget(spec);
-    return target ? `${p}${quote}${prefix}${target}${quote}` : match;
+    return target === null ? null : prefix + target;
   });
 }
 
@@ -1229,189 +1301,51 @@ function runtimeTarget(spec) {
 function findBareSpecifiers(dir) {
   const found = [];
   for (const file of collectFiles(dir)) {
-    if (extname(file) !== '.js') continue;
-    const code = minifyJS(readFileSync(file, 'utf-8'), false);
-    const re = /(?:^|[;{}\n])\s*(?:import|export)\b[^;'"\n]*from\s*(['"])([^'"]+)\1/g;
-    let m;
-    while ((m = re.exec(code)) !== null) {
-      const spec = m[2];
-      if (/^[./]/.test(spec) || /^(https?:|node:|data:)/.test(spec)) continue;
+    if (!/\.m?js$/.test(file)) continue;
+    for (const { value: spec } of moduleReferences(readFileSync(file, 'utf-8'))) {
+      if (spec === null || !isBareSpecifier(spec)) continue;
       found.push({ file: relative(dir, file), spec });
     }
   }
   return found;
 }
 
-// Lightweight minification: drop comments, each line's leading and trailing
-// whitespace and empty lines, outside strings, template literals and regular
-// expressions, whose text is kept as written (a `/*` in a string, a template's
-// indentation). One pass, linear in the size of the code.
-// With `templateText` false, a template literal keeps only its delimiters and
-// `${…}` code, so a scan for import statements does not read the code examples
-// the error catalogue keeps in templates.
+function isBareSpecifier(spec) {
+  return !/^\.{1,2}\//.test(spec) && !spec.startsWith('/') && !/^[a-z][a-z\d+.-]*:/i.test(spec);
+}
+
+// Use the parser's comment and literal ranges. Whitespace runs outside a
+// literal keep one line terminator when they contain any (including for ASI).
 function minifyJS(code, templateText = true) {
-  // A `/` starts a regular expression after one of these characters or words,
-  // and is a division after anything else (a name, a number, `)`, `]`).
-  const REGEX_AFTER = '(,=:[!&|?{};+-*%<>~^';
-  const REGEX_AFTER_WORD = ['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void', 'throw', 'instanceof', 'yield', 'await'];
-  // The `)` closing one of these statements' heads ends no expression, so a `/`
-  // after it starts a regular expression: `if (ok) /re/.test(s)`.
-  const HEAD_WORDS = ['if', 'while', 'for', 'with'];
-  const WORD_CHAR = /[\w$]/;
-  // Code holding no character the scan stops at, copied as one run.
-  const PLAIN_RUN = /[^\n/'"`(){}]+/y;
-  const SPACE = /[ \t\r]/;
-  let out = '';
-  // Whitespace after the last token: written only when another token follows
-  // on its line, so a line's trailing whitespace never reaches `out`.
-  let space = '';
-  let lastOut = '';
-  let prev = '';
-  let word = '';
-  // Whether `word` can be a keyword: it is no property name (`obj.return`).
-  let keyword = false;
-  let headClosed = false;
-  let gap = false;
-  let lineStart = true;
-  // One entry per open `${`: the depth of braces opened inside it.
-  const templates = [];
-  // One entry per open `(`: whether it opens a statement head.
-  const parens = [];
-  const n = code.length;
-  let i = 0;
-
-  const write = (text) => {
-    if (space !== '') {
-      out += space;
-      space = '';
-    }
-    out += text;
-    lastOut = text[text.length - 1];
-  };
-  const newline = () => {
-    space = '';
-    if (out !== '' && lastOut !== '\n') write('\n');
-    lineStart = true;
-  };
-  // Writes a token or a run of code, and notes the name or keyword it ends with.
-  const emit = (text) => {
-    write(text);
-    let start = text.length;
-    while (start > 0 && WORD_CHAR.test(text[start - 1])) start--;
-    if (start === text.length) {
-      word = '';
-    } else if (start > 0 || gap || !WORD_CHAR.test(prev)) {
-      let before = start;
-      while (before > 0 && SPACE.test(text[before - 1])) before--;
-      keyword = (before > 0 ? text[before - 1] : prev) !== '.';
-      word = start > 0 ? text.slice(start) : text;
-    } else {
-      word += text;
-    }
-    prev = text[text.length - 1];
-    gap = false;
-    lineStart = false;
-    headClosed = false;
-  };
-  // Copies a template literal from `i` (just after a backtick or a `}` closing
-  // `${`) to its end or its next `${`.
-  const template = () => {
-    let j = i;
-    while (j < n && code[j] !== '`' && !(code[j] === '$' && code[j + 1] === '{')) j += code[j] === '\\' ? 2 : 1;
-    if (code[j] === '`') {
-      emit(templateText ? code.slice(i, j + 1) : '`');
-      i = j + 1;
-    } else {
-      emit(templateText ? code.slice(i, j + 2) : '${');
-      templates.push(0);
-      i = j + 2;
-    }
-  };
-
-  while (i < n) {
-    const c = code[i];
-    if (lineStart && (c === ' ' || c === '\t' || c === '\r' || c === '\n')) { i++; continue; }
-    if (c === '\n') {
-      newline();
-      gap = true;
-      i++;
-      continue;
-    }
-    if (c === '/' && code[i + 1] === '/') {
-      while (i < n && code[i] !== '\n') i++;
-      continue;
-    }
-    if (c === '/' && code[i + 1] === '*') {
-      const close = code.indexOf('*/', i + 2);
-      const end = close === -1 ? n : close + 2;
-      const next = code[end] ?? '';
-      if (code.slice(i, end).includes('\n')) {
-        newline();
-      } else if ((WORD_CHAR.test(prev) && WORD_CHAR.test(next)) || (prev === next && (prev === '+' || prev === '-'))) {
-        // `a/**/b` is two names and `a/**/-/**/-b` two minuses: kept apart.
-        space += ' ';
-      }
-      i = end;
-      continue;
-    }
-    if (c === "'" || c === '"') {
-      let j = i + 1;
-      while (j < n && code[j] !== c && code[j] !== '\n') j += code[j] === '\\' ? 2 : 1;
-      emit(code.slice(i, j + 1));
-      i = j + 1;
-      continue;
-    }
-    if (c === '`') {
-      i++;
-      write('`');
-      template();
-      continue;
-    }
-    if (c === '/' && (prev === '' || REGEX_AFTER.includes(prev) || headClosed || (keyword && REGEX_AFTER_WORD.includes(word)))) {
-      let j = i + 1;
-      let inClass = false;
-      while (j < n && code[j] !== '\n' && (inClass || code[j] !== '/')) {
-        if (code[j] === '\\') j++;
-        else if (code[j] === '[') inClass = true;
-        else if (code[j] === ']') inClass = false;
-        j++;
-      }
-      if (code[j] === '/') {
-        emit(code.slice(i, j + 1));
-        i = j + 1;
-        continue;
-      }
-    }
-    if (templates.length > 0 && (c === '{' || c === '}')) {
-      const top = templates.length - 1;
-      if (c === '}' && templates[top] === 0) {
-        templates.pop();
-        i++;
-        write('}');
-        template();
-        continue;
-      }
-      templates[top] += c === '{' ? 1 : -1;
-    }
-    if (c === '(' || c === ')' || c === '{' || c === '}' || c === '/') {
-      if (c === '(') parens.push(keyword && HEAD_WORDS.includes(word));
-      emit(c);
-      if (c === ')') headClosed = parens.pop() === true;
-      i++;
-      continue;
-    }
-    PLAIN_RUN.lastIndex = i;
-    PLAIN_RUN.test(code);
-    let end = PLAIN_RUN.lastIndex;
-    while (end > i && SPACE.test(code[end - 1])) end--;
-    if (end > i) emit(code.slice(i, end));
-    if (end < PLAIN_RUN.lastIndex) {
-      space += code.slice(end, PLAIN_RUN.lastIndex);
-      gap = true;
-    }
-    i = PLAIN_RUN.lastIndex;
+  const { program, comments } = parseJavaScript(code, { errorRecovery: true });
+  /** @type {{ type: string, start?: number, end?: number, value?: string }[]} */
+  const ranges = comments ?? [];
+  if (MULTILINE_LITERAL.test(code)) {
+    walkJavaScript(program, (node) => {
+      if (node.type === 'TemplateElement' || node.type === 'StringLiteral' ||
+          node.type === 'DirectiveLiteral' || node.type === 'InterpreterDirective') ranges.push(node);
+    });
+    ranges.sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
   }
-  return out.trim();
+
+  const trimLines = (text) => text.replace(/\s+/g, (space) => LINE_TERMINATOR.test(space) ? '\n' : space);
+  let out = '';
+  let section = '';
+  let end = 0;
+  for (const range of ranges) {
+    if (range.start === undefined || range.end === undefined) continue;
+    section += code.slice(end, range.start);
+    end = range.end;
+    if (range.type === 'CommentBlock' || range.type === 'CommentLine') {
+      if (LINE_TERMINATOR.test(range.value ?? '')) section += '\n';
+      else if (/\S/.test(code.charAt(range.start - 1)) && /\S/.test(code.charAt(end))) section += ' ';
+      continue;
+    }
+    out += trimLines(section);
+    if (templateText || range.type !== 'TemplateElement') out += code.slice(range.start, end);
+    section = '';
+  }
+  return (out + trimLines(section + code.slice(end))).trim();
 }
 
 function contentHash(content) {
@@ -1439,24 +1373,27 @@ function srcPath(srcDir, file) {
 function hashModules(modules) {
   const hashed = new Map();
   const imports = new Map();
-  for (const [file, code] of modules) {
+  for (const [file, { references }] of modules) {
     const targets = new Set();
-    for (const [, , , spec] of code.matchAll(SPECIFIER_RE)) {
-      const target = referencedFile(file, spec, false);
+    for (const { value } of references) {
+      const target = referencedFile(file, value);
       if (target !== null && modules.has(target)) targets.add(target);
     }
     imports.set(file, [...targets]);
   }
-  const rename = (file) => modules.set(file, rewriteModuleReferences(modules.get(file), file, hashed));
+  const rewrite = (file) => {
+    const { code, references } = modules.get(file);
+    return replaceSpecifiers(code, references, (spec) => hashedSpecifier(file, spec, hashed));
+  };
   for (const group of importOrder(imports)) {
-    group.forEach(rename);
     const cycle = group.length > 1 || imports.get(group[0]).includes(group[0]);
-    const shared = cycle ? group.map((file) => `${file}\0${modules.get(file)}`).join('\0') : '';
-    for (const file of group) {
+    const rewritten = group.map(rewrite);
+    const shared = cycle ? group.map((file, i) => `${file}\0${rewritten[i]}`).join('\0') : '';
+    for (const [i, file] of group.entries()) {
       if (file.includes('index')) continue;
-      hashed.set(file, addHash(file, contentHash(cycle ? `${file}\0${shared}` : modules.get(file))));
+      hashed.set(file, addHash(file, contentHash(cycle ? `${file}\0${shared}` : rewritten[i])));
     }
-    if (cycle) group.forEach(rename);
+    for (const [i, file] of group.entries()) modules.get(file).code = cycle ? rewrite(file) : rewritten[i];
   }
   return hashed;
 }
@@ -1499,13 +1436,17 @@ function importOrder(imports) {
 // The app file a reference from `from` names, as its src/ path, or null. A
 // module specifier names a file when it starts with './', '../' or '/'; an
 // HTML URL also does as a bare path ('main.js').
-function referencedFile(from, ref, bareIsPath) {
-  const path = ref.replace(/[?#][\s\S]*$/, '');
-  if (path.startsWith('//') || /^[a-z][a-z\d+.-]*:/i.test(path)) return null;
-  if (path.startsWith('/')) return posix.normalize(path.slice(1));
-  if (!bareIsPath && !/^\.\.?\//.test(path)) return null;
-  const file = posix.join(posix.dirname(from), path);
-  return file.startsWith('../') ? null : file;
+function referencedFile(from, ref, bareIsPath = false) {
+  if (ref.startsWith('//') || /^[a-z][a-z\d+.-]*:/i.test(ref)) return null;
+  if (!bareIsPath && !/^(?:\.\.?\/|\/)/.test(ref)) return null;
+  const base = 'https://what.invalid/' + from.split('/').map(encodeURIComponent).join('/');
+  try {
+    const path = new URL(ref, base);
+    if (path.origin !== 'https://what.invalid') return null;
+    return decodeURIComponent(path.pathname.slice(1));
+  } catch {
+    return null;
+  }
 }
 
 // `ref` with its file name replaced by the hashed one; its directory part,
@@ -1513,28 +1454,55 @@ function referencedFile(from, ref, bareIsPath) {
 function hashedReference(ref, hashedFile) {
   const cut = ref.search(/[?#]/);
   const path = cut === -1 ? ref : ref.slice(0, cut);
-  return path.slice(0, path.lastIndexOf('/') + 1) + posix.basename(hashedFile) + ref.slice(path.length);
+  return path.slice(0, path.lastIndexOf('/') + 1) + encodeURIComponent(posix.basename(hashedFile)) + ref.slice(path.length);
 }
 
-function rewriteModuleReferences(code, from, hashed) {
-  return code.replace(SPECIFIER_RE, (match, prefix, quote, spec) => {
-    const target = referencedFile(from, spec, false);
-    return target !== null && hashed.has(target) ? `${prefix}${quote}${hashedReference(spec, hashed.get(target))}${quote}` : match;
-  });
+function hashedSpecifier(from, spec, hashed, bareIsPath = false) {
+  const target = referencedFile(from, spec, bareIsPath);
+  return target !== null && hashed.has(target) ? hashedReference(spec, hashed.get(target)) : null;
 }
 
-// Points a page's src and href attributes, and its inline scripts' imports,
-// at the hashed modules.
-function rewriteHtmlReferences(html, from, hashed) {
-  if (hashed.size === 0) return html;
-  return html
-    .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi, (match, open, body, close) => open + rewriteModuleReferences(body, from, hashed) + close)
-    .replace(/(\s(?:src|href)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi, (match, attr, double, single, bare) => {
-      const ref = double ?? single ?? bare;
+// Script bodies are separate from HTML attributes, including scripts that
+// contain data or source examples. Only executable inline scripts have imports.
+function readHtml(html) {
+  const parts = [];
+  let offset = 0;
+  let computed = false;
+  for (const match of html.matchAll(/<!--[\s\S]*?-->|(<script\b(?:"[^"]*"|'[^']*'|[^'">])*>)([\s\S]*?)(<\/script\s*>)/gi)) {
+    const [whole, open, body, close] = match;
+    parts.push({ markup: html.slice(offset, match.index) });
+    offset = match.index + whole.length;
+    if (!open) {
+      parts.push({ text: whole });
+      continue;
+    }
+    const attributes = new Map();
+    for (const [, name, double, single, bare] of open.slice(7, -1).matchAll(/([^\s=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+      const key = name.toLowerCase();
+      if (!attributes.has(key)) attributes.set(key, double ?? single ?? bare ?? '');
+    }
+    const type = (attributes.get('type') ?? '').trim().toLowerCase();
+    const javascript = !type || /^(?:text|application)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/.test(type);
+    const references = !attributes.has('src') && (type === 'module' || javascript)
+      ? moduleReferences(body, type === 'module' ? 'module' : 'script')
+      : [];
+    computed ||= references.some(({ value }) => value === null);
+    parts.push({ markup: open }, { body, references }, { text: close });
+  }
+  parts.push({ markup: html.slice(offset) });
+  return { parts, computed };
+}
+
+function rewriteHtmlReferences({ parts }, from, hashed) {
+  return parts.map(({ markup, body, references, text }) => {
+    if (text !== undefined) return text;
+    if (body !== undefined) return replaceSpecifiers(body, references, (spec) => hashedSpecifier(from, spec, hashed));
+    return markup.replace(/(\s(?:src|href)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi, (match, attr, double, single, bare) => {
+      const mapped = hashedSpecifier(from, double ?? single ?? bare, hashed, true);
       const quote = double !== undefined ? '"' : single !== undefined ? "'" : '';
-      const target = referencedFile(from, ref, true);
-      return target !== null && hashed.has(target) ? `${attr}${quote}${hashedReference(ref, hashed.get(target))}${quote}` : match;
+      return mapped === null ? match : `${attr}${quote}${mapped}${quote}`;
     });
+  }).join('');
 }
 
 // Copies the framework runtime into the output. Runtime files are NOT

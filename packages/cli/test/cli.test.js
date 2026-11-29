@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 import { transformImports, fileToRoute, minifyJS } from '../src/cli.js';
 
@@ -171,6 +172,78 @@ test('what build emits a runnable artifact (runtime present, no bare imports)', 
     // Minification must not eat URLs inside string literals.
     const dom = readFileSync(join(cwd, 'dist/@what/core/dom.js'), 'utf8');
     assert.match(dom, /http:\/\/www\.w3\.org\/2000\/svg/);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('what build hashes actual imports and leaves quoted examples unchanged', async () => {
+  const cwd = mkdtempDir('what-cli-syntax-hash-');
+  try {
+    mkdirSync(join(cwd, 'src'));
+    writeFileSync(join(cwd, 'package.json'), '{"type":"module"}');
+    const example = "import './locale-en.mjs'; import(\"what-framework\")";
+    const code = [
+      "export { label } from /* re-export */ './locale-en.mjs';",
+      "export * as all from './locale-en.mjs';",
+      'export const load = () => import(`./locale-\\x65n.mjs?lang=en#ready`);',
+      `export const example = ${JSON.stringify(example)};`,
+    ].join('\n');
+    const body = `const example = ${JSON.stringify(example)}; import(\`./locale-en.mjs\`);`;
+    const inert = '<script type="text/plain">import "./locale-en.mjs"; <<<</script>';
+    writeFileSync(join(cwd, 'src/entry.mjs'), code);
+    writeFileSync(join(cwd, 'src/locale-en.mjs'), "export const label = 'hello';");
+    writeFileSync(join(cwd, 'src/index.html'), `<script type="module">${body}</script>${inert}`);
+
+    const result = spawnSync(process.execPath, [cli, 'build'], { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const manifest = JSON.parse(readFileSync(join(cwd, 'dist/manifest.json'), 'utf8'));
+    const target = manifest['locale-en.mjs'];
+    assert.match(target, /^locale-en\.[\da-f]{8}\.mjs$/);
+    assert.ok(!existsSync(join(cwd, 'dist/locale-en.mjs')));
+    const entry = join(cwd, 'dist', manifest['entry.mjs']);
+    const built = await import(pathToFileURL(entry));
+    assert.equal(built.label, 'hello');
+    assert.equal(built.all.label, 'hello');
+    assert.equal((await built.load()).label, 'hello');
+    assert.equal(built.example, example);
+    assert.ok(readFileSync(entry, 'utf8').includes(`import(\`./${target}?lang=en#ready\`)`));
+
+    const html = readFileSync(join(cwd, 'dist/index.html'), 'utf8');
+    assert.equal(html, `<script type="module">${body.replace('`./locale-en.mjs`', '`./' + target + '`')}</script>${inert}`);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('what build keeps one stable module instance when an import is computed', async () => {
+  const cwd = mkdtempDir('what-cli-computed-import-');
+  try {
+    mkdirSync(join(cwd, 'src'));
+    writeFileSync(join(cwd, 'package.json'), '{"type":"module"}');
+    writeFileSync(join(cwd, 'src/locale-en.js'), 'export const locale = {};');
+    writeFileSync(join(cwd, 'src/main.js'), 'export { locale } from "./locale-en.js";');
+    const runBuild = () => spawnSync(process.execPath, [cli, 'build'], { cwd, encoding: 'utf8' });
+    const first = runBuild();
+    assert.equal(first.status, 0, first.stderr || first.stdout);
+    const manifestFile = join(cwd, 'dist/manifest.json');
+    assert.ok(JSON.parse(readFileSync(manifestFile, 'utf8'))['locale-en.js']);
+
+    const computed = 'export const load = (lang) => import(`./locale-${lang}.js`);';
+    writeFileSync(join(cwd, 'src/main.js'), 'export { locale } from "./locale-en.js";\n' + computed);
+    const next = runBuild();
+    assert.equal(next.status, 0, next.stderr || next.stdout);
+    assert.match(next.stdout, /Skipped for app modules \(computed import\(\) in main\.js\)/);
+    assert.deepEqual(JSON.parse(readFileSync(manifestFile, 'utf8')), {});
+    const built = await import(pathToFileURL(join(cwd, 'dist/main.js')));
+    assert.equal((await built.load('en')).locale, built.locale);
+
+    writeFileSync(join(cwd, 'src/main.js'), 'export { locale } from "./locale-en.js";');
+    writeFileSync(join(cwd, 'src/index.html'), '<script>const load = path => import(path);</script>');
+    const inline = runBuild();
+    assert.equal(inline.status, 0, inline.stderr || inline.stdout);
+    assert.match(inline.stdout, /Skipped for app modules \(computed import\(\) in index\.html\)/);
+    assert.deepEqual(JSON.parse(readFileSync(manifestFile, 'utf8')), {});
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

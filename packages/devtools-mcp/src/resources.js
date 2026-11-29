@@ -763,6 +763,8 @@ export default {
 };
 \`\`\`
 
+Static imports, re-exports and literal \`import()\` calls point at the hashed filenames. If an app module or an HTML inline script computes an import target at runtime, the build names that file and keeps all app filenames stable. To use hashing with a runtime choice, dispatch to functions that each call \`import()\` with a literal path.
+
 ## Environment Variables
 
 - \`WHAT_MCP_PORT\`: port of the devtools MCP bridge (default: 9229)

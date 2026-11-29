@@ -7,7 +7,6 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { parseSync } from '@babel/core';
 
@@ -51,6 +50,16 @@ const ADVERSARIAL = {
   'regex after an if head, holding a backtick, then a template with //': "if (ok) /`/.test(s);\nconst url = `http://example.com/${path}`;",
   'regex after while, for and with heads': 'while (a) /x\\/\\/y/.test(s);\nfor (let i = 0; i < 1; i++) /`/.test(s);\nconst u = `a // b`;',
   'regex after an else-less if inside a block': 'function f(s) { if (s) /'+"'"+'/.test(s); return `//`; }',
+  'for-await, including a comment in the head': 'async function f(xs) { for /* head */ await (const x of xs) /[//]/.test(x); return 42; }',
+  'regex after nested if and while heads': 'if (ok()) while (ready()) /[//]/.test(next());',
+  'regex after with and a labelled statement': 'with (value) label: /[//]/.test(text);',
+  'regex after case and default': 'switch (x) { case /[//]/.source: /[//]/.test(x); break; default: /[//]/.test(""); }',
+  'regex in an arrow body and after typeof and void': 'const f = () => /[//]/; typeof /[//]/; void /[//]/;',
+  'regex after yield and await': 'async function* f() { yield /[//]/; await /[//]/; }',
+  'regex after a statement block, then division after an object': 'if (ok) {} /[//]/.test(x); const n = { valueOf: () => 8 } / 2 / 2;',
+  'division after a keyword member, followed by a regex': 'const n = obj.await / /[//]/.source.length;',
+  'division followed by regex after postfix increment': 'const n = i++ / /[//]/.source.length;',
+  'division followed by regex after a function expression': 'const n = function () {} / /[//]/.source.length;',
   'division after a call closing paren': 'const d = f(a) / 2 / g(b); // tail',
   'division after a property named if': 'const p = obj.if(a) / 2 / 1;',
   'division after ++': 'let i = 4; const x = i++ / 2 / 1; // tail',
@@ -66,6 +75,15 @@ const ADVERSARIAL = {
   'division after property named like a keyword': 'const k = obj.return / 2 / obj.in;',
   'division after a keyword-named property, then a quote': "const k2 = obj.return / 2; const s2 = '/';",
   'block comment with newline keeps ASI': 'function h() { return /*\n*/ 42; }\nlet a = b /*\n*/ ++c;',
+  ...Object.fromEntries(
+    ['\r', '\u2028', '\u2029', '\r\n'].map((newline) => [
+      `ASI in a block comment with ${JSON.stringify(newline)}`,
+      `function f() { return /*${newline}*/ 42; } let a = b /*${newline}*/ ++c;`,
+    ]),
+  ),
+  'bare CR ends a line comment': 'let a = 1; // line comment\r a++;',
+  'comment separates a decimal literal from a member access': 'const s = 42/**/.toString();',
+  'comment separates division from a regex': 'const n = x // comment\n / /* block */ /[//]/.source.length;',
   'string line continuation': "const lc = 'abc\\\n   def';",
   'string line continuation, CRLF': "const lc = 'abc\\\r\n   def';\r\nconst n = 1;",
   'template with CRLF': 'const t = `line1\r\n    line2`;\r\n',
@@ -115,15 +133,15 @@ test('minifyJS keeps the program of every runtime file a build minifies', () => 
   for (const file of files) assertSameProgram(readFileSync(file, 'utf8'), file.slice(repoRoot.length + 1));
 });
 
-// The scan is one pass: a 3 MB file takes tens of milliseconds. A scan that
-// rescans its output at each line takes over half a minute here, so the bound
-// is loose enough for a loaded machine and still fails such a scan.
+// A scan that rescans its output at each line takes over half a minute here.
+// Use a valid program and measure CPU time so unrelated load does not affect the bound.
 test('minifyJS takes time linear in the size of a file', () => {
-  const code = '  const value = compute(items[index], options.scale) / total; // a comment\n'.repeat(40_000);
+  const code = '  {let val = compute(items[index], options.scale) / total;} // a comment\n'.repeat(42_000);
   assert.ok(code.length >= 3e6);
-  const t = performance.now();
+  const start = process.cpuUsage();
   const out = minifyJS(code);
-  const ms = performance.now() - t;
-  assert.equal(out.split('\n').length, 40_000);
+  const { user, system } = process.cpuUsage(start);
+  const ms = (user + system) / 1000;
+  assert.equal(out.split('\n').length, 42_000);
   assert.ok(ms < 3000, `minifying 3 MB took ${ms.toFixed(0)} ms`);
 });

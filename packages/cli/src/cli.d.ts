@@ -41,7 +41,7 @@ export function isAllowedOrigin(origin: string | undefined, originAllowed: HostC
 /** Warns once that live reload refused the page at `origin`. */
 export function warnRefusedOrigin(origin: string | undefined, reason: string): void;
 
-/** Rewrites imports of the framework's packages to the URLs the build serves (`/@what/*.js`). */
+/** Rewrites framework package specifiers in imports and re-exports to the served URLs (`/@what/*.js`). */
 export function transformImports(code: string): string;
 
 /** The route a page file under the pages directory serves: `blog/[id].js` is `/blog/:id`. */
@@ -59,7 +59,7 @@ export function guarded(listener: RequestListener): (req: any, res: any) => void
 /**
  * `what build`'s minifier: drops comments, each line's leading and trailing
  * whitespace and empty lines, and keeps strings, templates and regular
- * expressions as written. With `templateText` false, a template literal keeps
+ * expressions as written. Keeps line terminators that affect parsing. With `templateText` false, a template literal keeps
  * only its delimiters and `${…}` code.
  */
 export function minifyJS(code: string, templateText?: boolean): string;
