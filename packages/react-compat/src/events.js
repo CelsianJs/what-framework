@@ -106,7 +106,7 @@ function runFormAction(e) {
 
 // Each host points into its rendered list. Those links follow the React
 // tree, including when the next host is in a different DOM container.
-const hostKey = Symbol('what-react.events');
+export const hostKey = Symbol('what-react.events');
 const installed = new WeakMap();
 const registrations = new Map();
 const eventProps = new Map();

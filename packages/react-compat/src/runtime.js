@@ -3473,7 +3473,8 @@ export function _inert(el) {
     delete el[track.field];
     el._compatTrack = undefined;
   }
-  if (typeof el._compatAction === 'function') el._compatAction = null;
+  // Null marks server action owners waiting for this boundary to hydrate.
+  el._compatAction = null;
 }
 
 export function isReactChange(native, ownTarget) {

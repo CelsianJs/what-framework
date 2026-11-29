@@ -39,7 +39,7 @@ test('standalone form actions guard the form and submitter and share one nonce-b
   assert.equal(renderToString(e('form', { action: '/save' })), '<form action="/save"></form>');
 });
 
-for (const deferred of ['submitter', 'form']) {
+for (const deferred of ['submitter', 'removed submitter', 'form']) {
   test(`standalone hydration waits for the ${deferred} action owner under Suspense`, async (t) => {
     const box = document.createElement('div');
     document.body.append(box);
@@ -58,6 +58,7 @@ for (const deferred of ['submitter', 'form']) {
     const override = e('button', { ...buttonProps, formAction: record('button') });
     const button = deferred === 'form' ? e('button', buttonProps) : boundary(e(Wait, null, override));
     const form = e('form', { action: record('form') }, e('input', { name: 'field' }), button,
+      e('button', { name: 'which', value: 'ordinary' }, 'ordinary'),
       deferred === 'form' ? e(Wait, null, 'ready') : null);
     const scene = deferred === 'form' ? boundary(form) : form;
     box.innerHTML = renderToString(scene);
@@ -70,26 +71,30 @@ for (const deferred of ['submitter', 'form']) {
     delete document.$$whatForms;
     t.after(() => { delete document.$$whatForms; });
     new Function('document', 'addEventListener', 'FormData', script.textContent)(document, listen, window.FormData);
-    const submit = (value) => {
+    const submit = (value, index = 0) => {
       box.querySelector('input').value = value;
-      const event = new window.SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: box.querySelector('button') });
+      const event = new window.SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: box.querySelectorAll('button')[index] });
       box.querySelector('form').dispatchEvent(event);
       assert.equal(event.defaultPrevented, true);
     };
     submit('first');
+    submit('ordinary', 1);
+    submit('third');
     pending = true;
     const root = hydrateRoot(box, scene);
     t.after(() => root.unmount());
     await new Promise(r => setTimeout(r, 0));
-    submit('second');
+    assert.deepEqual(calls, []);
+    if (deferred === 'removed submitter') box.querySelector('button').remove();
+    else submit('fourth');
     assert.deepEqual(calls, []);
     pending = false;
     resolve();
     await new Promise(r => setTimeout(r, 0));
-    const expected = deferred === 'form'
-      ? [['form', 'first', 'button'], ['form', 'second', 'button']]
-      : [['button', 'first'], ['button', 'second']];
-    assert.deepEqual(calls, expected);
+    const ordinary = ['form', 'ordinary', 'ordinary'];
+    if (deferred === 'form') assert.deepEqual(calls, [['form', 'first', 'button'], ordinary, ['form', 'third', 'button'], ['form', 'fourth', 'button']]);
+    if (deferred === 'submitter') assert.deepEqual(calls, [['button', 'first'], ordinary, ['button', 'third'], ['button', 'fourth']]);
+    if (deferred === 'removed submitter') assert.deepEqual(calls, [ordinary]);
     assert.deepEqual(document.$$whatForms, []);
   });
 }
