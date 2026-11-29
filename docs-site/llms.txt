@@ -17,6 +17,7 @@ Key facts an agent should know before writing code:
 
 - [Getting Started](https://github.com/CelsianJs/what-framework/blob/main/GETTING-STARTED.md): Setup for agents and developers, including MCP wiring.
 - [Quick Start tutorial](https://whatfw.com/docs/learn/): Build your first app and learn the core mental model.
+- [Full-stack walkthrough](https://whatfw.com/docs/learn/full-stack/): Add a server-rendered route, loader, form and action to a new scaffold.
 - [Tic-Tac-Toe tutorial](https://whatfw.com/docs/tutorial/): A complete app built step by step.
 - [Signals](https://whatfw.com/docs/learn/signals/): Fine-grained reactivity, the central concept.
 

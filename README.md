@@ -26,6 +26,14 @@ entirely new engine, with everything bundled and MCP tools for agents.
 
 ## Quick Start
 
+Choose a template based on where your pages will run:
+
+- **SPA (single-page app)** renders in the browser. Pick it for an interactive app with no server-rendered pages. It uses Vite 6.
+- **Full-stack** renders pages on the server and handles database reads and form submissions there. It runs directly on Node without Vite. Follow the [full-stack walkthrough](https://whatfw.com/docs/learn/full-stack/).
+- **Static site + islands** builds HTML ahead of time and starts JavaScript only for interactive sections. Pick it for a content site with a few interactive widgets. It uses Vite 6.
+
+For the default SPA, run:
+
 ```bash
 npm create what@latest my-app
 cd my-app
@@ -45,9 +53,18 @@ you are setting a project up manually:
 npm install -D what-devtools what-devtools-mcp
 ```
 
-Add `whatDevToolsMCP()` from `what-devtools-mcp/vite-plugin` to the Vite
-plugins ([setup](packages/devtools-mcp/README.md#setup)), then connect your AI
-agent to a running What app:
+In `vite.config.js`, add the default import and include `whatDevToolsMCP()`
+in your existing plugins array:
+
+```js
+import { defineConfig } from 'vite';
+import what from 'what-compiler/vite';
+import whatDevToolsMCP from 'what-devtools-mcp/vite-plugin';
+
+export default defineConfig({ plugins: [what(), whatDevToolsMCP()] });
+```
+
+Connect your AI agent to a running What app ([bridge setup](packages/devtools-mcp/README.md#setup)):
 
 ```json
 {
@@ -115,31 +132,56 @@ off the root entry in 0.15.
 
 ## Manual Setup
 
+Start in an empty directory. This creates a browser app with Vite 6.
+
 ```bash
 npm init -y
+npm pkg set type=module
 npm install what-framework what-compiler
-npm install -D vite
+npm install -D vite@6
 ```
 
-Set `"type": "module"` in `package.json` — `what-compiler/vite` is ESM-only, and Vite can't resolve it from a CommonJS project:
-
-```json
-{
-  "type": "module"
-}
-```
+Save this as `vite.config.js`:
 
 ```js
-// vite.config.js
 import { defineConfig } from 'vite';
 import what from 'what-compiler/vite';
 
-export default defineConfig({
-  plugins: [what()],
-});
+export default defineConfig({ plugins: [what()] });
 ```
 
-Run the dev server with `npx vite` (open `http://localhost:5173`), and build with `npx vite build`.
+Save this as `index.html`:
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What Counter</title>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/main.jsx"></script>
+</body>
+</html>
+```
+
+Save this as `main.jsx`:
+
+```jsx
+import { mount, signal } from 'what-framework';
+
+function Counter() {
+  const count = signal(0);
+  return <button onClick={() => count(n => n + 1)}>Count: {count()}</button>;
+}
+
+mount(<Counter />, '#app');
+```
+
+Run `npx vite` and click the counter at `http://localhost:5173`. Run
+`npx vite build` to write the production files to `dist/`.
 
 Bun works too: `bun create what@latest` and `bun run dev`.
 

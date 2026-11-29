@@ -9,7 +9,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { HOOKS_CONTRACT } from './agent-docs.js';
+import { HOOKS_CONTRACT, JSX_READS } from './agent-docs.js';
 import { ERROR_CODES } from './catalogue.js';
 import { scaffold } from './tools-agent.js';
 
@@ -309,6 +309,8 @@ mount(<Counter />, '#app');
 \`\`\`
 
 ## React's hooks
+${JSX_READS}
+
 ${HOOKS_CONTRACT}
 
 ## Creating Components

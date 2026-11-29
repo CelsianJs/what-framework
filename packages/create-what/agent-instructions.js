@@ -100,6 +100,8 @@ function Users() {
 mount(h(Suspense, { fallback: h('p', {}, 'Loading…') }, h(Users, {})), '#app');
 \`\`\``;
 
+export const JSX_READS = `Compiled JSX tracks accessor calls such as \`{count()}\` and property or method reads on a hook result. Keep the result in scope: \`const todos = useTodos()\`, then \`{todos.remaining}\` or \`{todos.label('left')}\`. This works with hooks and stores from other modules. Reading a plain field into a local before rendering takes a snapshot. A property read on the result of an imported non-hook function can still be opaque to the compiler. Use an explicit function where needed, for example \`{() => model.title}\`. With \`h()\` or the automatic JSX runtime, pass a function for reactive text, for example \`h('span', {}, () => count())\` or \`{() => count()}\`.`;
+
 export const FRAMEWORK_BASICS = `\`\`\`js
 import { signal, effect, computed, batch, untrack, onMount, mount } from 'what-framework';
 
@@ -116,7 +118,7 @@ Six rules:
 
 1. **Components run once.** The body never re-runs; signals update the DOM directly.
 2. **Read a signal by calling it.** \`count()\` is the value, \`count\` is the function. \`\${count}\` in a template literal prints the function's source.
-3. **Read state where it renders.** In compiled JSX \`{count() * 2}\` updates as written, and so does a field of what a hook returns (\`const todos = useTodos()\`, then \`{todos.remaining}\`); with \`h()\` or the automatic JSX runtime wrap it: \`{() => count() * 2}\`. A value read into a \`const\` in the component body is a snapshot that never updates (ERR_STATE_READ_ONCE). In compiled JSX an early return on a prop or on state (\`if (loading()) return <Spinner />\`, a module's signal, an accessor a hook returns, called: \`isMobile()\`, a context's value) follows it, and so does a \`let\` the body computes from them (\`let cls = 'btn'; if (primary) cls += ' primary'\`); the code above it runs once. A return-only \`switch\` also follows a hook method or local helper that reads state, evaluating its discriminant once per branch selection. A hook returning \`{ size: count() }\` captures \`size\` during setup. Return a getter or an accessor to read current state.
+3. **Read state where it renders.** ${JSX_READS} In compiled JSX an early return on a prop or on state (\`if (loading()) return <Spinner />\`, a module's signal, an accessor a hook returns, called: \`isMobile()\`, a context's value) follows it, and so does a \`let\` the body computes from them (\`let cls = 'btn'; if (primary) cls += ' primary'\`); the code above it runs once. A return-only \`switch\` also follows a hook method or local helper that reads state, evaluating its discriminant once per branch selection. A hook returning \`{ size: count() }\` captures \`size\` during setup. Return a getter or an accessor to read current state.
 4. **Lists need a stable \`key\`.** \`items().map(i => <li key={i.id}>…</li>)\`. A \`key\` outside a list starts its component or element again, with fresh state, whenever the key's value changes, as in React: \`{doc() ? <Editor key={doc().id} doc={doc()} /> : null}\`, an island's too (\`<Editor client:load key={doc().id} />\`).
 5. **An effect that writes what it reads loops.** Read it with \`untrack(count)\` or derive with \`computed()\`.
 6. **A branch that renders a component is a ternary or \`<Show>\`.** \`{loading() ? <Spinner /> : <Chart data={data()} />}\` builds \`<Chart>\` once and updates its props; a block function \`{() => { ...; return <Chart data={d} />; }}\` rebuilds it, and its state, on every run (ERR_REBUILT_COMPONENT).
@@ -129,7 +131,7 @@ Six rules:
 
 const BUILDLESS_BASICS = FRAMEWORK_BASICS
   .replace(HOOKS_CONTRACT, () => BUILDLESS_HOOKS)
-  .replace('{() => count() * 2}', "() => count() * 2")
+  .replace(JSX_READS, 'With `h()`, read reactive values inside a function child, such as `h("span", {}, () => count())`.')
   .replace('items().map(i => <li key={i.id}>…</li>)', "items().map(i => h('li', { key: i.id }, i.title))");
 
 export const FULLSTACK_ACTIONS = `### Call a server action from a page

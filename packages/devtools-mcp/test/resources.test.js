@@ -5,6 +5,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -51,6 +52,27 @@ describe('what-devtools-mcp resources', () => {
       assert.ok(text(uri).includes(HOOKS_CONTRACT), `${uri} includes HOOKS_CONTRACT`);
       assert.doesNotMatch(text(uri), /mean what they mean in React/, uri);
     }
+  });
+
+  it('maps deprecated MCP documentation calls to available resources', () => {
+    const readme = readFileSync(new URL('../../mcp-server/README.md', import.meta.url), 'utf8');
+    const migration = readme.split('\n## Install')[0];
+    const row = (tool) => migration.split('\n').find((line) => line.startsWith(`| \`${tool}\` |`));
+    for (const [tool, uri] of [
+      ['what_overview', 'what://docs/agent-guide'],
+      ['what_hooks', 'what://docs/api-reference'],
+    ]) {
+      assert.ok(row(tool)?.includes(uri), `${tool} points to ${uri}`);
+      assert.ok(RESOURCES.some((resource) => resource.uri === uri), uri);
+    }
+    assert.match(row('what_search') ?? '', /List resources/);
+  });
+
+  it('teaches live hook result reads and function children for buildless JSX', () => {
+    const guide = text('what://docs/agent-guide');
+    assert.match(guide, /property or method reads on a hook result/);
+    assert.match(guide, /\{todos\.remaining\}.*\{todos\.label\('left'\)\}/);
+    assert.match(guide, /automatic JSX runtime, pass a function for reactive text/);
   });
 
   it('states where onCleanup attaches, effect runs included', () => {

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { renderToString } from 'what-framework/server';
 import { h } from 'what-framework';
 import * as esbuild from 'esbuild';
+import { checkLinks } from './scripts/check-links.mjs';
 import { catalogLlms, publicCatalog, publishedTemplates, validateCatalog } from './templates/catalog.mjs';
 import { learningFor, validateLearning } from './templates/learning.mjs';
 import { renderAgentGuide, renderGallery, renderStatusOverview, renderStatusReference } from './templates/render.mjs';
@@ -133,9 +134,9 @@ function useRealWhat(html) {
 // section base e.g. "/docs/learn"; rewrites links *within* that section + cross-section.
 function rewriteLinks(html, base) {
   return html
-    .replace(/href="\.\/([\w-]+)\.html"/g, (_, p) => `href="${base}/${p}"`)
+    .replace(/href="\.\/([\w-]+)\.html([?#][^"]*)?"/g, (_, p, suffix = '') => `href="${base}/${p}${suffix}"`)
     .replace(/href="\.\/"/g, `href="${base}"`)
-    .replace(/href="\.\.\/([a-z]+)\/([\w-]+)\.html"/g, (_, sec, p) => `href="/docs/${sec}/${p}"`)
+    .replace(/href="\.\.\/([a-z]+)\/([\w-]+)\.html([?#][^"]*)?"/g, (_, sec, p, suffix = '') => `href="/docs/${sec}/${p}${suffix}"`)
     .replace(/href="\.\.\/([a-z]+)\/"/g, (_, sec) => `href="/docs/${sec}"`)
     .replace(/href="\.\.\/"/g, `href="/docs"`);
 }
@@ -456,5 +457,7 @@ writeFileSync(
 );
 console.log('✓ 404 page');
 
+const links = checkLinks(DIST);
+console.log(`✓ ${links.checked} internal links checked across ${links.pages} HTML pages, LLM indexes and search`);
 console.log(`✓ assets copied`);
 console.log(`Build complete → ${DIST} (${total} pages)`);

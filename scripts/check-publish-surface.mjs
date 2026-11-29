@@ -299,7 +299,7 @@ console.log(
 );
 
 // ---------------------------------------------------------------------------
-// Declared types files must actually ship
+// Declared types and license files must actually ship
 //
 // `exports` can point a condition at a declaration file that `files` does not
 // include. Nothing else catches it: the workspace resolves the path fine, and a
@@ -320,15 +320,16 @@ function declaredTypesPaths(exportsField, out = new Set()) {
 
 {
   const missing = [];
+  const mitLicense = readFileSync(join(repoRoot, 'LICENSE'), 'utf8');
+  let licensesChecked = 0;
   for (const manifestPath of allowedPublicPackageJson) {
     const dir = manifestPath.replace(/\/package\.json$/, '');
     const pkg = JSON.parse(readFileSync(join(repoRoot, manifestPath), 'utf8'));
     const declared = declaredTypesPaths(pkg.exports);
     if (pkg.types) declared.add(pkg.types);
     if (pkg.typings) declared.add(pkg.typings);
-    if (declared.size === 0) continue;
 
-    const packDir = mkdtempSync(join(tmpdir(), 'what-types-pack-'));
+    const packDir = mkdtempSync(join(tmpdir(), 'what-surface-pack-'));
     try {
       const output = execFileSync(
         'npm',
@@ -341,6 +342,16 @@ function declaredTypesPaths(exportsField, out = new Set()) {
         .map((line) => line.replace(/^package\//, '').trim())
         .filter(Boolean);
       const packed = new Set(listing);
+      const licenseFile = 'LICENSE';
+      if (pkg.license !== 'MIT') {
+        missing.push(`${pkg.name}: expected license "MIT", found ${JSON.stringify(pkg.license ?? null)}`);
+      } else if (!packed.has(licenseFile)) {
+        missing.push(`${pkg.name}: tarball is missing its MIT LICENSE`);
+      } else {
+        const license = execFileSync('tar', ['xOzf', tarball, `package/${licenseFile}`], { encoding: 'utf8' });
+        if (license === mitLicense) licensesChecked++;
+        else missing.push(`${pkg.name}: packed LICENSE differs from the repository's MIT license`);
+      }
       for (const declaredPath of declared) {
         const rel = declaredPath.replace(/^\.\//, '');
         if (!packed.has(rel)) missing.push(`${pkg.name}: exports declare types "${declaredPath}" but it is not in the published tarball (check "files")`);
@@ -351,11 +362,11 @@ function declaredTypesPaths(exportsField, out = new Set()) {
   }
 
   if (missing.length > 0) {
-    console.error('\nDeclared types files missing from the package tarball:');
+    console.error('\nInvalid license or missing types in package tarballs:');
     for (const m of missing) console.error(`  - ${m}`);
     process.exitCode = 1;
   } else {
-    console.log('[publish-surface] OK: every declared `types` path is present in its package tarball.');
+    console.log(`[publish-surface] OK: every declared \`types\` path ships and ${licensesChecked} tarballs carry the repository's MIT license.`);
   }
 }
 

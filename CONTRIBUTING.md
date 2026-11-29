@@ -67,7 +67,7 @@ Tests use Node's built-in test runner. No external test framework needed.
 | `npm run --prefix benchmark/reactivity bench -- --check` | With the benchmark dependencies installed, What passes pinned graph workloads and callback-count checks |
 | `npm run bench:gate` | Performance has not regressed |
 | `npm run smoke:scaffold` | `create-what` produces something that runs |
-| `npm run smoke:apps` | Four real apps in a real browser, 84 checks |
+| `npm run smoke:apps` | Runs real apps in a browser and prints the app and check totals. See the `smoke-apps` artifact on the [CI run](https://github.com/CelsianJs/what-framework/actions/workflows/ci.yml) |
 
 The default `npm test` suite includes the packed NodeNext SSR and bundler JSX consumer type checks. The runner discovers `*.gc.test.js` separately through `npm run test:gc` and supplies `--expose-gc`.
 
