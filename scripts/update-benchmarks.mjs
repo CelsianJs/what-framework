@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 
-// Runs benchmark/run.js, reads JSON output, and regenerates
-// sites/benchmarks/index.html with fresh data + a "Last updated" timestamp.
+// The default refresh measures the source benchmarks and both production bundles.
+// Use --render to reproduce the page from its saved report.
 
-import { execSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { arch, cpus } from 'node:os';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,23 +15,54 @@ const repoRoot = resolve(__dirname, '..');
 const jsonPath = resolve(repoRoot, 'sites/benchmarks/results.json');
 const htmlPath = resolve(repoRoot, 'sites/benchmarks/index.html');
 
-const pkg = JSON.parse(readFileSync(resolve(repoRoot, 'packages/core/package.json'), 'utf8'));
-const version = pkg.version;
+const args = process.argv.slice(2);
+const renderOnly = args.length === 1 && args[0] === '--render';
+if (args.length && !renderOnly) throw new Error('Usage: npm run bench:update -- [--render]');
 
-console.log(`[bench] Running benchmarks for what-framework v${version}...`);
-execSync(`node benchmark/run.js --json "${jsonPath}"`, { cwd: repoRoot, stdio: 'inherit' });
+const require = createRequire(import.meta.url);
+const options = { cwd: repoRoot, encoding: 'utf8' };
+const stage = mkdtempSync(resolve(dirname(htmlPath), '.refresh-'));
+process.on('exit', () => rmSync(stage, { recursive: true, force: true }));
+const stagedReport = resolve(stage, 'results.json');
+const stagedPage = resolve(stage, 'index.html');
 
-const data = JSON.parse(readFileSync(jsonPath, 'utf8'));
-const results = data.results;
-
-function find(name) {
-  return results.find((r) => r.name === name);
+function measure() {
+  const version = require('../packages/core/package.json').version;
+  console.log(`[bench] Running benchmarks for what-framework v${version}...`);
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], options);
+  const revision = head.status === 0 ? head.stdout.trim() : null;
+  const sourceChanges = revision && execFileSync('git', ['status', '--porcelain', '--',
+    'packages', 'benchmark/run.js', 'scripts/check-size.mjs', 'package-lock.json'], options).trim();
+  execFileSync(process.execPath, ['benchmark/run.js', '--json', stagedReport], { cwd: repoRoot, stdio: 'inherit' });
+  const raw = JSON.parse(readFileSync(stagedReport, 'utf8'));
+  return {
+    ...raw,
+    version,
+    revision,
+    sourceChanges,
+    arch: arch(),
+    cpu: cpus()[0]?.model ?? 'unknown',
+    bundleSizes: measureCounterSizes(),
+    toolchain: {
+      esbuild: require('esbuild/package.json').version,
+      vite: require('vite/package.json').version,
+      whatCompiler: require('../packages/compiler/package.json').version,
+    },
+  };
 }
 
+const data = renderOnly ? JSON.parse(readFileSync(jsonPath, 'utf8')) : measure();
+if (!data.bundleSizes || !data.version || !Array.isArray(data.results) || !['development', 'production'].includes(data.runtimeTier)) {
+  throw new Error('Saved report lacks release measurements. Run npm run bench:update to refresh it.');
+}
+const { version } = data;
+const { results } = data;
+const escapeText = (value) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
 function fmtOps(ops) {
-  if (ops >= 1_000_000) return `${(ops / 1_000_000).toFixed(1)}M ops/sec`;
-  if (ops >= 1_000) return `${Math.round(ops / 1_000)}K ops/sec`;
-  return `${ops} ops/sec`;
+  if (ops >= 1_000_000) return `${(ops / 1_000_000).toFixed(1)}M iterations/sec`;
+  if (ops >= 1_000) return `${Math.round(ops / 1_000)}K iterations/sec`;
+  return `${ops} iterations/sec`;
 }
 
 function fmtTime(ms) {
@@ -38,8 +71,11 @@ function fmtTime(ms) {
 }
 
 function row(name, displayName) {
-  const r = find(name);
-  if (!r) return '';
+  const r = results.find((result) => result.name === name);
+  if (!r) throw new Error(`Missing measurement for ${name}`);
+  if (!(Number.isFinite(r.avg) && r.avg > 0 && Number.isSafeInteger(r.opsPerSec) && r.opsPerSec > 0)) {
+    throw new Error(`Invalid measurement for ${name}`);
+  }
   const label = displayName || name;
   return `          <tr>
             <td>${label}</td>
@@ -48,42 +84,32 @@ function row(name, displayName) {
           </tr>`;
 }
 
-// The published size claim comes from the repo's own size harness, never from
-// a literal: check-size.mjs bundles the counter app against the production
-// condition and gzips it, which is exactly what the page claims to report.
-function measureCoreGzip() {
+// Measure both counter apps from the same production build.
+function measureCounterSizes() {
   let out = '';
   try {
-    out = execSync('node scripts/check-size.mjs', { cwd: repoRoot, encoding: 'utf8' });
+    out = execFileSync(process.execPath, ['scripts/check-size.mjs'], options);
   } catch (err) {
     // Over budget exits non-zero; the measurement itself is still on stdout.
     out = err.stdout || '';
   }
-  const match = out.match(/core-counter: min [\d.]+ KB, gzip ([\d.]+) KB/);
-  if (!match) {
-    console.error('[bench] Could not read the core-counter gzip size from check-size.mjs.');
-    console.error('[bench] Run `npm run build` first so dist/ exists, then retry.');
-    process.exit(1);
+  function gzipBytes(scenario) {
+    const line = out.split('\n').find((line) => line.includes(` ${scenario}: min `));
+    const match = line?.match(/gzip [\d.]+ KB \((\d+) B\)/);
+    if (!match) throw new Error(`Missing ${scenario} gzip measurement. Run npm run build before refreshing.`);
+    return Number(match[1]);
   }
-  return match[1];
+  return { gzipLevel: 9, coreCounterBytes: gzipBytes('core-counter'), compiledCounterBytes: gzipBytes('compiled-counter') };
 }
 
-function bundleRow() {
-  return `          <tr>
-            <td>what-framework (core)</td>
-            <td class="value">~${coreGzipKb} KB</td>
-          </tr>`;
-}
-
-const coreGzipKb = measureCoreGzip();
-
-const now = new Date();
-const dateStr = now.toLocaleDateString('en-US', {
-  year: 'numeric',
-  month: 'long',
-  day: 'numeric',
+const kib = (bytes) => {
+  if (!Number.isSafeInteger(bytes) || bytes <= 0) throw new Error('Expected a positive gzip byte count.');
+  return (bytes / 1024).toFixed(2);
+};
+const isoDate = new Date(data.generatedAt).toISOString();
+const dateStr = new Date(isoDate).toLocaleDateString('en-US', {
+  year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
 });
-const isoDate = now.toISOString();
 
 const html = `<!DOCTYPE html>
 <html lang="en">
@@ -295,8 +321,8 @@ const html = `<!DOCTYPE html>
 
   <div class="container">
     <h1>Performance Benchmarks</h1>
-    <p class="subtitle">Real measured performance data from the What Framework test suite. All benchmarks run on Node.js ${data.node}.</p>
-    <p class="last-updated">Last updated <time datetime="${isoDate}">${dateStr}</time> · v${version} · ${data.platform}</p>
+    <p class="subtitle">Source-level What benchmarks on Node.js ${escapeText(data.node)}, ${data.runtimeTier} mode.</p>
+    <p class="last-updated">Last updated <time datetime="${isoDate}">${dateStr}</time> · v${escapeText(version)} · ${data.revision ? `<code>${escapeText(data.revision.slice(0, 8))}</code>` : 'unversioned checkout'}${data.sourceChanges ? ' (modified sources)' : ''}</p>
 
     <!-- Signals -->
     <div class="benchmark-section">
@@ -305,20 +331,20 @@ const html = `<!DOCTYPE html>
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
 ${row('signal() create', 'Signal create')}
-${row('signal() read', 'Signal read (100x per iteration)')}
-${row('signal() write (no subscribers)', 'Signal write (no subscribers)')}
-${row('signal() write (1 subscriber)', 'Signal write (1 subscriber)')}
-${row('signal() write (10 subscribers)', 'Signal write (10 subscribers)')}
-${row('signal.peek()', 'Signal peek (untracked read)')}
+${row('signal() read', 'Create a signal and read it 100 times')}
+${row('signal() write (no subscribers)', 'Create a signal and write it 100 times (no subscribers)')}
+${row('signal() write (1 subscriber)', 'Create a signal and one effect, then write 100 times')}
+${row('signal() write (10 subscribers)', 'Create a signal and ten effects, then write 100 times')}
+${row('signal.peek()', 'Create a signal and peek 100 times')}
         </tbody>
       </table>
-      <p class="note">Subscriber overhead is expected — effects run on every write.</p>
+      <p class="note">The write cases include signal and effect setup. Queued effects flush after timing.</p>
     </div>
 
     <!-- Computed -->
@@ -328,8 +354,8 @@ ${row('signal.peek()', 'Signal peek (untracked read)')}
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
@@ -347,8 +373,8 @@ ${row('computed() diamond dependency', 'Computed diamond dependency')}
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
@@ -365,8 +391,8 @@ ${row('effect() with 10 signal deps', 'Effect with 10 signal deps')}
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
@@ -374,25 +400,24 @@ ${row('batch() 100 writes, 1 effect', 'Batch 100 writes, 1 effect')}
 ${row('batch() 10 signals, 10 writes each', 'Batch 10 signals, 10 writes each')}
         </tbody>
       </table>
-      <p class="note">Batching prevents intermediate computations, making 100 writes nearly as fast as 1.</p>
     </div>
 
     <!-- Rendering -->
     <div class="benchmark-section">
-      <h2 class="benchmark-title">Rendering (h function)</h2>
+      <h2 class="benchmark-title">VNode creation with h()</h2>
       <table class="benchmark-table">
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
-${row('h() element', 'Single element creation')}
+${row('h() element', 'Create one element VNode')}
 ${row('h() nested (3 levels)', 'Nested (3 levels)')}
 ${row('h() list of 100 items', 'List of 100 items')}
-${row('h() component call', 'Component call')}
+${row('h() component call', 'Create a VNode with a component tag')}
         </tbody>
       </table>
     </div>
@@ -404,8 +429,8 @@ ${row('h() component call', 'Component call')}
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
@@ -428,33 +453,39 @@ ${row('renderToString() component tree', 'SSR component tree (50 items)')}
           </tr>
         </thead>
         <tbody>
-${bundleRow()}
+          <tr><td>Counter app written with h(), production build</td><td class="value">${kib(data.bundleSizes.coreCounterBytes)} KiB</td></tr>
+          <tr><td>Counter app compiled from JSX, production build</td><td class="value">${kib(data.bundleSizes.compiledCounterBytes)} KiB</td></tr>
         </tbody>
       </table>
-      <p class="note">Measured using gzip -9 compression.</p>
+      <p class="note">Bundled JavaScript, compressed with gzip at level ${escapeText(data.bundleSizes.gzipLevel)}. The h() counter uses esbuild. The JSX counter uses what-compiler with Vite.</p>
     </div>
 
     <!-- Methodology -->
     <div class="methodology">
       <h2>Methodology</h2>
-      <p>All benchmarks run on Node.js ${data.node} with the following approach:</p>
-      <p>• <strong>Warmup:</strong> 100–1000 iterations discarded before measurement</p>
+      <p>All benchmarks run on Node.js ${escapeText(data.node)} with the following approach:</p>
+      <p>• <strong>Warmup:</strong> 1000 iterations discarded before measurement</p>
       <p>• <strong>Iterations:</strong> 500–10,000 per test (varies by operation cost)</p>
       <p>• <strong>Timing:</strong> High-resolution <code>performance.now()</code></p>
       <p>• <strong>Calculation:</strong> Trimmed mean (discard top/bottom 10%)</p>
-      <p>• <strong>Environment:</strong> ${data.platform === 'darwin' ? 'macOS' : data.platform}, Node.js ${data.node}</p>
+      <p>• <strong>Environment:</strong> ${data.platform === 'darwin' ? 'macOS' : escapeText(data.platform)}, Node.js ${escapeText(data.node)}, ${escapeText(data.cpu)} (${escapeText(data.arch)})</p>
       <p>• <strong>Automated:</strong> Benchmarks regenerate every 3 days via CI</p>
-      <p>Source code available in <code>/benchmark</code> directory. Run with <code>npm run bench</code>.</p>
+      <p>Source code available in <code>/benchmark</code> directory. Download the <a href="./results.json">recorded measurements</a>, or run <code>npm run bench:update</code> to measure locally.</p>
     </div>
   </div>
 
   <footer>
-    <a href="https://whatfw.com">What Framework</a> v${version} — <a href="https://react.whatfw.com">React Compat</a> — <a href="https://www.npmjs.com/package/what-framework">npm</a> — <a href="https://github.com/CelsianJs/what-framework">GitHub</a>
+    <a href="https://whatfw.com">What Framework</a> v${escapeText(version)} — <a href="https://react.whatfw.com">React Compat</a> — <a href="https://www.npmjs.com/package/what-framework">npm</a> — <a href="https://github.com/CelsianJs/what-framework">GitHub</a>
   </footer>
 </body>
 </html>
 `;
 
-writeFileSync(htmlPath, html);
+writeFileSync(stagedPage, html);
+if (!renderOnly) {
+  writeFileSync(stagedReport, JSON.stringify(data, null, 2) + '\n');
+  renameSync(stagedReport, jsonPath);
+}
+renameSync(stagedPage, htmlPath);
 console.log(`\n[bench] Updated ${htmlPath}`);
 console.log(`[bench] Version: v${version}, Date: ${dateStr}, Node: ${data.node}`);
