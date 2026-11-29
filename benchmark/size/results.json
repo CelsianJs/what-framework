@@ -1,15 +1,15 @@
 {
   "machine": {
-    "platform": "darwin",
-    "release": "25.5.0",
-    "arch": "arm64",
-    "cpu": "Apple M3 Max"
+    "platform": "linux",
+    "release": "7.2.8-9-omarchy",
+    "arch": "x64",
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
   },
   "toolchain": {
-    "node": "v22.13.1",
-    "npm": "11.0.0",
-    "zlib": "1.3.0.1-motley-82a5fec",
-    "brotli": "1.1.0",
+    "node": "v24.22.3",
+    "npm": "11.19.1",
+    "zlib": "1.3.2.1-motley-285e94b",
+    "brotli": "1.2.1",
     "solid1": "1.9.20",
     "solid-js": "2.0.3",
     "@solidjs/web": "2.0.3",
@@ -23,89 +23,104 @@
     "babel-preset-solid": "1.9.19",
     "@solidjs/babel-plugin": "2.0.2",
     "playwright": "1.64.0",
-    "what-compiler": "0.14.0",
+    "what-compiler": "0.15.0",
     "chromium": "156.0.8078.4"
   },
-  "whatRevision": "0731cbb80e4695de6d0a4039a1a855254ffdbcae",
+  "whatRevision": "fc5dd5c6b0cda70fecf79e3972729abf07c2e523",
   "whatSourceChanges": "",
   "results": [
     {
       "app": "hello",
       "framework": "what",
-      "raw": 23795,
-      "gzip": 8113,
-      "brotli": 7267,
-      "frameworkBytes": 22874,
-      "unmappedBytes": 733,
+      "raw": 14413,
+      "gzip": 5625,
+      "brotli": 5119,
+      "frameworkBytes": 13540,
+      "unmappedBytes": 711,
       "assets": [
         {
-          "file": "assets/index-B-pi5-mj.js",
-          "sha256": "301918def96e435ae9952c5ee9bd5c9eb57eb23c5d02fcdb2371057dd9b655f8",
-          "raw": 23795,
-          "gzip": 8113,
-          "brotli": 7267
+          "file": "assets/index-wuXrFWOg.js",
+          "sha256": "da86a6046e7ab6966e4d38756156fcfcc41debf742e0d43b3cddbf36f20d9f27",
+          "raw": 14413,
+          "gzip": 5625,
+          "brotli": 5119
         }
       ],
       "modules": [
         {
-          "source": "packages/core/src/dom.js",
-          "minifiedBytes": 11718,
-          "renderedLength": 43932,
+          "source": "packages/core/src/reactive.js",
+          "minifiedBytes": 7304,
+          "renderedLength": 36157,
           "renderedExports": [
-            "_handleNavigationSignal",
-            "_installLazyChildren",
-            "_isAriaAttr",
-            "_isEventProp",
-            "_isUnsafeAttr",
-            "_liveRegionNodes",
-            "_setSelectValue",
-            "createDOM",
-            "disposeTree",
-            "getComponentStack",
-            "getCurrentComponent",
-            "mount"
+            "HANDLED",
+            "_adoptOwner",
+            "_componentOwner",
+            "_disposeOwner",
+            "_engine",
+            "_handleError",
+            "_holdUser",
+            "_isDisposed",
+            "_releaseUser",
+            "_runOwned",
+            "_serverStoreKey",
+            "_setOwnerFallback",
+            "createRoot",
+            "effect",
+            "getOwner",
+            "signal"
           ]
         },
         {
           "source": "packages/core/src/render.js",
-          "minifiedBytes": 6518,
-          "renderedLength": 12137,
+          "minifiedBytes": 5321,
+          "renderedLength": 29743,
           "renderedExports": [
-            "_$componentVNode",
-            "_$createComponent",
+            "_$childrenChanged",
+            "_$createFn",
+            "_$own",
+            "_$reactive",
             "_$template",
+            "_adoptDetached",
+            "_isDomNode",
+            "_region",
+            "_renderComponent",
+            "_valuesToNodes",
             "delegateEvents",
-            "effect",
-            "insert",
-            "svgTemplate",
-            "untrack"
+            "effect"
           ]
         },
         {
-          "source": "packages/core/src/reactive.js",
-          "minifiedBytes": 4490,
-          "renderedLength": 10505,
+          "source": "packages/core/src/dom.js",
+          "minifiedBytes": 892,
+          "renderedLength": 6191,
           "renderedExports": [
-            "__DEV__",
-            "__devtools",
-            "effect",
-            "signal",
-            "untrack"
+            "_handleNavigationSignal",
+            "_liveRegionNodes",
+            "_mountTarget",
+            "_trackRoot",
+            "mount"
           ]
         },
         {
           "source": "benchmark/size/apps/what/hello.jsx",
-          "minifiedBytes": 188,
-          "renderedLength": 588,
+          "minifiedBytes": 162,
+          "renderedLength": 543,
           "renderedExports": []
         },
         {
-          "source": "packages/core/src/components.js",
-          "minifiedBytes": 148,
-          "renderedLength": 683,
+          "source": "packages/core/src/vnode-renderer.js",
+          "minifiedBytes": 12,
+          "renderedLength": 1371,
           "renderedExports": [
-            "_injectGetCurrentComponent",
-            "reportError"
+            "vnodeRows"
+          ]
+        },
+        {
+          "source": "packages/core/src/env.js",
+          "minifiedBytes": 11,
+          "renderedLength": 23,
+          "renderedExports": [
+            "__DEV__"
           ]
         },
         {
@@ -113,6 +128,24 @@
           "minifiedBytes": 0,
           "renderedLength": 0,
           "renderedExports": []
+        },
+        {
+          "source": "packages/core/src/diagnostics.js",
+          "minifiedBytes": 0,
+          "renderedLength": 5412,
+          "renderedExports": [
+            "VERSION",
+            "report"
+          ]
+        },
+        {
+          "source": "packages/core/src/errors.js",
+          "minifiedBytes": 0,
+          "renderedLength": 94111,
+          "renderedExports": [
+            "ERROR_CODES",
+            "getErrorDefinition"
+          ]
         },
         {
           "source": "vite/modulepreload-polyfill.js",
@@ -125,61 +158,61 @@
         "Runtime development override": {
           "needle": "__WHAT_DEV__",
           "source": "reactive.js:23",
-          "present": true
+          "present": false
         },
         "WeakRef devtools preinstall buffer": {
           "needle": "__isPreinstallBuffer",
           "source": "reactive.js:934",
-          "present": true
+          "present": false
         },
         "Signal update hook": {
           "needle": "onSignalUpdate",
           "source": "reactive.js:106",
-          "present": true
+          "present": false
         },
         "Effect run hook": {
           "needle": "onEffectRun",
           "source": "reactive.js:353",
-          "present": true
+          "present": false
         },
         "Component mount/unmount hooks": {
           "needle": "onComponentUnmount",
           "source": "dom.js:142",
-          "present": true
+          "present": false
         },
         "Invalid template nesting diagnostic": {
           "needle": "ERR_INVALID_HTML_NESTING",
           "source": "render.js:157",
-          "present": true
+          "present": false
         },
         "Invalid insertion parent warning": {
           "needle": "reconcileInsert called with invalid parent",
           "source": "render.js:495",
-          "present": true
+          "present": false
         },
         "Potential XSS warning for raw HTML": {
           "needle": "dangerouslySetInnerHTML contains potential XSS",
           "source": "dom.js:1127",
-          "present": true
+          "present": false
         },
         "Effect loop developer guidance": {
-          "needle": "Looping effects:",
-          "source": "reactive.js:667",
-          "present": true
+          "needle": "ERR_INFINITE_EFFECT",
+          "source": "reactive.js:1346",
+          "present": false
         },
         "Unsafe URL warning and block": {
           "needle": "Blocked unsafe URL",
           "source": "dom.js:1089",
-          "present": true
+          "present": false
         },
         "Uncaught reactive-update error reporting": {
           "needle": "Uncaught error in effect during update",
           "source": "reactive.js:610",
-          "present": true
+          "present": false
         },
         "Production effect-loop warning": {
           "needle": "Possible infinite effect loop detected",
-          "source": "reactive.js:677",
+          "source": "reactive.js:1083",
           "present": true
         },
         "Hydration diagnostic": {
@@ -190,370 +223,19 @@
       },
       "runtimeExports": [
         {
-          "name": "_isEventProp",
-          "local": "_isEventProp",
-          "source": "packages/core/src/dom.js",
-          "line": 56,
-          "minifiedBytes": 123,
-          "rollupRendered": true,
-          "reason": "General VNode prop dispatch distinguishes event handlers from accessors."
-        },
-        {
-          "name": "_isUnsafeAttr",
-          "local": "_isUnsafeAttr",
-          "source": "packages/core/src/dom.js",
-          "line": 66,
-          "minifiedBytes": 101,
-          "rollupRendered": true,
-          "reason": "The VNode prop path screens URLs and unsafe attributes."
-        },
-        {
-          "name": "_isAriaAttr",
-          "local": "_isAriaAttr",
-          "source": "packages/core/src/dom.js",
-          "line": 87,
-          "minifiedBytes": 56,
-          "rollupRendered": true,
-          "reason": "The general VNode prop path preserves ARIA boolean syntax."
-        },
-        {
-          "name": "addHydrationDisposer",
-          "local": "addHydrationDisposer",
-          "source": "packages/core/src/dom.js",
-          "line": 150,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "addHydratedComponent",
-          "local": "addHydratedComponent",
-          "source": "packages/core/src/dom.js",
-          "line": 156,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "disposeTree",
-          "local": "disposeTree",
-          "source": "packages/core/src/dom.js",
-          "line": 163,
-          "minifiedBytes": 426,
-          "rollupRendered": true,
-          "reason": "Called by mount and generic DOM replacement. Cleans up components, effects and owned nodes."
-        },
-        {
-          "name": "_liveRegionNodes",
-          "local": "_liveRegionNodes",
-          "source": "packages/core/src/dom.js",
-          "line": 241,
-          "minifiedBytes": 209,
-          "rollupRendered": true,
-          "reason": "Called by reactive and generic replacement to walk live ranges between paired markers."
-        },
-        {
-          "name": "mount",
-          "local": "mount",
-          "source": "packages/core/src/dom.js",
-          "line": 265,
-          "minifiedBytes": 159,
-          "rollupRendered": true,
-          "reason": "Direct app entry. Disposes the previous tree and dispatches the input through createDOM."
-        },
-        {
-          "name": "createDOM",
-          "local": "createDOM",
-          "source": "packages/core/src/dom.js",
-          "line": 281,
-          "minifiedBytes": 1419,
-          "rollupRendered": true,
-          "reason": "Shared dispatcher for mount, compiled components and generic inserts. It handles DOM, VNodes, lists, accessors and fragments."
-        },
-        {
-          "name": "getCurrentComponent",
-          "local": "getCurrentComponent",
-          "source": "packages/core/src/dom.js",
-          "line": 488,
-          "minifiedBytes": 35,
-          "rollupRendered": true,
-          "reason": "Shared component stack lookup. dom.js:493 also registers it for error reporting."
-        },
-        {
-          "name": "getComponentStack",
-          "local": "getComponentStack",
-          "source": "packages/core/src/dom.js",
-          "line": 496,
-          "minifiedBytes": 23,
-          "rollupRendered": true,
-          "reason": "Compiled insert captures and restores the active component around an effect."
-        },
-        {
-          "name": "_beginComponentSSR",
-          "local": "_beginComponentSSR",
-          "source": "packages/core/src/dom.js",
-          "line": 527,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "_endComponentSSR",
-          "local": "_endComponentSSR",
-          "source": "packages/core/src/dom.js",
-          "line": 544,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "_installLazyChildren",
-          "local": "_installLazyChildren",
-          "source": "packages/core/src/dom.js",
-          "line": 574,
-          "minifiedBytes": 220,
-          "rollupRendered": true,
-          "reason": "General component instantiation can receive a deferred compiled child factory."
-        },
-        {
-          "name": "_handleNavigationSignal",
-          "local": "_handleNavigationSignal",
-          "source": "packages/core/src/dom.js",
-          "line": 608,
-          "minifiedBytes": 90,
-          "rollupRendered": true,
-          "reason": "General component error handling checks for router navigation before sending errors to a boundary."
-        },
-        {
-          "name": "_setSelectValue",
-          "local": "_setSelectValue",
-          "source": "packages/core/src/dom.js",
-          "line": 1025,
-          "minifiedBytes": 80,
-          "rollupRendered": true,
-          "reason": "The general VNode prop path handles single and multiple select values."
-        },
-        {
-          "name": "_setTextInsertHook",
-          "local": "_setTextInsertHook",
-          "source": "packages/core/src/render.js",
-          "line": 23,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "_$componentVNode",
-          "local": "_$componentVNode",
-          "source": "packages/core/src/render.js",
-          "line": 45,
-          "minifiedBytes": 421,
-          "rollupRendered": true,
-          "reason": "Called by the compiler-emitted _$createComponent to normalize props and children."
-        },
-        {
-          "name": "_$createComponent",
-          "local": "_$createComponent",
-          "source": "packages/core/src/render.js",
-          "line": 82,
-          "minifiedBytes": 39,
-          "rollupRendered": true,
-          "reason": "Compiler-emitted component entry. Calls the general createDOM dispatcher."
-        },
-        {
-          "name": "template",
-          "local": "template",
-          "source": "packages/core/src/render.js",
-          "line": 176,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "_$template",
-          "local": "_$templateImpl",
-          "source": "packages/core/src/render.js",
-          "line": 125,
-          "minifiedBytes": 696,
-          "rollupRendered": true,
-          "reason": "Compiler-emitted template used for the main element and its children."
-        },
-        {
-          "name": "_template",
-          "local": "template",
-          "source": "packages/core/src/render.js",
-          "line": 176,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "svgTemplate",
-          "local": "svgTemplate",
-          "source": "packages/core/src/render.js",
-          "line": 200,
-          "minifiedBytes": 318,
-          "rollupRendered": true,
-          "reason": "The same template implementation dispatches to SVG parsing based on the template string."
-        },
-        {
-          "name": "insert",
-          "local": "insert",
-          "source": "packages/core/src/render.js",
-          "line": 259,
-          "minifiedBytes": 778,
-          "rollupRendered": true,
-          "reason": "Compiler-emitted reactive counter binding. Text shares this helper with list and general value insertion."
-        },
-        {
-          "name": "mapArray",
-          "local": "mapArray",
-          "source": "packages/core/src/render.js",
-          "line": 601,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "_mapArrayToArray",
-          "local": "_mapArrayToArray",
-          "source": "packages/core/src/render.js",
-          "line": 671,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "spread",
-          "local": "spread",
-          "source": "packages/core/src/render.js",
-          "line": 1459,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "setProp",
-          "local": "setProp",
-          "source": "packages/core/src/render.js",
-          "line": 1527,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "setClass",
-          "local": "setClass",
-          "source": "packages/core/src/render.js",
-          "line": 1639,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "setStyle",
-          "local": "setStyle",
-          "source": "packages/core/src/render.js",
-          "line": 1649,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "setAttr",
-          "local": "setAttr",
-          "source": "packages/core/src/render.js",
-          "line": 1681,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "setValue",
-          "local": "setValue",
-          "source": "packages/core/src/render.js",
-          "line": 1692,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "setChecked",
-          "local": "setChecked",
-          "source": "packages/core/src/render.js",
-          "line": 1705,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "delegateEvents",
-          "local": "delegateEvents",
-          "source": "packages/core/src/render.js",
-          "line": 1717,
-          "minifiedBytes": 410,
-          "rollupRendered": true,
-          "reason": "Compiler-emitted click event registration executes at module load."
-        },
-        {
-          "name": "on",
-          "local": "on",
-          "source": "packages/core/src/render.js",
-          "line": 1749,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "classList",
-          "local": "classList",
-          "source": "packages/core/src/render.js",
-          "line": 1755,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "isHydrating",
-          "local": "isHydrating",
-          "source": "packages/core/src/render.js",
-          "line": 1774,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "hydrate",
-          "local": "hydrate",
-          "source": "packages/core/src/render.js",
-          "line": 1783,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "__DEV__",
-          "local": "__DEV__",
-          "source": "packages/core/src/reactive.js",
-          "line": 23,
-          "minifiedBytes": 94,
-          "rollupRendered": true,
-          "reason": "Runtime global override keeps the development condition live in framework modules."
-        },
-        {
           "name": "__devtools",
           "local": "__devtools",
           "source": "packages/core/src/reactive.js",
-          "line": 35,
-          "minifiedBytes": 7,
-          "rollupRendered": true,
-          "reason": "The module-load development buffer and reachable signal, effect and component hooks share this binding."
+          "line": 71,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
         },
         {
           "name": "__setDevToolsHooks",
           "local": "__setDevToolsHooks",
           "source": "packages/core/src/reactive.js",
-          "line": 38,
+          "line": 84,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
@@ -562,16 +244,295 @@
           "name": "signal",
           "local": "signal",
           "source": "packages/core/src/reactive.js",
-          "line": 77,
-          "minifiedBytes": 470,
+          "line": 725,
+          "minifiedBytes": 196,
           "rollupRendered": true,
           "reason": "App counter state. Also used within the reached DOM runtime."
+        },
+        {
+          "name": "_rowItem",
+          "local": "_rowItem",
+          "source": "packages/core/src/reactive.js",
+          "line": 757,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_readRowItem",
+          "local": "_readRowItem",
+          "source": "packages/core/src/reactive.js",
+          "line": 779,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_propField",
+          "local": "_propField",
+          "source": "packages/core/src/reactive.js",
+          "line": 817,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_readKey",
+          "local": "_readKey",
+          "source": "packages/core/src/reactive.js",
+          "line": 863,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setRowItem",
+          "local": "_setRowItem",
+          "source": "packages/core/src/reactive.js",
+          "line": 893,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_livesWithRow",
+          "local": "_livesWithRow",
+          "source": "packages/core/src/reactive.js",
+          "line": 918,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_readAlone",
+          "local": "_readAlone",
+          "source": "packages/core/src/reactive.js",
+          "line": 939,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
         },
         {
           "name": "computed",
           "local": "computed",
           "source": "packages/core/src/reactive.js",
-          "line": 167,
+          "line": 1018,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "memo",
+          "local": "memo",
+          "source": "packages/core/src/reactive.js",
+          "line": 1030,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_createSelector",
+          "local": "_createSelector",
+          "source": "packages/core/src/reactive.js",
+          "line": 1067,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isNotReady",
+          "local": "_isNotReady",
+          "source": "packages/core/src/reactive.js",
+          "line": 1221,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isPending",
+          "local": "_isPending",
+          "source": "packages/core/src/reactive.js",
+          "line": 1811,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_asyncComputed",
+          "local": "_asyncComputed",
+          "source": "packages/core/src/reactive.js",
+          "line": 1908,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installSeedOps",
+          "local": "_installSeedOps",
+          "source": "packages/core/src/reactive.js",
+          "line": 1931,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installStoreSeedOps",
+          "local": "_installStoreSeedOps",
+          "source": "packages/core/src/reactive.js",
+          "line": 1936,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_refresh",
+          "local": "_refresh",
+          "source": "packages/core/src/reactive.js",
+          "line": 2036,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_asyncStatus",
+          "local": "_asyncStatus",
+          "source": "packages/core/src/reactive.js",
+          "line": 2066,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_asyncError",
+          "local": "_asyncError",
+          "source": "packages/core/src/reactive.js",
+          "line": 2079,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setAsyncValue",
+          "local": "_setAsyncValue",
+          "source": "packages/core/src/reactive.js",
+          "line": 2090,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_errorSource",
+          "local": "_errorSource",
+          "source": "packages/core/src/reactive.js",
+          "line": 2108,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_retryErrors",
+          "local": "_retryErrors",
+          "source": "packages/core/src/reactive.js",
+          "line": 2116,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_beginWork",
+          "local": "_beginWork",
+          "source": "packages/core/src/reactive.js",
+          "line": 2133,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_trackWork",
+          "local": "_trackWork",
+          "source": "packages/core/src/reactive.js",
+          "line": 2149,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_onQuiet",
+          "local": "_onQuiet",
+          "source": "packages/core/src/reactive.js",
+          "line": 2155,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_busy",
+          "local": "_busy",
+          "source": "packages/core/src/reactive.js",
+          "line": 2169,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_latestComputed",
+          "local": "_latestComputed",
+          "source": "packages/core/src/reactive.js",
+          "line": 2182,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_startTransition",
+          "local": "_startTransition",
+          "source": "packages/core/src/reactive.js",
+          "line": 2567,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_currentTransition",
+          "local": "_currentTransition",
+          "source": "packages/core/src/reactive.js",
+          "line": 2663,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_onCommit",
+          "local": "_onCommit",
+          "source": "packages/core/src/reactive.js",
+          "line": 2668,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_urgent",
+          "local": "_urgent",
+          "source": "packages/core/src/reactive.js",
+          "line": 2673,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_runHeldReaders",
+          "local": "_runHeldReaders",
+          "source": "packages/core/src/reactive.js",
+          "line": 2695,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_committingTransition",
+          "local": "_committingTransition",
+          "source": "packages/core/src/reactive.js",
+          "line": 2723,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
@@ -580,25 +541,88 @@
           "name": "effect",
           "local": "effect",
           "source": "packages/core/src/reactive.js",
-          "line": 333,
-          "minifiedBytes": 274,
+          "line": 2733,
+          "minifiedBytes": 463,
           "rollupRendered": true,
           "reason": "Compiler insertion and general DOM binders use tracked effects."
         },
         {
-          "name": "batch",
-          "local": "batch",
+          "name": "_effectWhenNeeded",
+          "local": "_effectWhenNeeded",
           "source": "packages/core/src/reactive.js",
-          "line": 387,
+          "line": 2831,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
         },
         {
-          "name": "memo",
-          "local": "memo",
+          "name": "_userEffect",
+          "local": "_userEffect",
           "source": "packages/core/src/reactive.js",
-          "line": 693,
+          "line": 2856,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_holdUser",
+          "local": "_holdUser",
+          "source": "packages/core/src/reactive.js",
+          "line": 2905,
+          "minifiedBytes": 31,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_releaseUser",
+          "local": "_releaseUser",
+          "source": "packages/core/src/reactive.js",
+          "line": 2911,
+          "minifiedBytes": 41,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_setUserEffectGate",
+          "local": "_setUserEffectGate",
+          "source": "packages/core/src/reactive.js",
+          "line": 3030,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_releaseUserEffect",
+          "local": "_releaseUserEffect",
+          "source": "packages/core/src/reactive.js",
+          "line": 3035,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "HANDLED",
+          "local": "HANDLED",
+          "source": "packages/core/src/reactive.js",
+          "line": 3189,
+          "minifiedBytes": 20,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_handleError",
+          "local": "_handleError",
+          "source": "packages/core/src/reactive.js",
+          "line": 3198,
+          "minifiedBytes": 146,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "batch",
+          "local": "batch",
+          "source": "packages/core/src/reactive.js",
+          "line": 3311,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
@@ -607,7 +631,7 @@
           "name": "flushSync",
           "local": "flushSync",
           "source": "packages/core/src/reactive.js",
-          "line": 755,
+          "line": 3326,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
@@ -616,16 +640,70 @@
           "name": "untrack",
           "local": "untrack",
           "source": "packages/core/src/reactive.js",
-          "line": 785,
-          "minifiedBytes": 60,
+          "line": 3336,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setOwnerFallback",
+          "local": "_setOwnerFallback",
+          "source": "packages/core/src/reactive.js",
+          "line": 3395,
+          "minifiedBytes": 25,
           "rollupRendered": true,
-          "reason": "Used for component execution and reconciliation reads that must avoid capturing dependencies."
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_engine",
+          "local": "_engine",
+          "source": "packages/core/src/reactive.js",
+          "line": 3401,
+          "minifiedBytes": 41,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_serverStoreKey",
+          "local": "_serverStoreKey",
+          "source": "packages/core/src/reactive.js",
+          "line": 3425,
+          "minifiedBytes": 39,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_detached",
+          "local": "_detached",
+          "source": "packages/core/src/reactive.js",
+          "line": 3428,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_handlePending",
+          "local": "_handlePending",
+          "source": "packages/core/src/reactive.js",
+          "line": 3462,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
         },
         {
           "name": "getOwner",
           "local": "getOwner",
           "source": "packages/core/src/reactive.js",
-          "line": 799,
+          "line": 3472,
+          "minifiedBytes": 52,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_ownerRecord",
+          "local": "_ownerRecord",
+          "source": "packages/core/src/reactive.js",
+          "line": 3482,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
@@ -634,7 +712,7 @@
           "name": "runWithOwner",
           "local": "runWithOwner",
           "source": "packages/core/src/reactive.js",
-          "line": 803,
+          "line": 3486,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
@@ -643,16 +721,169 @@
           "name": "createRoot",
           "local": "createRoot",
           "source": "packages/core/src/reactive.js",
-          "line": 821,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
+          "line": 3522,
+          "minifiedBytes": 110,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
         },
         {
           "name": "_createItemScope",
           "local": "_createItemScope",
           "source": "packages/core/src/reactive.js",
-          "line": 889,
+          "line": 3535,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_itemScope",
+          "local": "_itemScope",
+          "source": "packages/core/src/reactive.js",
+          "line": 3545,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_runScope",
+          "local": "_runScope",
+          "source": "packages/core/src/reactive.js",
+          "line": 3563,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_componentOwner",
+          "local": "_componentOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3621,
+          "minifiedBytes": 277,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_serverComponentOwner",
+          "local": "_serverComponentOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3657,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_enterFrame",
+          "local": "_enterFrame",
+          "source": "packages/core/src/reactive.js",
+          "line": 3685,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_exitFrame",
+          "local": "_exitFrame",
+          "source": "packages/core/src/reactive.js",
+          "line": 3693,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_runOwned",
+          "local": "_runOwned",
+          "source": "packages/core/src/reactive.js",
+          "line": 3704,
+          "minifiedBytes": 97,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_adoptOwner",
+          "local": "_adoptOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3725,
+          "minifiedBytes": 119,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_disposeOwner",
+          "local": "_disposeOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3735,
+          "minifiedBytes": 20,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_enterOwner",
+          "local": "_enterOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3743,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_exitOwner",
+          "local": "_exitOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3751,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_tracking",
+          "local": "_tracking",
+          "source": "packages/core/src/reactive.js",
+          "line": 3760,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isDisposed",
+          "local": "_isDisposed",
+          "source": "packages/core/src/reactive.js",
+          "line": 3765,
+          "minifiedBytes": 37,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_contextOf",
+          "local": "_contextOf",
+          "source": "packages/core/src/reactive.js",
+          "line": 3773,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_provide",
+          "local": "_provide",
+          "source": "packages/core/src/reactive.js",
+          "line": 3786,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_currentComponent",
+          "local": "_currentComponent",
+          "source": "packages/core/src/reactive.js",
+          "line": 3792,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_symbolChild",
+          "local": "_symbolChild",
+          "source": "packages/core/src/reactive.js",
+          "line": 3804,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
@@ -661,7 +892,151 @@
           "name": "onCleanup",
           "local": "onCleanup",
           "source": "packages/core/src/reactive.js",
-          "line": 916,
+          "line": 3812,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devMounted",
+          "local": "_devMounted",
+          "source": "packages/core/src/reactive.js",
+          "line": 3913,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devError",
+          "local": "_devError",
+          "source": "packages/core/src/reactive.js",
+          "line": 3945,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devAction",
+          "local": "_devAction",
+          "source": "packages/core/src/reactive.js",
+          "line": 4008,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devCallSite",
+          "local": "_devCallSite",
+          "source": "packages/core/src/reactive.js",
+          "line": 4019,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devStackLoc",
+          "local": "_devStackLoc",
+          "source": "packages/core/src/reactive.js",
+          "line": 4032,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__depsOf",
+          "local": "__depsOf",
+          "source": "packages/core/src/reactive.js",
+          "line": 4221,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__subsOf",
+          "local": "__subsOf",
+          "source": "packages/core/src/reactive.js",
+          "line": 4238,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__currentEffect",
+          "local": "__currentEffect",
+          "source": "packages/core/src/reactive.js",
+          "line": 4254,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__ownerOf",
+          "local": "__ownerOf",
+          "source": "packages/core/src/reactive.js",
+          "line": 4263,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__ownerPath",
+          "local": "__ownerPath",
+          "source": "packages/core/src/reactive.js",
+          "line": 4280,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devAnchor",
+          "local": "_devAnchor",
+          "source": "packages/core/src/reactive.js",
+          "line": 4316,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devAsyncWork",
+          "local": "_devAsyncWork",
+          "source": "packages/core/src/reactive.js",
+          "line": 4363,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devHoldsState",
+          "local": "_devHoldsState",
+          "source": "packages/core/src/reactive.js",
+          "line": 4398,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devHot",
+          "local": "_devHot",
+          "source": "packages/core/src/reactive.js",
+          "line": 4413,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devNewContent",
+          "local": "_devNewContent",
+          "source": "packages/core/src/reactive.js",
+          "line": 4436,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devDropped",
+          "local": "_devDropped",
+          "source": "packages/core/src/reactive.js",
+          "line": 4445,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
@@ -670,124 +1045,1492 @@
           "name": "__drainPreinstallBuffer",
           "local": "__drainPreinstallBuffer",
           "source": "packages/core/src/reactive.js",
-          "line": 966,
+          "line": 4505,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
         },
         {
-          "name": "memo",
-          "local": "memo",
-          "source": "packages/core/src/components.js",
-          "line": 17,
+          "name": "_$buildDiagnostics",
+          "local": "_$buildDiagnostics",
+          "source": "packages/core/src/render.js",
+          "line": 55,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
         },
         {
-          "name": "_injectGetCurrentComponent",
-          "local": "_injectGetCurrentComponent",
-          "source": "packages/core/src/components.js",
+          "name": "_setTextInsertHook",
+          "local": "_setTextInsertHook",
+          "source": "packages/core/src/render.js",
+          "line": 75,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$componentVNode",
+          "local": "_$componentVNode",
+          "source": "packages/core/src/render.js",
+          "line": 138,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hcomponentVNode",
+          "local": "_$hcomponentVNode",
+          "source": "packages/core/src/render.js",
+          "line": 150,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$keyed",
+          "local": "_$keyed",
+          "source": "packages/core/src/render.js",
+          "line": 197,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_signalKeyed",
+          "local": "_signalKeyed",
+          "source": "packages/core/src/render.js",
+          "line": 219,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$slots",
+          "local": "_$slots",
+          "source": "packages/core/src/render.js",
+          "line": 232,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$createComponent",
+          "local": "_$createComponent",
+          "source": "packages/core/src/render.js",
+          "line": 247,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$createLazyFn",
+          "local": "_$createLazyFn",
+          "source": "packages/core/src/render.js",
+          "line": 259,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$createLeaf",
+          "local": "_$createLeaf",
+          "source": "packages/core/src/render.js",
+          "line": 271,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$createFn",
+          "local": "_$createFn",
+          "source": "packages/core/src/render.js",
+          "line": 276,
+          "minifiedBytes": 47,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_$inNs",
+          "local": "_$inNs",
+          "source": "packages/core/src/render.js",
+          "line": 329,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_placedNamespace",
+          "local": "_placedNamespace",
+          "source": "packages/core/src/render.js",
+          "line": 342,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$merge",
+          "local": "_$merge",
+          "source": "packages/core/src/render.js",
+          "line": 376,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_toFunctionComponent",
+          "local": "_toFunctionComponent",
+          "source": "packages/core/src/render.js",
+          "line": 402,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setForeignComponent",
+          "local": "_setForeignComponent",
+          "source": "packages/core/src/render.js",
+          "line": 413,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_renderComponent",
+          "local": "_renderComponent",
+          "source": "packages/core/src/render.js",
+          "line": 440,
+          "minifiedBytes": 412,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_adoptDetached",
+          "local": "_adoptDetached",
+          "source": "packages/core/src/render.js",
+          "line": 514,
+          "minifiedBytes": 56,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_enableSuspense",
+          "local": "_enableSuspense",
+          "source": "packages/core/src/render.js",
+          "line": 559,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installHot",
+          "local": "_installHot",
+          "source": "packages/core/src/render.js",
+          "line": 714,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_hotState",
+          "local": "_hotState",
+          "source": "packages/core/src/render.js",
+          "line": 789,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_hotKeep",
+          "local": "_hotKeep",
+          "source": "packages/core/src/render.js",
+          "line": 985,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_hotSwap",
+          "local": "_hotSwap",
+          "source": "packages/core/src/render.js",
+          "line": 1118,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$template",
+          "local": "_$template",
+          "source": "packages/core/src/render.js",
+          "line": 1358,
+          "minifiedBytes": 79,
+          "rollupRendered": true,
+          "reason": "Compiler-emitted template used for the main element and its children."
+        },
+        {
+          "name": "template",
+          "local": "template",
+          "source": "packages/core/src/render.js",
+          "line": 1379,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "svgTemplate",
+          "local": "svgTemplate",
+          "source": "packages/core/src/render.js",
+          "line": 1393,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installOptionsChanged",
+          "local": "_installOptionsChanged",
+          "source": "packages/core/src/render.js",
+          "line": 1429,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$childrenChanged",
+          "local": "optionsChanged",
+          "source": "packages/core/src/render.js",
+          "line": 1423,
+          "minifiedBytes": 63,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "insert",
+          "local": "insert",
+          "source": "packages/core/src/render.js",
+          "line": 1435,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$reactive",
+          "local": "insertReactive",
+          "source": "packages/core/src/render.js",
+          "line": 1473,
+          "minifiedBytes": 54,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_$plain",
+          "local": "_$plain",
+          "source": "packages/core/src/render.js",
+          "line": 1579,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$rowFields",
+          "local": "_$rowFields",
+          "source": "packages/core/src/render.js",
+          "line": 1624,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isDomNode",
+          "local": "_isDomNode",
+          "source": "packages/core/src/render.js",
+          "line": 1737,
+          "minifiedBytes": 142,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_isSvgParent",
+          "local": "_isSvgParent",
+          "source": "packages/core/src/render.js",
+          "line": 1745,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_region",
+          "local": "_region",
+          "source": "packages/core/src/render.js",
+          "line": 1756,
+          "minifiedBytes": 335,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_listFragment",
+          "local": "_listFragment",
+          "source": "packages/core/src/render.js",
+          "line": 1810,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_vnodeRows",
+          "local": "_vnodeRows",
+          "source": "packages/core/src/render.js",
+          "line": 1847,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_valuesToNodes",
+          "local": "valuesToNodes",
+          "source": "packages/core/src/render.js",
+          "line": 1977,
+          "minifiedBytes": 663,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "mapArray",
+          "local": "mapArray",
+          "source": "packages/core/src/render.js",
+          "line": 2172,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$mapKeyed",
+          "local": "_$mapKeyed",
+          "source": "packages/core/src/render.js",
+          "line": 2199,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_mapArrayToArray",
+          "local": "_mapArrayToArray",
+          "source": "packages/core/src/render.js",
+          "line": 2301,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$retype",
+          "local": "retype",
+          "source": "packages/core/src/render.js",
+          "line": 2997,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$spreads",
+          "local": "_$spreads",
+          "source": "packages/core/src/render.js",
+          "line": 3019,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$xlink",
+          "local": "_$xlink",
+          "source": "packages/core/src/render.js",
+          "line": 3155,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "className",
+          "local": "className",
+          "source": "packages/core/src/render.js",
+          "line": 3282,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setClass",
+          "local": "setClass",
+          "source": "packages/core/src/render.js",
+          "line": 3287,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_writeClass",
+          "local": "_writeClass",
+          "source": "packages/core/src/render.js",
+          "line": 3315,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setClassList",
+          "local": "setClassList",
+          "source": "packages/core/src/render.js",
+          "line": 3345,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "applyRef",
+          "local": "applyRef",
+          "source": "packages/core/src/render.js",
+          "line": 3413,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setStyle",
+          "local": "setStyle",
+          "source": "packages/core/src/render.js",
+          "line": 3428,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setAttr",
+          "local": "setAttr",
+          "source": "packages/core/src/render.js",
+          "line": 3456,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setChecked",
+          "local": "setChecked",
+          "source": "packages/core/src/render.js",
+          "line": 3478,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "spread",
+          "local": "handSpread",
+          "source": "packages/core/src/render.js",
+          "line": 3489,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setProp",
+          "local": "handSetProp",
+          "source": "packages/core/src/render.js",
+          "line": 3494,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setValue",
+          "local": "handSetValue",
+          "source": "packages/core/src/render.js",
+          "line": 3499,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$spread",
+          "local": "spread",
+          "source": "packages/core/src/render.js",
+          "line": 2932,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$setProp",
+          "local": "setProp",
+          "source": "packages/core/src/render.js",
+          "line": 3174,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$setValue",
+          "local": "setValue",
+          "source": "packages/core/src/render.js",
+          "line": 3472,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$controlled",
+          "local": "_$controlled",
+          "source": "packages/core/src/render.js",
+          "line": 3514,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "delegateEvents",
+          "local": "delegateEvents",
+          "source": "packages/core/src/render.js",
+          "line": 3566,
+          "minifiedBytes": 184,
+          "rollupRendered": true,
+          "reason": "Compiler-emitted click event registration executes at module load."
+        },
+        {
+          "name": "_$changes",
+          "local": "_$changes",
+          "source": "packages/core/src/render.js",
+          "line": 3606,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_delegatedWalk",
+          "local": "_delegatedWalk",
+          "source": "packages/core/src/render.js",
+          "line": 3701,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$own",
+          "local": "_$own",
+          "source": "packages/core/src/render.js",
+          "line": 3749,
+          "minifiedBytes": 151,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "on",
+          "local": "on",
+          "source": "packages/core/src/render.js",
+          "line": 3758,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "classList",
+          "local": "classList",
+          "source": "packages/core/src/render.js",
+          "line": 3766,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_rowKeyDigest",
+          "local": "_rowKeyDigest",
+          "source": "packages/core/src/render.js",
+          "line": 3852,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_rowKeysInOrder",
+          "local": "_rowKeysInOrder",
+          "source": "packages/core/src/render.js",
+          "line": 3916,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_rowKeySalt",
+          "local": "_rowKeySalt",
+          "source": "packages/core/src/render.js",
+          "line": 3953,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$control",
+          "local": "_$control",
+          "source": "packages/core/src/render.js",
+          "line": 4057,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$claimControl",
+          "local": "_$claimControl",
+          "source": "packages/core/src/render.js",
+          "line": 4068,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "isHydrating",
+          "local": "isHydrating",
+          "source": "packages/core/src/render.js",
+          "line": 4080,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_afterWalk",
+          "local": "_afterWalk",
+          "source": "packages/core/src/render.js",
+          "line": 4090,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_claimRegion",
+          "local": "_claimRegion",
+          "source": "packages/core/src/render.js",
+          "line": 4107,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_takeOwnerStep",
+          "local": "_takeOwnerStep",
+          "source": "packages/core/src/render.js",
+          "line": 4135,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_hydrateRange",
+          "local": "_hydrateRange",
+          "source": "packages/core/src/render.js",
+          "line": 4151,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_hydrationErrorHook",
+          "local": "_hydrationErrorHook",
+          "source": "packages/core/src/render.js",
+          "line": 4179,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_withCursor",
+          "local": "_withCursor",
+          "source": "packages/core/src/render.js",
+          "line": 4189,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "hydrate",
+          "local": "hydrate",
+          "source": "packages/core/src/render.js",
+          "line": 4229,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installRowEntry",
+          "local": "_installRowEntry",
+          "source": "packages/core/src/render.js",
+          "line": 4970,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_carryFields",
+          "local": "_carryFields",
+          "source": "packages/core/src/render.js",
+          "line": 5055,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_adoptVNodeKinds",
+          "local": "_adoptVNodeKinds",
+          "source": "packages/core/src/render.js",
+          "line": 5143,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_adoptVNodeRows",
+          "local": "_adoptVNodeRows",
+          "source": "packages/core/src/render.js",
+          "line": 5541,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_resumeBoundary",
+          "local": "_resumeBoundary",
+          "source": "packages/core/src/render.js",
+          "line": 6333,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$htemplate",
+          "local": "_$htemplate",
+          "source": "packages/core/src/render.js",
+          "line": 6374,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$claim",
+          "local": "_$claim",
+          "source": "packages/core/src/render.js",
+          "line": 6419,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$skip",
+          "local": "_$skip",
+          "source": "packages/core/src/render.js",
+          "line": 6494,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$next",
+          "local": "_$next",
+          "source": "packages/core/src/render.js",
+          "line": 6506,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hole",
+          "local": "_$hole",
+          "source": "packages/core/src/render.js",
+          "line": 6529,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$field",
+          "local": "_$field",
+          "source": "packages/core/src/render.js",
+          "line": 6604,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hfield",
+          "local": "_$hfield",
+          "source": "packages/core/src/render.js",
+          "line": 6618,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hplain",
+          "local": "_$hplain",
+          "source": "packages/core/src/render.js",
+          "line": 6640,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$exit",
+          "local": "_$exit",
+          "source": "packages/core/src/render.js",
+          "line": 6734,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hcreateComponent",
+          "local": "_$hcreateComponent",
+          "source": "packages/core/src/render.js",
+          "line": 6745,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hcreateFn",
+          "local": "_$hcreateFn",
+          "source": "packages/core/src/render.js",
+          "line": 6775,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$members",
+          "local": "_$members",
+          "source": "packages/core/src/render.js",
+          "line": 6804,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$member",
+          "local": "_$member",
+          "source": "packages/core/src/render.js",
+          "line": 6818,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_headChildren",
+          "local": "_headChildren",
+          "source": "packages/core/src/render.js",
+          "line": 6833,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$outside",
+          "local": "_$outside",
+          "source": "packages/core/src/render.js",
+          "line": 6847,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isEventProp",
+          "local": "_isEventProp",
+          "source": "packages/core/src/dom.js",
+          "line": 19,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isUnsafeAttr",
+          "local": "_isUnsafeAttr",
+          "source": "packages/core/src/dom.js",
           "line": 29,
-          "minifiedBytes": 20,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_liveRegionNodes",
+          "local": "_liveRegionNodes",
+          "source": "packages/core/src/dom.js",
+          "line": 91,
+          "minifiedBytes": 210,
           "rollupRendered": true,
-          "reason": "dom.js:493 registers the stack lookup read by reportError."
+          "reason": "Called by reactive and generic replacement to walk live ranges between paired markers."
         },
         {
-          "name": "shallowEqual",
-          "local": "shallowEqual",
-          "source": "packages/core/src/components.js",
-          "line": 31,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "lazy",
-          "local": "lazy",
-          "source": "packages/core/src/components.js",
-          "line": 45,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "Suspense",
-          "local": "Suspense",
-          "source": "packages/core/src/components.js",
-          "line": 83,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "ErrorBoundary",
-          "local": "ErrorBoundary",
-          "source": "packages/core/src/components.js",
-          "line": 130,
-          "minifiedBytes": 0,
-          "rollupRendered": false,
-          "reason": null
-        },
-        {
-          "name": "reportError",
-          "local": "reportError",
-          "source": "packages/core/src/components.js",
-          "line": 162,
-          "minifiedBytes": 116,
+          "name": "mount",
+          "local": "mount",
+          "source": "packages/core/src/dom.js",
+          "line": 123,
+          "minifiedBytes": 165,
           "rollupRendered": true,
-          "reason": "General component and effect error handling can route errors through a context boundary."
+          "reason": "Direct app entry. Disposes the previous tree and dispatches the input through createDOM."
         },
         {
-          "name": "Show",
-          "local": "Show",
-          "source": "packages/core/src/components.js",
-          "line": 190,
+          "name": "_mountTarget",
+          "local": "_mountTarget",
+          "source": "packages/core/src/dom.js",
+          "line": 138,
+          "minifiedBytes": 228,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_trackRoot",
+          "local": "_trackRoot",
+          "source": "packages/core/src/dom.js",
+          "line": 156,
+          "minifiedBytes": 130,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "createDOM",
+          "local": "createDOM",
+          "source": "packages/core/src/dom.js",
+          "line": 174,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
         },
         {
-          "name": "For",
-          "local": "For",
-          "source": "packages/core/src/components.js",
-          "line": 206,
+          "name": "getCurrentComponent",
+          "local": "getCurrentComponent",
+          "source": "packages/core/src/dom.js",
+          "line": 237,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
         },
         {
-          "name": "Switch",
-          "local": "Switch",
-          "source": "packages/core/src/components.js",
-          "line": 240,
+          "name": "_beginComponentSSR",
+          "local": "_beginComponentSSR",
+          "source": "packages/core/src/dom.js",
+          "line": 263,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
         },
         {
-          "name": "Match",
-          "local": "Match",
-          "source": "packages/core/src/components.js",
-          "line": 264,
+          "name": "_endComponentSSR",
+          "local": "_endComponentSSR",
+          "source": "packages/core/src/dom.js",
+          "line": 278,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
         },
         {
-          "name": "_injectIslandRuntime",
-          "local": "_injectIslandRuntime",
-          "source": "packages/core/src/components.js",
-          "line": 292,
+          "name": "_runInComponentSSR",
+          "local": "_runInComponentSSR",
+          "source": "packages/core/src/dom.js",
+          "line": 283,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
         },
         {
-          "name": "Island",
-          "local": "Island",
-          "source": "packages/core/src/components.js",
-          "line": 314,
+          "name": "_setOutsideRead",
+          "local": "_setOutsideRead",
+          "source": "packages/core/src/dom.js",
+          "line": 341,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_place",
+          "local": "_place",
+          "source": "packages/core/src/dom.js",
+          "line": 357,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "PROPS",
+          "local": "PROPS",
+          "source": "packages/core/src/dom.js",
+          "line": 421,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_markProps",
+          "local": "_markProps",
+          "source": "packages/core/src/dom.js",
+          "line": 426,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_ownProps",
+          "local": "_ownProps",
+          "source": "packages/core/src/dom.js",
+          "line": 431,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isOwnProps",
+          "local": "_isOwnProps",
+          "source": "packages/core/src/dom.js",
+          "line": 438,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isLiveProp",
+          "local": "_isLiveProp",
+          "source": "packages/core/src/dom.js",
+          "line": 450,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_copyProps",
+          "local": "_copyProps",
+          "source": "packages/core/src/dom.js",
+          "line": 463,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_copyProp",
+          "local": "_copyProp",
+          "source": "packages/core/src/dom.js",
+          "line": 478,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setOwnProp",
+          "local": "_setOwnProp",
+          "source": "packages/core/src/dom.js",
+          "line": 494,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_placeFlat",
+          "local": "_placeFlat",
+          "source": "packages/core/src/dom.js",
+          "line": 500,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_takeFlat",
+          "local": "_takeFlat",
+          "source": "packages/core/src/dom.js",
+          "line": 511,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installLazyChildren",
+          "local": "_installLazyChildren",
+          "source": "packages/core/src/dom.js",
+          "line": 517,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_handleNavigationSignal",
+          "local": "_handleNavigationSignal",
+          "source": "packages/core/src/dom.js",
+          "line": 616,
+          "minifiedBytes": 90,
+          "rollupRendered": true,
+          "reason": "General component error handling checks for router navigation before sending errors to a boundary."
+        },
+        {
+          "name": "_installVNodeLazyProps",
+          "local": "_installVNodeLazyProps",
+          "source": "packages/core/src/dom.js",
+          "line": 632,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "createPortalDOM",
+          "local": "createPortalDOM",
+          "source": "packages/core/src/dom.js",
+          "line": 653,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setFieldProp",
+          "local": "_setFieldProp",
+          "source": "packages/core/src/dom.js",
+          "line": 759,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installSelects",
+          "local": "_installSelects",
+          "source": "packages/core/src/dom.js",
+          "line": 823,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_selectsFor",
+          "local": "_selectsFor",
+          "source": "packages/core/src/dom.js",
+          "line": 828,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_controlFields",
+          "local": "_controlFields",
+          "source": "packages/core/src/dom.js",
+          "line": 901,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_onChange",
+          "local": "_onChange",
+          "source": "packages/core/src/dom.js",
+          "line": 955,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_showControlled",
+          "local": "showControlled",
+          "source": "packages/core/src/dom.js",
+          "line": 1003,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_selectionKeeper",
+          "local": "_selectionKeeper",
+          "source": "packages/core/src/dom.js",
+          "line": 1136,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_changedFields",
+          "local": "_changedFields",
+          "source": "packages/core/src/dom.js",
+          "line": 1186,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_restoreFields",
+          "local": "_restoreFields",
+          "source": "packages/core/src/dom.js",
+          "line": 1268,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_writableProp",
+          "local": "_writableProp",
+          "source": "packages/core/src/dom.js",
+          "line": 1286,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setVNodeProp",
+          "local": "setProp",
+          "source": "packages/core/src/dom.js",
+          "line": 1309,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_formMember",
+          "local": "_formMember",
+          "source": "packages/core/src/dom.js",
+          "line": 1477,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_resetForm",
+          "local": "_resetForm",
+          "source": "packages/core/src/dom.js",
+          "line": 1488,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "VNode",
+          "local": "VNode",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 32,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "isVNode",
+          "local": "isVNode",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 66,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "vnodeRenderer",
+          "local": "vnodeRenderer",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 71,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "SVG_TAG",
+          "local": "SVG_TAG",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 77,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "vnodeRows",
+          "local": "vnodeRows",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 86,
+          "minifiedBytes": 8,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "vnodeProp",
+          "local": "vnodeProp",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 88,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "vnodeRefuses",
+          "local": "vnodeRefuses",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 90,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installVNodeRuntime",
+          "local": "_installVNodeRuntime",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 92,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installForeignRows",
+          "local": "_installForeignRows",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 112,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__DEV__",
+          "local": "__DEV__",
+          "source": "packages/core/src/env.js",
+          "line": 29,
+          "minifiedBytes": 5,
+          "rollupRendered": true,
+          "reason": "Runtime global override keeps the development condition live in framework modules."
+        },
+        {
+          "name": "VERSION",
+          "local": "VERSION",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 32,
+          "minifiedBytes": 0,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_setOwnerSource",
+          "local": "_setOwnerSource",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 56,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_thrownMessage",
+          "local": "_thrownMessage",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 94,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "report",
+          "local": "report",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 105,
+          "minifiedBytes": 0,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "subscribe",
+          "local": "subscribe",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 182,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "capture",
+          "local": "capture",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 193,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "getDiagnostics",
+          "local": "getDiagnostics",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 229,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "clearDiagnostics",
+          "local": "clearDiagnostics",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 236,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "nextBinding",
+          "local": "nextBinding",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 245,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setNextBinding",
+          "local": "setNextBinding",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 249,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "clearNextBinding",
+          "local": "clearNextBinding",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 253,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "recordObservation",
+          "local": "recordObservation",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 257,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "ERROR_CODES",
+          "local": "ERROR_CODES",
+          "source": "packages/core/src/errors.js",
+          "line": 11,
+          "minifiedBytes": 0,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "getErrorDefinition",
+          "local": "getErrorDefinition",
+          "source": "packages/core/src/errors.js",
+          "line": 1496,
+          "minifiedBytes": 0,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "WhatError",
+          "local": "WhatError",
+          "source": "packages/core/src/errors.js",
+          "line": 1506,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "createWhatError",
+          "local": "createWhatError",
+          "source": "packages/core/src/errors.js",
+          "line": 1564,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "classifyError",
+          "local": "classifyError",
+          "source": "packages/core/src/errors.js",
+          "line": 1603,
           "minifiedBytes": 0,
           "rollupRendered": false,
           "reason": null
@@ -795,73 +2538,73 @@
       ],
       "regions": [
         {
+          "name": "Hydration entry, walker and boundaries",
+          "source": "packages/core/src/render.js",
+          "first": 1770,
+          "last": 2927,
+          "minifiedBytes": 2066
+        },
+        {
           "name": "Generic insertion, conversion and reconciliation",
           "source": "packages/core/src/render.js",
           "first": 235,
           "last": 592,
-          "minifiedBytes": 3439
-        },
-        {
-          "name": "Fallback element creation and generic prop handling",
-          "source": "packages/core/src/dom.js",
-          "first": 977,
-          "last": 1300,
-          "minifiedBytes": 2794
-        },
-        {
-          "name": "VNode error/suspense boundaries and portal",
-          "source": "packages/core/src/dom.js",
-          "first": 773,
-          "last": 976,
-          "minifiedBytes": 2208
-        },
-        {
-          "name": "Compiled templates and SVG/table fallback",
-          "source": "packages/core/src/render.js",
-          "first": 94,
-          "last": 219,
-          "minifiedBytes": 2182
-        },
-        {
-          "name": "VNode class bridge, component context and lifecycle",
-          "source": "packages/core/src/dom.js",
-          "first": 616,
-          "last": 772,
-          "minifiedBytes": 1746
-        },
-        {
-          "name": "Generic VNode dispatcher",
-          "source": "packages/core/src/dom.js",
-          "first": 281,
-          "last": 456,
-          "minifiedBytes": 1419
+          "minifiedBytes": 917
         },
         {
           "name": "Disposal and live range tracking",
           "source": "packages/core/src/dom.js",
           "first": 108,
           "last": 263,
-          "minifiedBytes": 1156
-        },
-        {
-          "name": "Development-only preinstall buffer",
-          "source": "packages/core/src/reactive.js",
-          "first": 934,
-          "last": 960,
-          "minifiedBytes": 416
+          "minifiedBytes": 556
         },
         {
           "name": "Keyed and unkeyed list reconciliation",
           "source": "packages/core/src/render.js",
           "first": 601,
           "last": 1450,
+          "minifiedBytes": 325
+        },
+        {
+          "name": "VNode class bridge, component context and lifecycle",
+          "source": "packages/core/src/dom.js",
+          "first": 616,
+          "last": 772,
+          "minifiedBytes": 90
+        },
+        {
+          "name": "Compiled templates and SVG/table fallback",
+          "source": "packages/core/src/render.js",
+          "first": 94,
+          "last": 219,
+          "minifiedBytes": 50
+        },
+        {
+          "name": "VNode error/suspense boundaries and portal",
+          "source": "packages/core/src/dom.js",
+          "first": 773,
+          "last": 976,
           "minifiedBytes": 0
         },
         {
-          "name": "Hydration entry, walker and boundaries",
-          "source": "packages/core/src/render.js",
-          "first": 1770,
-          "last": 2927,
+          "name": "Fallback element creation and generic prop handling",
+          "source": "packages/core/src/dom.js",
+          "first": 977,
+          "last": 1300,
+          "minifiedBytes": 0
+        },
+        {
+          "name": "Generic VNode dispatcher",
+          "source": "packages/core/src/dom.js",
+          "first": 281,
+          "last": 456,
+          "minifiedBytes": 0
+        },
+        {
+          "name": "Development-only preinstall buffer",
+          "source": "packages/core/src/reactive.js",
+          "first": 934,
+          "last": 960,
           "minifiedBytes": 0
         }
       ]
@@ -1488,84 +3231,154 @@
     {
       "app": "todo",
       "framework": "what",
-      "raw": 34132,
-      "gzip": 12033,
-      "brotli": 10753,
-      "frameworkBytes": 32471,
-      "unmappedBytes": 733,
+      "raw": 40326,
+      "gzip": 14914,
+      "brotli": 13503,
+      "frameworkBytes": 38664,
+      "unmappedBytes": 711,
       "assets": [
         {
-          "file": "assets/index-BwAGhAR1.js",
-          "sha256": "d73e8960fb277274ce1afa09f6bcd3c358f4d337dc07d7f0fe99d182f3ab638c",
-          "raw": 34132,
-          "gzip": 12033,
-          "brotli": 10753
+          "file": "assets/index-CsmO4Cgg.js",
+          "sha256": "5469cd5acff8d2bfd607305fe33914e6bf941b457262905b33cfc09442037c98",
+          "raw": 40326,
+          "gzip": 14914,
+          "brotli": 13503
         }
       ],
       "modules": [
         {
-          "source": "packages/core/src/render.js",
-          "minifiedBytes": 14377,
-          "renderedLength": 33781,
-          "renderedExports": [
-            "_$componentVNode",
-            "_$createComponent",
-            "_$template",
-            "delegateEvents",
-            "effect",
-            "insert",
-            "mapArray",
-            "setChecked",
-            "svgTemplate",
-            "untrack"
-          ]
-        },
-        {
-          "source": "packages/core/src/dom.js",
-          "minifiedBytes": 11736,
-          "renderedLength": 43932,
-          "renderedExports": [
-            "_handleNavigationSignal",
-            "_installLazyChildren",
-            "_isAriaAttr",
-            "_isEventProp",
-            "_isUnsafeAttr",
-            "_liveRegionNodes",
-            "_setSelectValue",
-            "createDOM",
-            "disposeTree",
-            "getComponentStack",
-            "getCurrentComponent",
-            "mount"
-          ]
-        },
-        {
           "source": "packages/core/src/reactive.js",
-          "minifiedBytes": 6210,
-          "renderedLength": 14699,
+          "minifiedBytes": 19585,
+          "renderedLength": 82861,
           "renderedExports": [
-            "__DEV__",
-            "__devtools",
-            "_createItemScope",
-            "computed",
+            "HANDLED",
+            "_adoptOwner",
+            "_asyncComputed",
+            "_componentOwner",
+            "_disposeOwner",
+            "_engine",
+            "_handleError",
+            "_handlePending",
+            "_holdUser",
+            "_isDisposed",
+            "_isNotReady",
+            "_itemScope",
+            "_readRowItem",
+            "_releaseUser",
+            "_rowItem",
+            "_runOwned",
+            "_runScope",
+            "_serverStoreKey",
+            "_setOwnerFallback",
+            "_setRowItem",
+            "_tracking",
+            "createRoot",
             "effect",
+            "getOwner",
+            "onCleanup",
+            "runWithOwner",
             "signal",
             "untrack"
           ]
         },
         {
+          "source": "packages/core/src/render.js",
+          "minifiedBytes": 14846,
+          "renderedLength": 68467,
+          "renderedExports": [
+            "_$changes",
+            "_$childrenChanged",
+            "_$createFn",
+            "_$field",
+            "_$item",
+            "_$mapKeyed",
+            "_$own",
+            "_$setProp",
+            "_$template",
+            "_adoptDetached",
+            "_enableSuspense",
+            "_isDomNode",
+            "_listFragment",
+            "_region",
+            "_renderComponent",
+            "_valuesToNodes",
+            "delegateEvents",
+            "effect",
+            "insert",
+            "setChecked",
+            "untrack"
+          ]
+        },
+        {
+          "source": "packages/core/src/dom.js",
+          "minifiedBytes": 3096,
+          "renderedLength": 21768,
+          "renderedExports": [
+            "_controlFields",
+            "_formMember",
+            "_handleNavigationSignal",
+            "_isAriaAttr",
+            "_isEventProp",
+            "_isUnsafeAttr",
+            "_liveRegionNodes",
+            "_mountTarget",
+            "_onChange",
+            "_setFieldProp",
+            "_showControlled",
+            "_trackRoot",
+            "_writableProp",
+            "mount"
+          ]
+        },
+        {
           "source": "benchmark/size/apps/what/todo.jsx",
-          "minifiedBytes": 928,
-          "renderedLength": 2540,
+          "minifiedBytes": 951,
+          "renderedLength": 2534,
           "renderedExports": []
         },
         {
-          "source": "packages/core/src/components.js",
-          "minifiedBytes": 148,
-          "renderedLength": 683,
+          "source": "packages/core/src/markup-rules.js",
+          "minifiedBytes": 606,
+          "renderedLength": 3702,
           "renderedExports": [
-            "_injectGetCurrentComponent",
-            "reportError"
+            "ATTRIBUTE_VALUE_TYPES",
+            "REFUSED_ATTRS",
+            "URL_ATTRS",
+            "isAriaAttr",
+            "isEnumeratedAttr",
+            "isUnsafeUrl"
+          ]
+        },
+        {
+          "source": "packages/core/src/async.js",
+          "minifiedBytes": 451,
+          "renderedLength": 1356,
+          "renderedExports": [
+            "computed"
+          ]
+        },
+        {
+          "source": "packages/core/src/hydration-data.js",
+          "minifiedBytes": 56,
+          "renderedLength": 2770,
+          "renderedExports": [
+            "_seedFor"
+          ]
+        },
+        {
+          "source": "packages/core/src/env.js",
+          "minifiedBytes": 12,
+          "renderedLength": 23,
+          "renderedExports": [
+            "__DEV__"
+          ]
+        },
+        {
+          "source": "packages/core/src/vnode-renderer.js",
+          "minifiedBytes": 12,
+          "renderedLength": 1371,
+          "renderedExports": [
+            "vnodeRows"
           ]
         },
         {
@@ -1573,6 +3386,24 @@
           "minifiedBytes": 0,
           "renderedLength": 0,
           "renderedExports": []
+        },
+        {
+          "source": "packages/core/src/diagnostics.js",
+          "minifiedBytes": 0,
+          "renderedLength": 5412,
+          "renderedExports": [
+            "VERSION",
+            "report"
+          ]
+        },
+        {
+          "source": "packages/core/src/errors.js",
+          "minifiedBytes": 0,
+          "renderedLength": 94111,
+          "renderedExports": [
+            "ERROR_CODES",
+            "getErrorDefinition"
+          ]
         },
         {
           "source": "vite/modulepreload-polyfill.js",
@@ -1585,47 +3416,47 @@
         "Runtime development override": {
           "needle": "__WHAT_DEV__",
           "source": "reactive.js:23",
-          "present": true
+          "present": false
         },
         "WeakRef devtools preinstall buffer": {
           "needle": "__isPreinstallBuffer",
           "source": "reactive.js:934",
-          "present": true
+          "present": false
         },
         "Signal update hook": {
           "needle": "onSignalUpdate",
           "source": "reactive.js:106",
-          "present": true
+          "present": false
         },
         "Effect run hook": {
           "needle": "onEffectRun",
           "source": "reactive.js:353",
-          "present": true
+          "present": false
         },
         "Component mount/unmount hooks": {
           "needle": "onComponentUnmount",
           "source": "dom.js:142",
-          "present": true
+          "present": false
         },
         "Invalid template nesting diagnostic": {
           "needle": "ERR_INVALID_HTML_NESTING",
           "source": "render.js:157",
-          "present": true
+          "present": false
         },
         "Invalid insertion parent warning": {
           "needle": "reconcileInsert called with invalid parent",
           "source": "render.js:495",
-          "present": true
+          "present": false
         },
         "Potential XSS warning for raw HTML": {
           "needle": "dangerouslySetInnerHTML contains potential XSS",
           "source": "dom.js:1127",
-          "present": true
+          "present": false
         },
         "Effect loop developer guidance": {
-          "needle": "Looping effects:",
-          "source": "reactive.js:667",
-          "present": true
+          "needle": "ERR_INFINITE_EFFECT",
+          "source": "reactive.js:1346",
+          "present": false
         },
         "Unsafe URL warning and block": {
           "needle": "Blocked unsafe URL",
@@ -1635,11 +3466,11 @@
         "Uncaught reactive-update error reporting": {
           "needle": "Uncaught error in effect during update",
           "source": "reactive.js:610",
-          "present": true
+          "present": false
         },
         "Production effect-loop warning": {
           "needle": "Possible infinite effect loop detected",
-          "source": "reactive.js:677",
+          "source": "reactive.js:1083",
           "present": true
         },
         "Hydration diagnostic": {
@@ -1650,73 +3481,73 @@
       },
       "regions": [
         {
-          "name": "Keyed and unkeyed list reconciliation",
+          "name": "Hydration entry, walker and boundaries",
           "source": "packages/core/src/render.js",
-          "first": 601,
-          "last": 1450,
-          "minifiedBytes": 7269
+          "first": 1770,
+          "last": 2927,
+          "minifiedBytes": 8714
         },
         {
           "name": "Generic insertion, conversion and reconciliation",
           "source": "packages/core/src/render.js",
           "first": 235,
           "last": 592,
-          "minifiedBytes": 3451
+          "minifiedBytes": 1327
         },
         {
           "name": "Fallback element creation and generic prop handling",
           "source": "packages/core/src/dom.js",
           "first": 977,
           "last": 1300,
-          "minifiedBytes": 2796
+          "minifiedBytes": 919
+        },
+        {
+          "name": "Keyed and unkeyed list reconciliation",
+          "source": "packages/core/src/render.js",
+          "first": 601,
+          "last": 1450,
+          "minifiedBytes": 912
         },
         {
           "name": "VNode error/suspense boundaries and portal",
           "source": "packages/core/src/dom.js",
           "first": 773,
           "last": 976,
-          "minifiedBytes": 2210
-        },
-        {
-          "name": "Compiled templates and SVG/table fallback",
-          "source": "packages/core/src/render.js",
-          "first": 94,
-          "last": 219,
-          "minifiedBytes": 2182
-        },
-        {
-          "name": "VNode class bridge, component context and lifecycle",
-          "source": "packages/core/src/dom.js",
-          "first": 616,
-          "last": 772,
-          "minifiedBytes": 1743
-        },
-        {
-          "name": "Generic VNode dispatcher",
-          "source": "packages/core/src/dom.js",
-          "first": 281,
-          "last": 456,
-          "minifiedBytes": 1422
+          "minifiedBytes": 784
         },
         {
           "name": "Disposal and live range tracking",
           "source": "packages/core/src/dom.js",
           "first": 108,
           "last": 263,
-          "minifiedBytes": 1161
+          "minifiedBytes": 562
+        },
+        {
+          "name": "VNode class bridge, component context and lifecycle",
+          "source": "packages/core/src/dom.js",
+          "first": 616,
+          "last": 772,
+          "minifiedBytes": 278
+        },
+        {
+          "name": "Compiled templates and SVG/table fallback",
+          "source": "packages/core/src/render.js",
+          "first": 94,
+          "last": 219,
+          "minifiedBytes": 50
+        },
+        {
+          "name": "Generic VNode dispatcher",
+          "source": "packages/core/src/dom.js",
+          "first": 281,
+          "last": 456,
+          "minifiedBytes": 0
         },
         {
           "name": "Development-only preinstall buffer",
           "source": "packages/core/src/reactive.js",
           "first": 934,
           "last": 960,
-          "minifiedBytes": 416
-        },
-        {
-          "name": "Hydration entry, walker and boundaries",
-          "source": "packages/core/src/render.js",
-          "first": 1770,
-          "last": 2927,
           "minifiedBytes": 0
         }
       ]
@@ -2419,6 +4250,84 @@
     },
     {
       "app": "krausest",
+      "framework": "react-compat",
+      "raw": 60736,
+      "gzip": 21364,
+      "brotli": 19256,
+      "frameworkBytes": null,
+      "unmappedBytes": 60736,
+      "assets": [
+        {
+          "file": "assets/index-D_kCEmrQ.js",
+          "sha256": "3ad1ba1f35ecd34e66166d69621b90fb788531cb0607c2206f96c5a5c450059d",
+          "raw": 60736,
+          "gzip": 21364,
+          "brotli": 19256
+        }
+      ],
+      "modules": [],
+      "runtimePackages": [
+        {
+          "name": "what-core",
+          "version": "0.15.0",
+          "dir": "../../packages/core",
+          "renderedBytes": 155287
+        },
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 4360
+        },
+        {
+          "name": "what-react",
+          "version": "0.15.0",
+          "dir": "../../packages/react-compat",
+          "renderedBytes": 165125
+        }
+      ]
+    },
+    {
+      "app": "krausest",
+      "framework": "react-translate",
+      "raw": 35896,
+      "gzip": 13168,
+      "brotli": 11876,
+      "frameworkBytes": null,
+      "unmappedBytes": 35896,
+      "assets": [
+        {
+          "file": "assets/index-DiwpulLt.js",
+          "sha256": "e795ec0ee3b6ac6a423f724154b0defc7db44db6dd2eb5815fb8961b44159b15",
+          "raw": 35896,
+          "gzip": 13168,
+          "brotli": 11876
+        }
+      ],
+      "modules": [],
+      "runtimePackages": [
+        {
+          "name": "what-core",
+          "version": "0.15.0",
+          "dir": "../../packages/core",
+          "renderedBytes": 246300
+        },
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 5545
+        },
+        {
+          "name": "what-react",
+          "version": "0.15.0",
+          "dir": "../../packages/react-compat",
+          "renderedBytes": 5003
+        }
+      ]
+    },
+    {
+      "app": "krausest",
       "framework": "solid",
       "raw": 13224,
       "gzip": 5441,
@@ -2447,6 +4356,39 @@
           "version": "0.0.0",
           "dir": ".",
           "renderedBytes": 4372
+        }
+      ]
+    },
+    {
+      "app": "krausest",
+      "framework": "solid-rows",
+      "raw": 13325,
+      "gzip": 5476,
+      "brotli": 4956,
+      "frameworkBytes": null,
+      "unmappedBytes": 13325,
+      "assets": [
+        {
+          "file": "assets/index-Cxei60iG.js",
+          "sha256": "94ca54d5c2863dc821ed24418f7082f10331d814a1d34c84cabf21b1e1ec028f",
+          "raw": 13325,
+          "gzip": 5476,
+          "brotli": 4956
+        }
+      ],
+      "modules": [],
+      "runtimePackages": [
+        {
+          "name": "solid-js",
+          "version": "1.9.20",
+          "dir": "node_modules/solid-js",
+          "renderedBytes": 22362
+        },
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 4514
         }
       ]
     },
@@ -2954,6 +4896,51 @@
     },
     {
       "app": "krausest",
+      "framework": "solid2-rows",
+      "raw": 62245,
+      "gzip": 24115,
+      "brotli": 22047,
+      "frameworkBytes": null,
+      "unmappedBytes": 62245,
+      "assets": [
+        {
+          "file": "assets/index-DOmuqj3e.js",
+          "sha256": "b61eb8427ab48dde2195f8a2381cfbf307ba413afc3430908885fbbec6c4e6c5",
+          "raw": 62245,
+          "gzip": 24115,
+          "brotli": 22047
+        }
+      ],
+      "modules": [],
+      "runtimePackages": [
+        {
+          "name": "@solidjs/signals",
+          "version": "2.0.3",
+          "dir": "node_modules/@solidjs/signals",
+          "renderedBytes": 289896
+        },
+        {
+          "name": "@solidjs/web",
+          "version": "2.0.3",
+          "dir": "frameworks/solid2/node_modules/@solidjs/web",
+          "renderedBytes": 16447
+        },
+        {
+          "name": "solid-js",
+          "version": "2.0.3",
+          "dir": "frameworks/solid2/node_modules/solid-js",
+          "renderedBytes": 850
+        },
+        {
+          "name": "what-krausest-solid2",
+          "version": "0.0.0",
+          "dir": "frameworks/solid2",
+          "renderedBytes": 4576
+        }
+      ]
+    },
+    {
+      "app": "krausest",
       "framework": "vanilla",
       "raw": 3936,
       "gzip": 1602,
@@ -2982,84 +4969,118 @@
     {
       "app": "krausest",
       "framework": "what",
-      "raw": 34297,
-      "gzip": 12100,
-      "brotli": 10793,
-      "frameworkBytes": 31779,
-      "unmappedBytes": 733,
+      "raw": 30871,
+      "gzip": 11638,
+      "brotli": 10527,
+      "frameworkBytes": 28368,
+      "unmappedBytes": 711,
       "assets": [
         {
-          "file": "assets/index-BTYPuCNn.js",
-          "sha256": "be9d40363440980d78733d9338584ccb7f3f16aaa08cd809fd071b8f83f6c3c0",
-          "raw": 34297,
-          "gzip": 12100,
-          "brotli": 10793
+          "file": "assets/index-DQrR3ckX.js",
+          "sha256": "61d7b4294daeaedeef7c383eee69203ac4c92f5d9120aa4684acd20ada12e18e",
+          "raw": 30871,
+          "gzip": 11638,
+          "brotli": 10527
         }
       ],
       "modules": [
         {
           "source": "packages/core/src/render.js",
-          "minifiedBytes": 14732,
-          "renderedLength": 32484,
+          "minifiedBytes": 13771,
+          "renderedLength": 60114,
           "renderedExports": [
-            "_$componentVNode",
-            "_$createComponent",
+            "_$childrenChanged",
+            "_$createFn",
+            "_$item",
+            "_$mapKeyed",
+            "_$own",
             "_$template",
+            "_adoptDetached",
+            "_isDomNode",
+            "_listFragment",
+            "_region",
+            "_renderComponent",
+            "_valuesToNodes",
+            "_writeClass",
+            "className",
             "delegateEvents",
             "effect",
             "insert",
-            "mapArray",
-            "setClass",
-            "svgTemplate",
             "untrack"
           ]
         },
         {
-          "source": "packages/core/src/dom.js",
-          "minifiedBytes": 11737,
-          "renderedLength": 43932,
-          "renderedExports": [
-            "_handleNavigationSignal",
-            "_installLazyChildren",
-            "_isAriaAttr",
-            "_isEventProp",
-            "_isUnsafeAttr",
-            "_liveRegionNodes",
-            "_setSelectValue",
-            "createDOM",
-            "disposeTree",
-            "getComponentStack",
-            "getCurrentComponent",
-            "mount"
-          ]
-        },
-        {
           "source": "packages/core/src/reactive.js",
-          "minifiedBytes": 5162,
-          "renderedLength": 12035,
+          "minifiedBytes": 13552,
+          "renderedLength": 59045,
           "renderedExports": [
-            "__DEV__",
-            "__devtools",
-            "_createItemScope",
+            "HANDLED",
+            "_adoptOwner",
+            "_componentOwner",
+            "_createSelector",
+            "_disposeOwner",
+            "_engine",
+            "_handleError",
+            "_holdUser",
+            "_isDisposed",
+            "_itemScope",
+            "_readRowItem",
+            "_releaseUser",
+            "_rowItem",
+            "_runOwned",
+            "_runScope",
+            "_serverStoreKey",
+            "_setOwnerFallback",
+            "_setRowItem",
             "batch",
+            "createRoot",
             "effect",
+            "getOwner",
+            "onCleanup",
             "signal",
             "untrack"
           ]
         },
         {
           "source": "benchmark/krausest/frameworks/what/main.jsx",
-          "minifiedBytes": 1785,
-          "renderedLength": 4810,
+          "minifiedBytes": 1792,
+          "renderedLength": 4687,
           "renderedExports": []
         },
         {
-          "source": "packages/core/src/components.js",
-          "minifiedBytes": 148,
-          "renderedLength": 683,
+          "source": "packages/core/src/dom.js",
+          "minifiedBytes": 897,
+          "renderedLength": 6191,
           "renderedExports": [
-            "_injectGetCurrentComponent",
-            "reportError"
+            "_handleNavigationSignal",
+            "_liveRegionNodes",
+            "_mountTarget",
+            "_trackRoot",
+            "mount"
+          ]
+        },
+        {
+          "source": "packages/core/src/selector.js",
+          "minifiedBytes": 124,
+          "renderedLength": 1386,
+          "renderedExports": [
+            "createSelector"
+          ]
+        },
+        {
+          "source": "packages/core/src/env.js",
+          "minifiedBytes": 12,
+          "renderedLength": 23,
+          "renderedExports": [
+            "__DEV__"
+          ]
+        },
+        {
+          "source": "packages/core/src/vnode-renderer.js",
+          "minifiedBytes": 12,
+          "renderedLength": 1371,
+          "renderedExports": [
+            "vnodeRows"
           ]
         },
         {
@@ -3075,6 +5096,24 @@
           "renderedExports": []
         },
         {
+          "source": "packages/core/src/diagnostics.js",
+          "minifiedBytes": 0,
+          "renderedLength": 5412,
+          "renderedExports": [
+            "VERSION",
+            "report"
+          ]
+        },
+        {
+          "source": "packages/core/src/errors.js",
+          "minifiedBytes": 0,
+          "renderedLength": 94111,
+          "renderedExports": [
+            "ERROR_CODES",
+            "getErrorDefinition"
+          ]
+        },
+        {
           "source": "vite/modulepreload-polyfill.js",
           "minifiedBytes": 0,
           "renderedLength": 1168,
@@ -3085,61 +5124,61 @@
         "Runtime development override": {
           "needle": "__WHAT_DEV__",
           "source": "reactive.js:23",
-          "present": true
+          "present": false
         },
         "WeakRef devtools preinstall buffer": {
           "needle": "__isPreinstallBuffer",
           "source": "reactive.js:934",
-          "present": true
+          "present": false
         },
         "Signal update hook": {
           "needle": "onSignalUpdate",
           "source": "reactive.js:106",
-          "present": true
+          "present": false
         },
         "Effect run hook": {
           "needle": "onEffectRun",
           "source": "reactive.js:353",
-          "present": true
+          "present": false
         },
         "Component mount/unmount hooks": {
           "needle": "onComponentUnmount",
           "source": "dom.js:142",
-          "present": true
+          "present": false
         },
         "Invalid template nesting diagnostic": {
           "needle": "ERR_INVALID_HTML_NESTING",
           "source": "render.js:157",
-          "present": true
+          "present": false
         },
         "Invalid insertion parent warning": {
           "needle": "reconcileInsert called with invalid parent",
           "source": "render.js:495",
-          "present": true
+          "present": false
         },
         "Potential XSS warning for raw HTML": {
           "needle": "dangerouslySetInnerHTML contains potential XSS",
           "source": "dom.js:1127",
-          "present": true
+          "present": false
         },
         "Effect loop developer guidance": {
-          "needle": "Looping effects:",
-          "source": "reactive.js:667",
-          "present": true
+          "needle": "ERR_INFINITE_EFFECT",
+          "source": "reactive.js:1346",
+          "present": false
         },
         "Unsafe URL warning and block": {
           "needle": "Blocked unsafe URL",
           "source": "dom.js:1089",
-          "present": true
+          "present": false
         },
         "Uncaught reactive-update error reporting": {
           "needle": "Uncaught error in effect during update",
           "source": "reactive.js:610",
-          "present": true
+          "present": false
         },
         "Production effect-loop warning": {
           "needle": "Possible infinite effect loop detected",
-          "source": "reactive.js:677",
+          "source": "reactive.js:1083",
           "present": true
         },
         "Hydration diagnostic": {
@@ -3151,437 +5190,37 @@
       "runtimePackages": [
         {
           "name": "what-core",
-          "version": "0.14.0",
+          "version": "0.15.0",
           "dir": "../../packages/core",
-          "renderedBytes": 89134
+          "renderedBytes": 227653
         },
         {
           "name": "what-krausest-benchmark",
           "version": "0.0.0",
           "dir": ".",
-          "renderedBytes": 4810
+          "renderedBytes": 4687
         }
       ],
       "attribution": "byte-identical shadow rebuild"
-    }
-  ],
-  "diagnostics": [
-    {
-      "app": "hello",
-      "framework": "what-static-dev-flag",
-      "raw": 21058,
-      "gzip": 7161,
-      "brotli": 6438,
-      "frameworkBytes": 20159,
-      "unmappedBytes": 711,
-      "assets": [
-        {
-          "file": "assets/index-DLbWDxb-.js",
-          "sha256": "f6735dbdf98d69bede2c9d3c9be4fbec4b5fc5bed6622056b6ee379f0a99ee3d",
-          "raw": 21058,
-          "gzip": 7161,
-          "brotli": 6438
-        }
-      ],
-      "modules": [
-        {
-          "source": "packages/core/src/dom.js",
-          "minifiedBytes": 11046,
-          "renderedLength": 43029,
-          "renderedExports": [
-            "_handleNavigationSignal",
-            "_installLazyChildren",
-            "_isAriaAttr",
-            "_isEventProp",
-            "_isUnsafeAttr",
-            "_liveRegionNodes",
-            "_setSelectValue",
-            "createDOM",
-            "disposeTree",
-            "getComponentStack",
-            "getCurrentComponent",
-            "mount"
-          ]
-        },
-        {
-          "source": "packages/core/src/render.js",
-          "minifiedBytes": 6106,
-          "renderedLength": 11543,
-          "renderedExports": [
-            "_$componentVNode",
-            "_$createComponent",
-            "_$template",
-            "delegateEvents",
-            "effect",
-            "insert",
-            "svgTemplate",
-            "untrack"
-          ]
-        },
-        {
-          "source": "packages/core/src/reactive.js",
-          "minifiedBytes": 2859,
-          "renderedLength": 7601,
-          "renderedExports": [
-            "__DEV__",
-            "__devtools",
-            "effect",
-            "signal",
-            "untrack"
-          ]
-        },
-        {
-          "source": "benchmark/size/apps/what/hello.jsx",
-          "minifiedBytes": 188,
-          "renderedLength": 588,
-          "renderedExports": []
-        },
-        {
-          "source": "packages/core/src/components.js",
-          "minifiedBytes": 148,
-          "renderedLength": 683,
-          "renderedExports": [
-            "_injectGetCurrentComponent",
-            "reportError"
-          ]
-        },
-        {
-          "source": "benchmark/size/index.html",
-          "minifiedBytes": 0,
-          "renderedLength": 0,
-          "renderedExports": []
-        },
-        {
-          "source": "vite/modulepreload-polyfill.js",
-          "minifiedBytes": 0,
-          "renderedLength": 1168,
-          "renderedExports": []
-        }
-      ],
-      "markers": {
-        "Runtime development override": {
-          "needle": "__WHAT_DEV__",
-          "source": "reactive.js:23",
-          "present": false
-        },
-        "WeakRef devtools preinstall buffer": {
-          "needle": "__isPreinstallBuffer",
-          "source": "reactive.js:934",
-          "present": false
-        },
-        "Signal update hook": {
-          "needle": "onSignalUpdate",
-          "source": "reactive.js:106",
-          "present": false
-        },
-        "Effect run hook": {
-          "needle": "onEffectRun",
-          "source": "reactive.js:353",
-          "present": false
-        },
-        "Component mount/unmount hooks": {
-          "needle": "onComponentUnmount",
-          "source": "dom.js:142",
-          "present": false
-        },
-        "Invalid template nesting diagnostic": {
-          "needle": "ERR_INVALID_HTML_NESTING",
-          "source": "render.js:157",
-          "present": false
-        },
-        "Invalid insertion parent warning": {
-          "needle": "reconcileInsert called with invalid parent",
-          "source": "render.js:495",
-          "present": false
-        },
-        "Potential XSS warning for raw HTML": {
-          "needle": "dangerouslySetInnerHTML contains potential XSS",
-          "source": "dom.js:1127",
-          "present": false
-        },
-        "Effect loop developer guidance": {
-          "needle": "Looping effects:",
-          "source": "reactive.js:667",
-          "present": false
-        },
-        "Unsafe URL warning and block": {
-          "needle": "Blocked unsafe URL",
-          "source": "dom.js:1089",
-          "present": true
-        },
-        "Uncaught reactive-update error reporting": {
-          "needle": "Uncaught error in effect during update",
-          "source": "reactive.js:610",
-          "present": true
-        },
-        "Production effect-loop warning": {
-          "needle": "Possible infinite effect loop detected",
-          "source": "reactive.js:677",
-          "present": true
-        },
-        "Hydration diagnostic": {
-          "needle": "hydrate() was given DOM",
-          "source": "render.js:1955",
-          "present": false
-        }
-      }
     },
     {
-      "app": "hello",
-      "framework": "what-without-island-registration",
-      "raw": 23795,
-      "gzip": 8113,
-      "brotli": 7267,
-      "frameworkBytes": 22874,
-      "unmappedBytes": 733,
+      "app": "krausest",
+      "framework": "what-rows",
+      "raw": 34066,
+      "gzip": 12615,
+      "brotli": 11395,
+      "frameworkBytes": null,
+      "unmappedBytes": 34066,
       "assets": [
         {
-          "file": "assets/index-B-pi5-mj.js",
-          "sha256": "301918def96e435ae9952c5ee9bd5c9eb57eb23c5d02fcdb2371057dd9b655f8",
-          "raw": 23795,
-          "gzip": 8113,
-          "brotli": 7267
+          "file": "assets/index-B3Xx7pVl.js",
+          "sha256": "3ed9d9905a7f8aabf5f36d3f5c5b345570ce50f5cf0b684c5a0625a654dd42d4",
+          "raw": 34066,
+          "gzip": 12615,
+          "brotli": 11395
         }
       ],
-      "modules": [
-        {
-          "source": "packages/core/src/dom.js",
-          "minifiedBytes": 11718,
-          "renderedLength": 43932,
-          "renderedExports": [
-            "_handleNavigationSignal",
-            "_installLazyChildren",
-            "_isAriaAttr",
-            "_isEventProp",
-            "_isUnsafeAttr",
-            "_liveRegionNodes",
-            "_setSelectValue",
-            "createDOM",
-            "disposeTree",
-            "getComponentStack",
-            "getCurrentComponent",
-            "mount"
-          ]
-        },
-        {
-          "source": "packages/core/src/render.js",
-          "minifiedBytes": 6518,
-          "renderedLength": 12137,
-          "renderedExports": [
-            "_$componentVNode",
-            "_$createComponent",
-            "_$template",
-            "delegateEvents",
-            "effect",
-            "insert",
-            "svgTemplate",
-            "untrack"
-          ]
-        },
-        {
-          "source": "packages/core/src/reactive.js",
-          "minifiedBytes": 4490,
-          "renderedLength": 10505,
-          "renderedExports": [
-            "__DEV__",
-            "__devtools",
-            "effect",
-            "signal",
-            "untrack"
-          ]
-        },
-        {
-          "source": "benchmark/size/apps/what/hello.jsx",
-          "minifiedBytes": 188,
-          "renderedLength": 588,
-          "renderedExports": []
-        },
-        {
-          "source": "packages/core/src/components.js",
-          "minifiedBytes": 148,
-          "renderedLength": 683,
-          "renderedExports": [
-            "_injectGetCurrentComponent",
-            "reportError"
-          ]
-        },
-        {
-          "source": "benchmark/size/index.html",
-          "minifiedBytes": 0,
-          "renderedLength": 0,
-          "renderedExports": []
-        },
-        {
-          "source": "vite/modulepreload-polyfill.js",
-          "minifiedBytes": 0,
-          "renderedLength": 1168,
-          "renderedExports": []
-        }
-      ],
-      "markers": {
-        "Runtime development override": {
-          "needle": "__WHAT_DEV__",
-          "source": "reactive.js:23",
-          "present": true
-        },
-        "WeakRef devtools preinstall buffer": {
-          "needle": "__isPreinstallBuffer",
-          "source": "reactive.js:934",
-          "present": true
-        },
-        "Signal update hook": {
-          "needle": "onSignalUpdate",
-          "source": "reactive.js:106",
-          "present": true
-        },
-        "Effect run hook": {
-          "needle": "onEffectRun",
-          "source": "reactive.js:353",
-          "present": true
-        },
-        "Component mount/unmount hooks": {
-          "needle": "onComponentUnmount",
-          "source": "dom.js:142",
-          "present": true
-        },
-        "Invalid template nesting diagnostic": {
-          "needle": "ERR_INVALID_HTML_NESTING",
-          "source": "render.js:157",
-          "present": true
-        },
-        "Invalid insertion parent warning": {
-          "needle": "reconcileInsert called with invalid parent",
-          "source": "render.js:495",
-          "present": true
-        },
-        "Potential XSS warning for raw HTML": {
-          "needle": "dangerouslySetInnerHTML contains potential XSS",
-          "source": "dom.js:1127",
-          "present": true
-        },
-        "Effect loop developer guidance": {
-          "needle": "Looping effects:",
-          "source": "reactive.js:667",
-          "present": true
-        },
-        "Unsafe URL warning and block": {
-          "needle": "Blocked unsafe URL",
-          "source": "dom.js:1089",
-          "present": true
-        },
-        "Uncaught reactive-update error reporting": {
-          "needle": "Uncaught error in effect during update",
-          "source": "reactive.js:610",
-          "present": true
-        },
-        "Production effect-loop warning": {
-          "needle": "Possible infinite effect loop detected",
-          "source": "reactive.js:677",
-          "present": true
-        },
-        "Hydration diagnostic": {
-          "needle": "hydrate() was given DOM",
-          "source": "render.js:1955",
-          "present": false
-        }
-      }
-    },
-    {
-      "app": "todo",
-      "framework": "what-static-dev-flag",
-      "raw": 31163,
-      "gzip": 10989,
-      "brotli": 9838,
-      "frameworkBytes": 29524,
-      "unmappedBytes": 711,
-      "assets": [
-        {
-          "file": "assets/index-BWRA1ARK.js",
-          "sha256": "3204a981811ab10b61e9ce5e86171fad2361e92be5fc4cf52b0c2b686514fc81",
-          "raw": 31163,
-          "gzip": 10989,
-          "brotli": 9838
-        }
-      ],
-      "modules": [
-        {
-          "source": "packages/core/src/render.js",
-          "minifiedBytes": 13960,
-          "renderedLength": 33187,
-          "renderedExports": [
-            "_$componentVNode",
-            "_$createComponent",
-            "_$template",
-            "delegateEvents",
-            "effect",
-            "insert",
-            "mapArray",
-            "setChecked",
-            "svgTemplate",
-            "untrack"
-          ]
-        },
-        {
-          "source": "packages/core/src/dom.js",
-          "minifiedBytes": 11064,
-          "renderedLength": 43029,
-          "renderedExports": [
-            "_handleNavigationSignal",
-            "_installLazyChildren",
-            "_isAriaAttr",
-            "_isEventProp",
-            "_isUnsafeAttr",
-            "_liveRegionNodes",
-            "_setSelectValue",
-            "createDOM",
-            "disposeTree",
-            "getComponentStack",
-            "getCurrentComponent",
-            "mount"
-          ]
-        },
-        {
-          "source": "packages/core/src/reactive.js",
-          "minifiedBytes": 4352,
-          "renderedLength": 11340,
-          "renderedExports": [
-            "__DEV__",
-            "__devtools",
-            "_createItemScope",
-            "computed",
-            "effect",
-            "signal",
-            "untrack"
-          ]
-        },
-        {
-          "source": "benchmark/size/apps/what/todo.jsx",
-          "minifiedBytes": 928,
-          "renderedLength": 2540,
-          "renderedExports": []
-        },
-        {
-          "source": "packages/core/src/components.js",
-          "minifiedBytes": 148,
-          "renderedLength": 683,
-          "renderedExports": [
-            "_injectGetCurrentComponent",
-            "reportError"
-          ]
-        },
-        {
-          "source": "benchmark/size/index.html",
-          "minifiedBytes": 0,
-          "renderedLength": 0,
-          "renderedExports": []
-        },
-        {
-          "source": "vite/modulepreload-polyfill.js",
-          "minifiedBytes": 0,
-          "renderedLength": 1168,
-          "renderedExports": []
-        }
-      ],
+      "modules": [],
       "markers": {
         "Runtime development override": {
           "needle": "__WHAT_DEV__",
@@ -3624,14 +5263,14 @@
           "present": false
         },
         "Effect loop developer guidance": {
-          "needle": "Looping effects:",
-          "source": "reactive.js:667",
+          "needle": "ERR_INFINITE_EFFECT",
+          "source": "reactive.js:1346",
           "present": false
         },
         "Unsafe URL warning and block": {
           "needle": "Blocked unsafe URL",
           "source": "dom.js:1089",
-          "present": true
+          "present": false
         },
         "Uncaught reactive-update error reporting": {
           "needle": "Uncaught error in effect during update",
@@ -3640,7 +5279,7 @@
         },
         "Production effect-loop warning": {
           "needle": "Possible infinite effect loop detected",
-          "source": "reactive.js:677",
+          "source": "reactive.js:1083",
           "present": true
         },
         "Hydration diagnostic": {
@@ -3648,171 +5287,21 @@
           "source": "render.js:1955",
           "present": false
         }
-      }
-    },
-    {
-      "app": "todo",
-      "framework": "what-without-island-registration",
-      "raw": 34132,
-      "gzip": 12033,
-      "brotli": 10753,
-      "frameworkBytes": 32471,
-      "unmappedBytes": 733,
-      "assets": [
+      },
+      "runtimePackages": [
         {
-          "file": "assets/index-BwAGhAR1.js",
-          "sha256": "d73e8960fb277274ce1afa09f6bcd3c358f4d337dc07d7f0fe99d182f3ab638c",
-          "raw": 34132,
-          "gzip": 12033,
-          "brotli": 10753
+          "name": "what-core",
+          "version": "0.15.0",
+          "dir": "../../packages/core",
+          "renderedBytes": 244681
+        },
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 4938
         }
-      ],
-      "modules": [
-        {
-          "source": "packages/core/src/render.js",
-          "minifiedBytes": 14377,
-          "renderedLength": 33781,
-          "renderedExports": [
-            "_$componentVNode",
-            "_$createComponent",
-            "_$template",
-            "delegateEvents",
-            "effect",
-            "insert",
-            "mapArray",
-            "setChecked",
-            "svgTemplate",
-            "untrack"
-          ]
-        },
-        {
-          "source": "packages/core/src/dom.js",
-          "minifiedBytes": 11736,
-          "renderedLength": 43932,
-          "renderedExports": [
-            "_handleNavigationSignal",
-            "_installLazyChildren",
-            "_isAriaAttr",
-            "_isEventProp",
-            "_isUnsafeAttr",
-            "_liveRegionNodes",
-            "_setSelectValue",
-            "createDOM",
-            "disposeTree",
-            "getComponentStack",
-            "getCurrentComponent",
-            "mount"
-          ]
-        },
-        {
-          "source": "packages/core/src/reactive.js",
-          "minifiedBytes": 6210,
-          "renderedLength": 14699,
-          "renderedExports": [
-            "__DEV__",
-            "__devtools",
-            "_createItemScope",
-            "computed",
-            "effect",
-            "signal",
-            "untrack"
-          ]
-        },
-        {
-          "source": "benchmark/size/apps/what/todo.jsx",
-          "minifiedBytes": 928,
-          "renderedLength": 2540,
-          "renderedExports": []
-        },
-        {
-          "source": "packages/core/src/components.js",
-          "minifiedBytes": 148,
-          "renderedLength": 683,
-          "renderedExports": [
-            "_injectGetCurrentComponent",
-            "reportError"
-          ]
-        },
-        {
-          "source": "benchmark/size/index.html",
-          "minifiedBytes": 0,
-          "renderedLength": 0,
-          "renderedExports": []
-        },
-        {
-          "source": "vite/modulepreload-polyfill.js",
-          "minifiedBytes": 0,
-          "renderedLength": 1168,
-          "renderedExports": []
-        }
-      ],
-      "markers": {
-        "Runtime development override": {
-          "needle": "__WHAT_DEV__",
-          "source": "reactive.js:23",
-          "present": true
-        },
-        "WeakRef devtools preinstall buffer": {
-          "needle": "__isPreinstallBuffer",
-          "source": "reactive.js:934",
-          "present": true
-        },
-        "Signal update hook": {
-          "needle": "onSignalUpdate",
-          "source": "reactive.js:106",
-          "present": true
-        },
-        "Effect run hook": {
-          "needle": "onEffectRun",
-          "source": "reactive.js:353",
-          "present": true
-        },
-        "Component mount/unmount hooks": {
-          "needle": "onComponentUnmount",
-          "source": "dom.js:142",
-          "present": true
-        },
-        "Invalid template nesting diagnostic": {
-          "needle": "ERR_INVALID_HTML_NESTING",
-          "source": "render.js:157",
-          "present": true
-        },
-        "Invalid insertion parent warning": {
-          "needle": "reconcileInsert called with invalid parent",
-          "source": "render.js:495",
-          "present": true
-        },
-        "Potential XSS warning for raw HTML": {
-          "needle": "dangerouslySetInnerHTML contains potential XSS",
-          "source": "dom.js:1127",
-          "present": true
-        },
-        "Effect loop developer guidance": {
-          "needle": "Looping effects:",
-          "source": "reactive.js:667",
-          "present": true
-        },
-        "Unsafe URL warning and block": {
-          "needle": "Blocked unsafe URL",
-          "source": "dom.js:1089",
-          "present": true
-        },
-        "Uncaught reactive-update error reporting": {
-          "needle": "Uncaught error in effect during update",
-          "source": "reactive.js:610",
-          "present": true
-        },
-        "Production effect-loop warning": {
-          "needle": "Possible infinite effect loop detected",
-          "source": "reactive.js:677",
-          "present": true
-        },
-        "Hydration diagnostic": {
-          "needle": "hydrate() was given DOM",
-          "source": "render.js:1955",
-          "present": false
-        }
-      }
+      ]
     }
   ]
 }
