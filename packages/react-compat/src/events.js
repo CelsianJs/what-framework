@@ -94,11 +94,12 @@ function runFormAction(e) {
   if (form == null || form.tagName !== 'FORM') return;
   if (e.defaultPrevented) return;
   const submitter = /** @type {any} */ (e).submitter;
-  const action = submitter && typeof submitter._compatAction === 'function' ? submitter._compatAction : form._compatAction;
+  const override = submitter && (submitter._compatAction || submitter.hasAttribute('formaction'));
+  const action = (override ? submitter : form)._compatAction;
   if (typeof action !== 'function' || formActionRunner === null) return;
   e.preventDefault();
   let data;
-  try { data = submitter ? new FormData(form, submitter) : new FormData(form); } catch { data = new FormData(form); }
+  try { data = new FormData(form, override ? null : submitter); } catch { data = new FormData(form); }
   formActionRunner(form, action, data);
 }
 

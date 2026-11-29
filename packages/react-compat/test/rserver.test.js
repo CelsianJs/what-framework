@@ -39,6 +39,61 @@ test('standalone form actions guard the form and submitter and share one nonce-b
   assert.equal(renderToString(e('form', { action: '/save' })), '<form action="/save"></form>');
 });
 
+for (const deferred of ['submitter', 'form']) {
+  test(`standalone hydration waits for the ${deferred} action owner under Suspense`, async (t) => {
+    const box = document.createElement('div');
+    document.body.append(box);
+    t.after(() => box.remove());
+    const calls = [];
+    const record = (name) => (data) => calls.push([name, ...data.values()]);
+    let pending = false;
+    let resolve;
+    const gate = new Promise(r => { resolve = r; });
+    function Wait({ children }) {
+      if (pending) throw gate;
+      return children;
+    }
+    const boundary = (children) => e(React.Suspense, { fallback: 'loading' }, children);
+    const buttonProps = { name: 'which', value: 'button' };
+    const override = e('button', { ...buttonProps, formAction: record('button') });
+    const button = deferred === 'form' ? e('button', buttonProps) : boundary(e(Wait, null, override));
+    const form = e('form', { action: record('form') }, e('input', { name: 'field' }), button,
+      deferred === 'form' ? e(Wait, null, 'ready') : null);
+    const scene = deferred === 'form' ? boundary(form) : form;
+    box.innerHTML = renderToString(scene);
+    const script = box.querySelector('script');
+    t.mock.getter(document, 'currentScript', () => script);
+    const listen = (type, fn) => {
+      window.addEventListener(type, fn);
+      t.after(() => window.removeEventListener(type, fn));
+    };
+    delete document.$$whatForms;
+    t.after(() => { delete document.$$whatForms; });
+    new Function('document', 'addEventListener', 'FormData', script.textContent)(document, listen, window.FormData);
+    const submit = (value) => {
+      box.querySelector('input').value = value;
+      const event = new window.SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: box.querySelector('button') });
+      box.querySelector('form').dispatchEvent(event);
+      assert.equal(event.defaultPrevented, true);
+    };
+    submit('first');
+    pending = true;
+    const root = hydrateRoot(box, scene);
+    t.after(() => root.unmount());
+    await new Promise(r => setTimeout(r, 0));
+    submit('second');
+    assert.deepEqual(calls, []);
+    pending = false;
+    resolve();
+    await new Promise(r => setTimeout(r, 0));
+    const expected = deferred === 'form'
+      ? [['form', 'first', 'button'], ['form', 'second', 'button']]
+      : [['button', 'first'], ['button', 'second']];
+    assert.deepEqual(calls, expected);
+    assert.deepEqual(document.$$whatForms, []);
+  });
+}
+
 test('hydrateRoot claims the server fields and preserves their focus and live values on the first commit', async () => {
   const rootBox = document.createElement('div');
   document.body.append(rootBox);

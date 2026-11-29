@@ -3665,7 +3665,9 @@ export function setProperty(el, name, value, oldValue, svg) {
     el._compatAction = typeof value === 'function' ? value : null;
     if (typeof value === 'function') {
       listenForSubmit(el);
-      el.removeAttribute(name);
+      // A provisional hydration claim can still suspend. Keep the server
+      // guard so a submit while its handler is detached is captured again.
+      if (claim === null) el.removeAttribute(name);
       return;
     }
   }

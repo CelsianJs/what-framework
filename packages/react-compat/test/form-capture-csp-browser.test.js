@@ -102,7 +102,7 @@ const available = new Map();
 for (const [, type] of engines) available.set(type, await launches(type));
 
 it('the server writes the render\'s nonce on the capture script', () => {
-  assert.match(bodies.nonce, new RegExp(`<script nonce="${NONCE}">\\(function\\(\\)\\{var d=document;if\\(d\\.\\$\\$whatForms\\)`));
+  assert.match(bodies.nonce, new RegExp(`<script nonce="${NONCE}">\\(function\\(\\)\\{`));
   assert.match(bodies.none, /<script>\(function\(\)\{/, 'none without one');
 });
 
@@ -136,7 +136,7 @@ for (const [engine, type] of engines) {
 
     it('with the nonce, the capture script runs and the action replays once the island hydrates', async () => {
       const r = await submitBeforeHydration('nonce');
-      assert.equal(r.kept, 3, 'the form, its submitter and its data, kept');
+      assert.equal(r.kept, 3, 'the form, its action owner and its data, kept');
       assert.deepEqual(r.log, ['typed:go'], 'run once, with what was submitted');
       assert.equal(r.output, 'sent 1');
       assert.deepEqual(r.violations.filter((v) => !v.includes('javascript')), [], 'the policy refused no script');

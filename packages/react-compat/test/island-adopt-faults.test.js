@@ -584,7 +584,7 @@ test('a submit button\'s function formAction is guarded the same way', async () 
   // react-dom 19.3.0 writes formAction="javascript:throw …" on the button.
   const log = [];
   function Form() {
-    return e('form', { action: '/fallback' }, e('input', { name: 'q', defaultValue: 'x' }), e('button', { formAction: (data) => { log.push(data.get('q')); } }, 'go'));
+    return e('form', { action: '/fallback' }, e('input', { name: 'q', defaultValue: 'x' }), e('button', { formAction: (data) => { log.push([...data.entries()]); }, name: 'which', value: 'send' }, 'go'));
   }
   delete document.$$whatForms;
   let submit = null;
@@ -598,7 +598,7 @@ test('a submit button\'s function formAction is guarded the same way', async () 
   assert.match(r.html, /<button formAction="javascript:throw/);
   assert.equal(submit.defaultPrevented, true);
   await settle();
-  assert.deepEqual(log, ['x']);
+  assert.deepEqual(log, [[['q', 'x']]]);
   assert.equal(r.app.querySelector('form').getAttribute('action'), '/fallback');
   r.dispose();
 });

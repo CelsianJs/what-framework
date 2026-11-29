@@ -114,8 +114,7 @@ function replaySubmits() {
   if (!Array.isArray(queue) || queue.length === 0 || formActionRunner === null) return;
   for (let i = 0; i < queue.length;) {
     const form = queue[i];
-    const submitter = queue[i + 1];
-    const action = submitter && typeof submitter._compatAction === 'function' ? submitter._compatAction : form._compatAction;
+    const action = queue[i + 1]._compatAction;
     if (typeof action !== 'function' || !form.isConnected) {
       i += 3;
       continue;
@@ -969,6 +968,7 @@ function writtenAttrs(props, tag, svg) {
     /** @type {string | null} */
     let name = null;
     if (key === 'style') name = typeof value === 'object' && styleText(value) === '' ? null : 'style';
+    else if ((key === 'action' || key === 'formAction') && typeof value === 'function') name = key;
     else if (key === 'value' || key === 'defaultValue') name = typeof value === 'function' ? null : 'value';
     else if (key === 'checked' || key === 'defaultChecked') name = value ? 'checked' : null;
     else {
