@@ -20,7 +20,7 @@ const { cleanup } = installDOM();
 after(cleanup);
 
 const { h, mount, hydrate, settled, useActionState, Suspense } = await import('../src/index.js');
-const { clearCache, invalidateQueries, query } = await import('../src/data.js');
+const { clearCache, invalidateQueries, prefetchQuery, query } = await import('../src/data.js');
 
 async function assertCollected(ref, label) {
   for (let attempt = 0; attempt < 12; attempt++) {
@@ -102,6 +102,28 @@ for (const [name, transport] of [
     }
   });
 }
+
+test('clearing a prefetch releases its fetcher while its transport ignores the abort', async () => {
+  const work = withResolvers();
+  const kept = [];
+  const { ref, done } = (() => {
+    const payload = { label: 'ready' };
+    const done = prefetchQuery('gc-prefetch', (_key, { signal }) => {
+      kept.push(signal);
+      void payload.label;
+      return work.promise;
+    });
+    return { ref: new WeakRef(payload), done };
+  })();
+  clearCache();
+  try {
+    assert.equal(await done, undefined);
+    assert.equal(kept[0].aborted, true);
+    await assertCollected(ref, 'the cleared prefetch fetcher\'s payload');
+  } finally {
+    work.resolve();
+  }
+});
 
 test('a rejected action releases its reason while its dispatch is still live', async () => {
   const error = console.error;
