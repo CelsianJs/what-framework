@@ -2,6 +2,9 @@
 
 Scaffold a new [What Framework](https://whatfw.com) project with one command.
 
+The scaffolder itself runs on Node.js 20 and newer. To install the generated
+app with its ESLint toolchain, use Node.js `^20.19.0 || ^22.13.0 || >=24`.
+
 ## Usage
 
 ```bash
@@ -36,8 +39,7 @@ npm run build   # Vura deploy output in dist/
 File-routed SSR with server loaders, server actions, client hydration, and
 origin-first ISR (stale-while-revalidate + on-demand revalidation + poll
 regeneration). Development is buildless: the server serves the client entry and
-the framework as native ES modules, so it runs on any Node host with no bundler
-and no CDN. `npm run build` is only for deploying to Vura: it writes the client
+the framework as native ES modules, so it needs no bundler or CDN. `npm run build` is only for deploying to Vura: it writes the client
 files to `dist/static` and bundles one scale-to-zero Function with esbuild.
 
 In production, set `WHAT_REVALIDATE_SECRET` to enable the on-demand

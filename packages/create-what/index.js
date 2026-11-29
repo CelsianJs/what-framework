@@ -191,6 +191,9 @@ async function gatherOptions() {
 // File generators
 // ---------------------------------------------------------------------------
 
+const APP_NODE_RANGE = '^20.19.0 || ^22.13.0 || >=24';
+const APP_REQUIREMENTS = `The app's ESLint toolchain requires Node.js \`${APP_NODE_RANGE}\`.`;
+
 function generatePackageJson(packageName, { reactCompat, cssApproach, template }) {
   const deps = {
     'what-framework': whatVersionRange,
@@ -281,6 +284,7 @@ function generatePackageJson(packageName, { reactCompat, cssApproach, template }
     private: true,
     version: '0.1.0',
     type: 'module',
+    engines: { node: APP_NODE_RANGE },
     scripts,
     dependencies: deps,
     devDependencies: devDeps,
@@ -999,6 +1003,8 @@ time, and only the interactive parts (islands) ship JavaScript.
 
 ## Run
 
+${APP_REQUIREMENTS}
+
 \`\`\`bash
 npm install
 npm run dev       # renders each page on request -> http://localhost:5173
@@ -1051,11 +1057,12 @@ npm run preview   # serves dist/ the way a static host would
 
 A full-stack What Framework app: file-routed SSR, server loaders, server
 actions, client hydration, and origin-first ISR (stale-while-revalidate,
-on-demand revalidation and poll regeneration). It runs on any Node host and
-needs no CDN. Development is buildless: the server serves the client entry and
+on-demand revalidation and poll regeneration). It needs no CDN. Development is buildless: the server serves the client entry and
 the framework as native ES modules.
 
 ## Run
+
+${APP_REQUIREMENTS}
 
 \`\`\`bash
 npm install
@@ -1186,6 +1193,8 @@ ${notes}
   return `# ${packageName}
 
 ## Run
+
+${APP_REQUIREMENTS}
 
 \`\`\`bash
 npm install

@@ -390,6 +390,8 @@ test('a server build bundles the React packages the app depends on, with their R
     'package.json': { name: 'app', dependencies: { 'chart-kit': '1', 'plain-util': '1', 'cjs-react-thing': '1', 'what-router': '1' } },
     'node_modules/chart-kit/package.json': { name: 'chart-kit', type: 'module', peerDependencies: { react: '*' }, dependencies: { 'store-bindings': '1', 'tiny-cjs': '1' } },
     'node_modules/store-bindings/package.json': { name: 'store-bindings', module: 'index.mjs', peerDependencies: { react: '*' } },
+    'node_modules/chart-kit/index.js': 'export default null;',
+    'node_modules/store-bindings/index.mjs': 'export default null;',
     'node_modules/tiny-cjs/package.json': { name: 'tiny-cjs', main: 'index.js' },
     'node_modules/plain-util/package.json': { name: 'plain-util', type: 'module' },
     'node_modules/cjs-react-thing/package.json': { name: 'cjs-react-thing', main: 'index.js', peerDependencies: { react: '*' } },

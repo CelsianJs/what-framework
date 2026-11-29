@@ -826,6 +826,46 @@ test('cloneElement merges props and preserves type', () => {
   assert.equal(container.firstChild.textContent, 'child');
 });
 
+test('cloneElement keeps props.children unless config or positional children replace it', () => {
+  const original = ['first', 'second'];
+  const replacement = [h('b', null, 'replacement')];
+  const el = h('div', { children: original });
+  assert.equal(React.cloneElement(el).props.children, original);
+  assert.equal(React.cloneElement(h('div', null, 'first')).props.children, 'first');
+  assert.equal(React.cloneElement(el, { children: replacement }).props.children, replacement);
+  assert.equal(React.cloneElement(el, { children: null }).props.children, null);
+  assert.equal(React.cloneElement(el, { children: undefined }).props.children, undefined);
+  assert.equal(React.cloneElement(el, { children: replacement }, undefined).props.children, undefined);
+  assert.equal(React.cloneElement(el, null, replacement).props.children, replacement);
+  assert.deepEqual(React.cloneElement(el, { children: replacement }, 'a', undefined).props.children, ['a', undefined]);
+  assert.equal(mount(React.cloneElement(el, { children: replacement })).container.textContent, 'replacement');
+  assert.equal(Object.hasOwn(React.cloneElement(h('div')).props, 'children'), false);
+  assert.equal(el.props.children, original);
+
+  function DefaultChild() {}
+  DefaultChild.defaultProps = { children: 'default child' };
+  const withDefault = h(DefaultChild);
+  assert.equal(React.cloneElement(withDefault, { children: undefined }).props.children, undefined);
+});
+
+test('cloneElement keeps the key and ref on undefined, and replaces them on null', () => {
+  const ref = React.createRef();
+  const el = h('div', { key: 'original', ref });
+  const same = React.cloneElement(el, { key: undefined, ref: undefined });
+  assert.equal(same.key, 'original');
+  assert.equal(same.props.ref, ref);
+  assert.equal(same.ref, ref);
+  const replacementRef = () => {};
+  const replaced = React.cloneElement(el, { key: 5, ref: replacementRef });
+  assert.equal(replaced.key, '5');
+  assert.equal(Object.hasOwn(replaced.props, 'key'), false);
+  assert.equal(replaced.props.ref, replacementRef);
+  const cleared = React.cloneElement(el, { key: null, ref: null });
+  assert.equal(cleared.key, 'null');
+  assert.equal(cleared.props.ref, null);
+  assert.equal(cleared.ref, null);
+});
+
 // React's own answers for these children (checked against react 19.3): an
 // empty child (null, false) counts and reaches the callback as null, a
 // nested array is walked in place, and toArray drops the empties and keys

@@ -31,6 +31,18 @@ async function scaffoldSpa(name, answers) {
   return { cwd, root: join(cwd, name) };
 }
 
+test('all scaffolded manifests declare the Node versions supported by their lint toolchain', async () => {
+  for (const template of ['spa', 'fullstack', 'islands']) {
+    const { cwd, root } = await scaffold(`engine-${template}`, [`--template=${template}`]);
+    try {
+      const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+      assert.equal(pkg.engines?.node, '^20.19.0 || ^22.13.0 || >=24');
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  }
+});
+
 test('the StyleX scaffold uses a StyleX plugin npm installs next to its Vite', async () => {
   const { cwd, root } = await scaffoldSpa('stylex-app', 'n\n3\n');
   try {

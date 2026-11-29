@@ -215,6 +215,12 @@ the server's HTML before the page hydrates (`beforeHydration`, then
 what real React does with it what-react has to do. What hydration does to an
 island's HTML is in MIXED.md, "Server rendering".
 
+The 0.15 release candidate adds a `react-tabs` 6.1.3 fixture. It checks
+that the active tab has `aria-selected="true"` and that its ID matches
+the panel's `aria-labelledby`, before and after a tab switch. It runs in
+the mixed and translate matrices as well as full compat. The library
+uses `cloneElement` to pass the tab state through replacement children.
+
 Results of 2026-11-24, on the 0.15 working tree: 40 fixtures, covering 50
 packages besides React itself. The table below is the `build` run; the `dev`
 and `ssr` runs have the same result in every cell they have.

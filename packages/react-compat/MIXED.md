@@ -630,12 +630,15 @@ render (`ssr.noExternal`):
   bundled package's imports are otherwise left in the bundle for Node to
   resolve, and Node refuses what bundlers accept (a directory import:
   react-transition-group's `dom-helpers/addClass`).
-- in the dev server, a CommonJS file that a bundled package imports by path
-  (`@mui/material` imports `react-transition-group/cjs/TransitionGroupContext.js`)
-  is converted to an ES module as it loads. A React package that is CommonJS
-  only stays external there, so in development an island that uses one
-  renders in the browser (with the warning above); the production build
-  renders it on the server.
+- in the dev server, automatic detection checks the package entry selected
+  for a Node SSR import, including nested export conditions and `default`
+  targets. For example, Material UI 7.3.11 selects an ES module from a
+  directory with its own `package.json`. CommonJS files imported by a
+  bundled package are converted as they load, such as
+  `react-transition-group/cjs/TransitionGroupContext.js` imported by Material
+  UI. A React package with a CommonJS-only entry stays external there. An
+  island that depends on it may fall back to the browser with the warning
+  above. The production server build bundles CommonJS packages as well.
 
 `reactCompat({ autoDetect: false })` adds only `what-react`; the list is then
 yours (`ssr.noExternal`). `ssr.external` in your config wins over it.
@@ -969,9 +972,10 @@ dev server, in Chromium, WebKit and Firefox).
   bundle, so a React island cannot be rendered to a string in the browser
   (it renders empty, with a warning). The dev server and a server build
   carry it.
-- In the dev server, a React package that ships CommonJS only stays external
-  in a server render; an island that uses it renders in the browser. A
-  production server build bundles it. A dependency of a React package that
+- In the dev server, a React package whose selected SSR entry is CommonJS
+  stays external. An island that needs what-react hooks from that package
+  may render in the browser. A production server build bundles the package.
+  A dependency of a React package that
   Node and a bundler load differently (no `exports`, a CommonJS `main`, an
   ES `module` build: @emotion/hash 0.8 under antd) is bundled in the dev
   server too, so its default import is the module's, as in a production

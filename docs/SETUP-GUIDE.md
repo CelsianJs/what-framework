@@ -6,7 +6,7 @@ Get up and running with What Framework in under 5 minutes.
 
 ## Prerequisites
 
-- **Node.js 20+** (check: `node -v`)
+- **Node.js `^20.19.0 || ^22.13.0 || >=24`** for the scaffold's ESLint toolchain (check: `node -v`). The framework runtime packages support Node.js 20 and newer.
 - **npm 9+** (check: `npm -v`)
 - A code editor (VS Code recommended)
 

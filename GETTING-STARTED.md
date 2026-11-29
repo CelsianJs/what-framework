@@ -40,6 +40,8 @@ The `what-devtools-mcp` server provides 25 tools: 21 inspect and drive the runni
 
 ### Step 2: Create a Project
 
+Use Node.js `^20.19.0 || ^22.13.0 || >=24` for the generated app and its ESLint toolchain.
+
 ```bash
 npm create what@latest my-app
 cd my-app

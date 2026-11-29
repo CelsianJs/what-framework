@@ -62,6 +62,60 @@ function resolvePackageDir(packageName, fromDir) {
   }
 }
 
+// Vite resolves an inlined SSR import with these conditions and main fields
+// unless the project's Node SSR environment supplies its own.
+const SSR_CONDITIONS = ['module', 'node', 'development|production'];
+const SSR_MAIN_FIELDS = ['module', 'jsnext:main', 'jsnext'];
+
+function exportTarget(target, conditions) {
+  if (typeof target === 'string' || target === null) return target;
+  if (Array.isArray(target)) {
+    for (const entry of target) {
+      const resolved = exportTarget(entry, conditions);
+      if (resolved != null) return resolved;
+    }
+  } else if (target && typeof target === 'object') {
+    for (const condition of Object.keys(target)) {
+      if (condition !== 'default' && !conditions.has(condition)) continue;
+      const resolved = exportTarget(target[condition], conditions);
+      if (resolved !== undefined) return resolved;
+    }
+  }
+}
+
+function ssrEntryIsEsm({ pkg, dir }, conditions, mainFields, readIsEsm) {
+  let entry;
+  if (pkg.exports != null) {
+    const exports = pkg.exports;
+    const target = Object.keys(exports).some((key) => key.startsWith('.')) ? exports['.'] : exports;
+    entry = exportTarget(target, conditions);
+    if (typeof entry !== 'string' || !entry.startsWith('./')) return false;
+  } else {
+    const field = mainFields.find((name) => typeof pkg[name] === 'string');
+    entry = (field === undefined ? pkg.main : pkg[field]) || 'index.js';
+  }
+
+  try {
+    const file = createRequire(path.join(dir, 'package.json')).resolve(path.resolve(dir, entry));
+    const extension = path.extname(file);
+    if (extension === '.mjs') return true;
+    if (extension !== '.js') return false;
+    // A nested package.json sets the type of a .js entry, even when the
+    // package's root has a different type or none at all.
+    for (let scope = path.dirname(file); scope !== dir; scope = path.dirname(scope)) {
+      const manifest = path.join(scope, 'package.json');
+      if (fs.existsSync(manifest)) {
+        const { type } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+        return type === undefined ? readIsEsm(file) : type === 'module';
+      }
+      if (scope === path.dirname(scope)) break;
+    }
+    return pkg.type === undefined ? readIsEsm(file) : pkg.type === 'module';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The React packages a server render has to bundle (Vite's ssr.noExternal):
  * an external package is loaded by Node, where its `import 'react'` reaches
@@ -81,7 +135,26 @@ function resolvePackageDir(packageName, fromDir) {
  *   react-transition-group's `dom-helpers/addClass`). The dev server resolves
  *   such an import itself and needs none of this.
  */
-export function detectSsrReactPackages(projectRoot, { commonjs = false, dependencies = false } = {}) {
+export function detectSsrReactPackages(projectRoot, options) {
+  return ssrReactPackages(projectRoot, options);
+}
+
+function ssrReactPackages(projectRoot, { commonjs = false, dependencies = false } = {}, resolve = {}) {
+  const mode = process.env.NODE_ENV === 'production' ? 'production' : 'development';
+  const conditions = new Set((resolve.conditions ?? SSR_CONDITIONS).map((c) => c === 'development|production' ? mode : c));
+  conditions.add('import');
+  const mainFields = resolve.mainFields ?? SSR_MAIN_FIELDS;
+  let babel;
+  const readIsEsm = (file) => {
+    const source = fs.readFileSync(file, 'utf8');
+    if (babel === undefined) {
+      try { babel = loadBabel(projectRoot); } catch { babel = null; }
+    }
+    // Vite also takes module-field builds with no type in their package
+    // scope, such as react-tabs. Inspect those without executing the file.
+    if (babel === null) return ESM_HINT.test(source);
+    return babel.parseSync(source, { filename: file, sourceType: 'unambiguous', configFile: false, babelrc: false }).program.sourceType === 'module';
+  };
   const found = new Set();
   const seen = new Set();
   const readPkg = (name, fromDir) => {
@@ -118,8 +191,7 @@ export function detectSsrReactPackages(projectRoot, { commonjs = false, dependen
     // as in a production server build.
     const split = under && !react && hit.pkg.exports === undefined && typeof hit.pkg.module === 'string' && hit.pkg.type !== 'module';
     if (!react && !(under && dependencies) && !split) continue;
-    const esm = hit.pkg.type === 'module' || Boolean(hit.pkg.module) || JSON.stringify(hit.pkg.exports ?? '').includes('"import"');
-    if (esm || commonjs) found.add(name);
+    if (commonjs || ssrEntryIsEsm(hit, conditions, mainFields, readIsEsm)) found.add(name);
     const deps = react ? { ...hit.pkg.dependencies, ...hit.pkg.peerDependencies } : { ...hit.pkg.dependencies };
     for (const dep of Object.keys(deps)) queue.push([dep, hit.dir, true]);
   }
@@ -433,7 +505,8 @@ export function reactCompat(options = {}) {
       // bundles, and every island would render empty (generateBundle below
       // refuses such a build).
       const building = env != null && env.command === 'build';
-      const ssrPackages = autoDetect ? detectSsrReactPackages(root, { commonjs: building, dependencies: building }) : [];
+      const ssrResolve = { ...config.ssr?.resolve, ...config.environments?.ssr?.resolve };
+      const ssrPackages = autoDetect ? ssrReactPackages(root, { commonjs: building, dependencies: building }, ssrResolve) : [];
 
       return {
         // Mixed mode: what-compiler keeps JSX for itself, and React files are

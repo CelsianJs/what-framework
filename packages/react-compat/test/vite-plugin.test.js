@@ -65,7 +65,7 @@ test('react is the package what-react, resolved from the root, and no list of Re
     'node_modules/zustand/package.json': { name: 'zustand', type: 'module', peerDependencies: { react: '*' } },
     'node_modules/zustand/index.js': '',
     'node_modules/antd/package.json': { name: 'antd', main: 'index.js', module: 'index.js', peerDependencies: { react: '*' } },
-    'node_modules/antd/index.js': '',
+    'node_modules/antd/index.js': 'export default null;',
   });
   const config = configOf(root);
   const target = (specifier) => config.resolve.alias.find((a) => a.find.test(specifier))?.replacement;
@@ -94,6 +94,7 @@ test('a production server build bundles CommonJS-only React packages and what Re
   const root = project('ssr-packages', {
     'package.json': { name: 'app', dependencies: { 'esm-kit': '1', 'cjs-kit': '1', 'plain-util': '1', 'server-only-db': '1' } },
     'node_modules/esm-kit/package.json': { name: 'esm-kit', type: 'module', peerDependencies: { react: '*' }, dependencies: { 'dom-bits': '1', 'plain-util': '1' } },
+    'node_modules/esm-kit/index.js': 'export default null;',
     'node_modules/cjs-kit/package.json': { name: 'cjs-kit', main: 'index.js', peerDependencies: { react: '*' } },
     // Not React packages: plain-util is also a dependency of a React package, dom-bits only that.
     'node_modules/plain-util/package.json': { name: 'plain-util', main: 'index.js' },
@@ -104,6 +105,40 @@ test('a production server build bundles CommonJS-only React packages and what Re
   assert.deepEqual(configOf(root).ssr.noExternal, ['what-react', 'esm-kit']);
   assert.deepEqual(configOf(root, [reactCompat()], { command: 'build', mode: 'production' }).ssr.noExternal.sort(), ['cjs-kit', 'deep-bit', 'dom-bits', 'esm-kit', 'plain-util', 'what-react'], 'not the app\'s own server-side dependency');
   assert.deepEqual(configOf(root, [reactCompat({ autoDetect: false })]).ssr.noExternal, ['what-react'], 'what-react also when the packages are not looked for');
+});
+
+test('dev SSR detects the selected entry, including nested exports and package scopes', async () => {
+  const root = project('ssr-entry-format', {
+    'package.json': { name: 'app', type: 'module', dependencies: { 'default-kit': '1', 'nested-kit': '1', 'mjs-kit': '1', 'cjs-kit': '1', 'subpath-kit': '1' } },
+    'node_modules/default-kit/package.json': { name: 'default-kit', peerDependencies: { react: '*' }, exports: { '.': { default: './esm/index.js' } } },
+    'node_modules/default-kit/esm/package.json': { type: 'module' },
+    'node_modules/default-kit/esm/index.js': "import { createElement, useState } from 'react'; export function Button() { const [text] = useState('default entry'); return createElement('button', null, text); }",
+    'node_modules/nested-kit/package.json': { name: 'nested-kit', peerDependencies: { react: '*' }, exports: { node: { development: './dev.mjs', default: './prod.cjs' }, default: './prod.cjs' } },
+    'node_modules/nested-kit/dev.mjs': 'export default null;',
+    'node_modules/nested-kit/prod.cjs': 'module.exports = null;',
+    'node_modules/mjs-kit/package.json': { name: 'mjs-kit', main: 'index.mjs', peerDependencies: { react: '*' } },
+    'node_modules/mjs-kit/index.mjs': 'export default null;',
+    'node_modules/cjs-kit/package.json': { name: 'cjs-kit', type: 'module', peerDependencies: { react: '*' }, exports: { default: './entry.cjs', import: './ignored.mjs' } },
+    'node_modules/cjs-kit/entry.cjs': 'module.exports = "external";',
+    'node_modules/cjs-kit/ignored.mjs': 'export default "unreachable";',
+    'node_modules/subpath-kit/package.json': { name: 'subpath-kit', peerDependencies: { react: '*' }, exports: { '.': './entry.cjs', './other': { import: './other.mjs' } } },
+    'node_modules/subpath-kit/entry.cjs': 'module.exports = null;',
+    'node_modules/subpath-kit/other.mjs': 'export default null;',
+    'entry.jsx': "import { renderToHydratableString } from 'what-framework/server'; import { Button } from 'default-kit'; export const render = () => renderToHydratableString(<main><Button /></main>);",
+  });
+  const plugins = [what({ hydratable: true }), reactCompat()];
+  assert.deepEqual(configOf(root, plugins).ssr.noExternal, ['what-react', 'default-kit', 'nested-kit', 'mjs-kit']);
+  const server = await quiet(() => createServer({
+    root, configFile: false, logLevel: 'silent', appType: 'custom', plugins,
+    server: { middlewareMode: true, ws: false, hmr: false },
+  }));
+  try {
+    const { render } = await server.ssrLoadModule('/entry.jsx');
+    assert.match(await render(), /<button>default entry<\/button>/);
+    assert.equal((await server.ssrLoadModule('cjs-kit')).default, 'external');
+  } finally {
+    await server.close();
+  }
 });
 
 // @emotion/hash 0.8 (a dependency of @ant-design/cssinjs, which antd

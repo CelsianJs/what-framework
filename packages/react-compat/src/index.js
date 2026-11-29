@@ -372,7 +372,7 @@ export function createElement(type, props, ...children) {
  * runtime hands it over apart, and the props are then used as they are, not
  * copied to carry it).
  */
-export function _element(type, props, key) {
+export function _element(type, props, key, useDefaults = true) {
   // Resolve the render target and vnode tag:
   // - vnode.type stays the ORIGINAL component (libraries compare element.type)
   // - vnode.tag is the What-native bridge so core's renderer can also render
@@ -388,7 +388,7 @@ export function _element(type, props, key) {
       // React resolves defaultProps when the element is made, for every
       // component type: a default stands in for a prop that is undefined.
       const defaults = type.defaultProps;
-      if (defaults != null) props = withDefaults(props, defaults);
+      if (useDefaults && defaults != null) props = withDefaults(props, defaults);
     }
   } else if (typeof type === 'string') {
     if (props.class !== undefined && props.className !== undefined) {
@@ -733,29 +733,26 @@ export const Children = {
 export function cloneElement(element, props, ...children) {
   if (!isValidElement(element)) return element;
 
-  const type = element.type !== undefined ? element.type : element.tag;
-  const oldProps = element.props || {};
-  const oldChildren = element.children || [];
-  const oldKey = element.key;
-  const oldRef = oldProps.ref;
-
+  const native = element.type === undefined;
+  const type = native ? element.tag : element.type;
   if (!type) return element;
 
-  const newProps = { ...oldProps, ...props };
-  if (props && props.ref !== undefined) {
-    newProps.ref = props.ref;
-  } else if (oldRef !== undefined) {
-    newProps.ref = oldRef;
+  const merged = { ...element.props };
+  if (native && element.children?.length) {
+    merged.children = element.children.length === 1 ? element.children[0] : element.children;
   }
-  const newChildren = children.length > 0 ? children : oldChildren;
-  const newKey = props && props.key !== undefined ? props.key : oldKey;
-  if (newKey != null) newProps.key = newKey;
-  else delete newProps.key;
-
-  // Don't double-pass children via props
-  if (children.length > 0) delete newProps.children;
-
-  return createElement(type, newProps, ...[].concat(newChildren || []));
+  let key = element.key;
+  if (props != null) {
+    const keyGetter = /** @type {((() => unknown) & { isReactWarning?: boolean }) | undefined} */ (Object.getOwnPropertyDescriptor(props, 'key')?.get);
+    if (!keyGetter?.isReactWarning && props.key !== undefined) key = '' + props.key;
+    for (const name in props) {
+      if (name === 'key' || name === '__self' || name === '__source' || !Object.hasOwn(props, name)) continue;
+      const value = props[name];
+      if (name !== 'ref' || value !== undefined) merged[name] = value;
+    }
+  }
+  if (children.length > 0) merged.children = children.length === 1 ? children[0] : children;
+  return _element(type, merged, key, native);
 }
 
 // ---- createFactory (deprecated but used by some libraries) ----
