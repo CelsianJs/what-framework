@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DOM_TIMING, domThreshold, loadAverage } from './dom-gate.mjs';
-import { compareInterleaved, persistentFailures, referenceTree, runInterleaved, runOnly } from './ab.mjs';
+import { compareInterleaved, OPS_METRICS, persistentFailures, referenceTree, runInterleaved, runOnly } from './ab.mjs';
+import { loadGuardedReport } from './report.mjs';
 
 const ROOT = process.cwd();
 const BASELINE_DIR = join(ROOT, 'benchmark', 'baseline');
@@ -112,56 +113,46 @@ if (!RECORD && ((!skipDom && !existsSync(DOM_BASELINE)) || !existsSync(REFERENCE
   process.exit(1);
 }
 
-const tmp = mkdtempSync(join(tmpdir(), 'what-bench-'));
-const coreOut = join(tmp, 'core.json');
-const dxOut = join(tmp, 'dx.json');
-const domOut = join(tmp, 'dom.json');
-const domOutRetry = join(tmp, 'dom-retry.json');
-
 function loadJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
 function toMap(report) {
   const map = new Map();
-  for (const row of report.results || []) map.set(row.name, row);
+  for (const row of report?.results || []) {
+    if (row?.name !== undefined) map.set(row.name, row);
+  }
   return map;
 }
 
-const domBaseline = (skipDom || RECORD) ? null : loadJson(DOM_BASELINE);
+const domBaseline = (skipDom || RECORD) ? null : loadGuardedReport(DOM_BASELINE, DOM_GUARD_OPS, ['ms']);
 const domNoiseFloorMs = domBaseline?.noiseFloorMs ?? 0;
 if (domBaseline && (
   domBaseline.timing !== DOM_TIMING
   || !Number.isFinite(domBaseline.noiseFloorMs) || domBaseline.noiseFloorMs < 0
-  || !Array.isArray(domBaseline.results)
-  || [...DOM_GUARD_OPS].some((op) => !domBaseline.results.some((row) =>
-    row.name === op && Number.isFinite(row.ms) && row.ms > 0))
 )) {
   console.error(`Invalid script-only DOM baseline in ${DOM_BASELINE}. Re-record with npm run bench:dom.`);
-  rmSync(tmp, { recursive: true, force: true });
   process.exit(1);
 }
+
+const tmp = mkdtempSync(join(tmpdir(), 'what-bench-'));
+const coreOut = join(tmp, 'core.json');
+const dxOut = join(tmp, 'dx.json');
+const domOut = join(tmp, 'dom.json');
+const domOutRetry = join(tmp, 'dom-retry.json');
 
 // The DOM suite against its recorded baseline (script ms, lower is better).
 function compareDomSet(currentPath) {
   const baseline = toMap(domBaseline);
-  const report = loadJson(currentPath);
+  const report = loadGuardedReport(currentPath, DOM_GUARD_OPS, ['ms']);
   if (report.timing !== domBaseline.timing) {
-    return [`dom: timing metric ${report.timing} does not match baseline ${domBaseline.timing}`];
+    throw new Error(`Invalid benchmark report ${currentPath}: timing metric ${JSON.stringify(report.timing)} does not match baseline ${domBaseline.timing}.`);
   }
   const current = toMap(report);
   const failures = [];
-  for (const [benchName, base] of baseline.entries()) {
-    if (!DOM_GUARD_OPS.has(benchName)) continue;
+  for (const benchName of DOM_GUARD_OPS) {
+    const base = baseline.get(benchName);
     const now = current.get(benchName);
-    if (!now) {
-      failures.push(`dom: missing benchmark "${benchName}" in current run`);
-      continue;
-    }
-    if (!Number.isFinite(now.ms)) {
-      failures.push(`dom: ${benchName} produced no measurement (${JSON.stringify(now.ms)} ms)`);
-      continue;
-    }
     const maxAllowed = domThreshold(base, domTolerance, domNoiseFloorMs);
     if (now.ms > maxAllowed) {
       const delta = (((now.ms - base.ms) / base.ms) * 100).toFixed(1);
@@ -180,22 +171,22 @@ function runBestOf(script, outPath, runs, guard) {
   for (let i = 0; i < runs; i++) {
     const partPath = `${outPath}.${i}`;
     execFileSync('node', [script, '--json', partPath], { stdio: 'inherit' });
-    reports.push(loadJson(partPath));
+    reports.push(loadGuardedReport(partPath, guard, OPS_METRICS));
   }
 
   const best = reports[0];
   const rest = reports.slice(1).map(toMap);
-  best.results = (best.results || []).map((row) => {
-    if (guard.has(row.name)) {
+  best.results = best.results.map((row, index) => {
+    if (guard.has(row?.name)) {
       let top = null;
       for (let i = 0; i < runs; i++) {
-        const alone = runOnly(ROOT, script, `${outPath}.only`, row.name).find((r) => r.name === row.name);
-        if (alone && (top === null || alone.opsPerSec > top.opsPerSec)) top = alone;
+        const [alone] = runOnly(ROOT, script, `${outPath}.only.${index}.${i}`, row.name);
+        if (top === null || alone.opsPerSec > top.opsPerSec) top = alone;
       }
-      return top ?? row;
+      return top;
     }
     for (const other of rest) {
-      const alt = other.get(row.name);
+      const alt = other.get(row?.name);
       if (alt && alt.opsPerSec > row.opsPerSec) row.opsPerSec = alt.opsPerSec;
     }
     return row;
@@ -234,10 +225,8 @@ function compareDom(domPath) {
   return skipDom ? [] : compareDomSet(domPath);
 }
 
-// `--record` regenerates the core and DX baselines with the gate's own
-// estimator. Recording and gating share runBestOf by construction, so a
-// baseline can no longer be a lucky single draw that silently eats the whole
-// tolerance. Only run it on a quiet machine, and only when you have separately
+// `--record` refreshes the core and DX snapshots and moves the A/B reference.
+// Only run it on a quiet machine, and only when you have separately
 // established there is no regression to enshrine.
 //
 // The DOM baseline is not recorded here: it is a `ms` metric produced by
@@ -249,7 +238,6 @@ if (RECORD) {
     const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
     const reference = loadJson(REFERENCE_FILE);
     console.log(`Reference build: ${reference.commit} -> ${head}`);
-    writeFileSync(REFERENCE_FILE, JSON.stringify({ ...reference, commit: head }, null, 2) + '\n');
     const loadAtStart = loadAverage();
     console.log(`\nRecording core baseline (best of ${CORE_RUNS})...`);
     runCoreBestOf(coreOut);
@@ -257,20 +245,22 @@ if (RECORD) {
     runDxBestOf(dxOut);
 
     const load = { start: loadAtStart, end: loadAverage() };
-    for (const [from, to, label, guard] of [
+    const snapshots = [
       [coreOut, CORE_BASELINE, 'core', CORE_GUARD_OPS],
       [dxOut, DX_BASELINE, 'dx', DX_GUARD_OPS],
-    ]) {
-      const report = loadJson(from);
+    ].map(([from, to, label, guard]) => ({
+      report: loadGuardedReport(from, guard, OPS_METRICS), to, label, guard,
+      previous: existsSync(to) ? toMap(loadJson(to)) : new Map(),
+    }));
+    for (const { report, to, label, guard, previous } of snapshots) {
       report.recordedWith = { estimator: 'best-of-N', runs: label === 'core' ? CORE_RUNS : DX_RUNS, guardedAlone: true, load };
 
       // Print every guarded threshold's movement before overwriting. A recorder
       // that silently replaces the numbers a gate depends on is a way to make a
       // regression disappear without anyone reading a diff.
-      const previous = existsSync(to) ? toMap(loadJson(to)) : new Map();
       console.log(`\n  ${label} guarded ops:`);
-      for (const row of report.results || []) {
-        if (!guard.has(row.name)) continue;
+      for (const row of report.results) {
+        if (!guard.has(row?.name)) continue;
         const was = previous.get(row.name);
         const delta = was ? ((row.opsPerSec - was.opsPerSec) / was.opsPerSec) * 100 : null;
         const arrow = delta === null ? '(new)' : `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%`;
@@ -280,6 +270,7 @@ if (RECORD) {
       writeFileSync(to, JSON.stringify(report, null, 2) + '\n');
       console.log(`  wrote ${to}`);
     }
+    writeFileSync(REFERENCE_FILE, JSON.stringify({ ...reference, commit: head }, null, 2) + '\n');
     console.log('\nBaselines recorded. Commit them with the measurement that justified re-recording.');
   } finally {
     rmSync(tmp, { recursive: true, force: true });

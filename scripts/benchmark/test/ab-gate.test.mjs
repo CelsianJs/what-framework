@@ -5,7 +5,7 @@
 // state falls on both sides.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,15 +83,70 @@ for (const [script, op] of [
       const rows = runOnly(root, script, out, op);
       assert.deepEqual(rows.map((row) => row.name), [op]);
       assert.ok(rows[0].opsPerSec > 0);
-      // A name no operation has measures nothing, which the gate reports as a
-      // missing benchmark instead of crashing.
-      assert.deepEqual(runOnly(root, script, out, 'no such operation'), []);
-      assert.match(compareInterleaved('core', [rows], [[]], 0.05, [op]).failures[0], /missing benchmark/);
+      assert.throws(() => runOnly(root, script, out, 'no such operation'), /missing guarded benchmarks/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 }
+
+test('an invalid isolated report fails before A/B can discard any of its measurements', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'what-only-invalid-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = 'fixture.mjs';
+  const out = join(dir, 'reference-0-0.json');
+  const row = { name: 'guarded', opsPerSec: 100, p50: 1, p95: 2, p99: 3 };
+  for (const [report, expected] of [
+    [{}, /expected a results array/],
+    [{ results: [] }, /missing guarded benchmarks.*guarded/],
+    [{ results: [row, row] }, /duplicate benchmark.*guarded/],
+    [{ results: [row, { name: 'informational' }] }, /expected only.*guarded.*--only/],
+    ...[
+      ['opsPerSec', 0], ['opsPerSec', -1], ['p50', '1'], ['p95', undefined], ['p99', Infinity],
+    ].map(([metric, value]) => [
+      { results: [{ ...row, [metric]: value }] }, new RegExp(`invalid ${metric}`),
+    ]),
+  ]) {
+    writeFileSync(join(dir, script), `
+      import { writeFileSync } from 'node:fs';
+      writeFileSync(process.argv[3], ${JSON.stringify(JSON.stringify(report))});
+    `);
+    assert.throws(() => runOnly(dir, script, out, row.name), (error) => {
+      assert.match(error.message, /reference-0-0\.json/);
+      assert.match(error.message, expected);
+      return true;
+    });
+  }
+});
+
+test('inverted percentiles on either A/B side fail while equal percentiles pass', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'what-only-percentiles-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const referenceDir = join(dir, 'reference');
+  const currentDir = join(dir, 'current');
+  mkdirSync(referenceDir);
+  mkdirSync(currentDir);
+  const script = 'fixture.mjs';
+  const op = 'guarded';
+  const options = { script, pairs: 1, ops: [op], referenceDir, currentDir, outDir: dir };
+  const good = { name: op, opsPerSec: 100, p50: 1, p95: 1, p99: 1 };
+  const bad = { ...good, p99: 0.5 };
+  function output(side, row) {
+    writeFileSync(join(side, script), `
+      import { writeFileSync } from 'node:fs';
+      writeFileSync(process.argv[3], ${JSON.stringify(JSON.stringify({ results: [row] }))});
+    `);
+  }
+
+  output(referenceDir, bad);
+  output(currentDir, good);
+  assert.throws(() => runInterleaved(options), /reference-0-0\.json.*p50 <= p95 <= p99/);
+  output(referenceDir, good);
+  output(currentDir, bad);
+  assert.throws(() => runInterleaved(options), /current-0-0\.json.*p50 <= p95 <= p99/);
+  output(currentDir, good);
+  assert.deepEqual(runInterleaved(options), { reference: [[good]], current: [[good]] });
+});
 
 test('the reference must be a commit hash', () => {
   assert.throws(() => referenceTree('/nowhere', 'main; rm -rf /', []), /is not a commit hash/);
