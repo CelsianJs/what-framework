@@ -9,11 +9,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { installDOM } from '../../../test-utils/dom.js';
 import { loadCompiled } from '../../../test-utils/load-compiled.js';
+import { collect } from './stream-helpers.js';
 
 installDOM();
 const { h, hydrate, mount } = await import('what-core');
 const { __resetHydrationData } = await import('what-core/internal');
-const { renderToHydratableString } = await import('../src/index.js');
+const { renderToHydratableString, renderToStream } = await import('../src/index.js');
 
 const page = (boundary) => `
   import { useState, ErrorBoundary } from 'what-framework';
@@ -49,10 +50,13 @@ const quietly = (fn) => {
 
 describe('a throw in compiled hydratable JSX', () => {
   for (const [name, boundary] of CASES) {
+    const hasBoundary = boundary.startsWith('<ErrorBoundary');
     it(`${name}: the page after it hydrates`, async () => {
       const server = await loadCompiled(page(boundary), { pluginOptions: { generate: 'ssr' } });
       const client = await loadCompiled(page(boundary), { pluginOptions: { hydratable: true } });
-      const html = quietly(() => renderToHydratableString(h(server.Page)));
+      const html = hasBoundary
+        ? quietly(() => renderToHydratableString(h(server.Page)))
+        : await collect(renderToStream(h(server.Page), { onError() {} }));
       document.body.innerHTML = `<div id="app" data-what-owner="">${html}</div>`;
       __resetHydrationData();
       const app = document.getElementById('app');
@@ -65,14 +69,13 @@ describe('a throw in compiled hydratable JSX', () => {
         button.click();
         await new Promise((resolve) => setTimeout(resolve, 0));
         assert.equal(button.textContent, 'clicks 1');
-        if (boundary.startsWith('<ErrorBoundary')) assert.equal(app.querySelector('section').textContent, 'eb');
+        if (hasBoundary) assert.equal(app.querySelector('section').textContent, 'eb');
       } finally {
         stop();
       }
     });
 
-    // With no boundary, a client render's error reaches mount().
-    if (!boundary.startsWith('<ErrorBoundary')) continue;
+    if (!hasBoundary) continue;
     it(`${name}: built on the client, what follows renders`, async () => {
       const client = await loadCompiled(page(boundary), { pluginOptions: { hydratable: true } });
       document.body.innerHTML = '<div id="app"></div>';

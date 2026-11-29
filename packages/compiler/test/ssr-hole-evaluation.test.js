@@ -77,11 +77,15 @@ const mod = await load(`
 const bad = () => { throw new Error('row data missing'); };
 
 describe('server target: a throwing hole renders as it does in h()', () => {
-  it('a reactive child or attribute that throws renders an empty region in every renderer', async () => {
+  it('an unbounded reactive child throw propagates from sync renders and leaves an empty region in streamed and buffered renders', async () => {
     const compiled = await renderAll(() => mod.page(bad), log);
     const expected = await renderAll(() => h('main', null, h('h1', null, 'Title'), h('p', { title: () => bad() }, () => bad()), h('footer', null, 'end')), log);
     assert.deepEqual(compiled, expected);
-    assert.equal(compiled.string.html, '<main><h1>Title</h1><p></p><footer>end</footer></main>');
+    assert.equal(compiled.string.html, 'THREW row data missing');
+    assert.equal(compiled.hydratable.html, 'THREW row data missing');
+    for (const name of ['stream', 'async']) {
+      assert.equal(content(compiled[name].html), '<main><h1>Title</h1><p></p><footer>end</footer></main>');
+    }
     assert.match(content(compiled.document.html), /<body><main><h1>Title<\/h1><p><\/p><footer>end<\/footer><\/main>/);
   });
 

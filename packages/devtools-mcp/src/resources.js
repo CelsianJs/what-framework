@@ -637,6 +637,8 @@ document renderer and collect resources into the document head.
 
 \`renderToString\` is synchronous. Compiled JSX renders on the server too: what-compiler compiles server transforms with its server target.
 
+A synchronous throw from a reactive JSX child reaches the nearest \`<ErrorBoundary>\`. Without one, \`renderToString\` and \`renderToHydratableString\` throw the error. The streaming engine reports it through \`onError\` and leaves the region empty.
+
 \`\`\`js
 import { h } from 'what-framework';
 import { renderToString } from 'what-framework/server';

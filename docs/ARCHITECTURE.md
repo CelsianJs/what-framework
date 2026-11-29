@@ -387,10 +387,12 @@ _$ssr(_tmpl$0, props.id, () => t(), _$ssrText(name), () => count());
   later, or inside a `try`, therefore means what it means on the client.
 - The result is compiled **Markup**: finished HTML, or HTML with the thunks,
   vnodes and reactive attributes between it, which the renderer that places it
-  renders in document order with `h()`'s rules for each (a reactive child that
-  throws renders an empty region, one that suspends is retried on its own, an
-  attribute whose thunk throws is dropped, a component renders in the frame
-  that places it). The compiled output is byte-identical to the `h()`-rendered
+  renders in document order with `h()`'s rules for each. A reactive child that
+  throws reaches the nearest error boundary. If none catches it, the
+  synchronous string renderers throw, and the streaming engine reports it and
+  leaves the region empty. A child that suspends is retried on its own, an
+  attribute whose thunk throws is dropped, and a component renders in the frame
+  that places it. The compiled output is byte-identical to the `h()`-rendered
   output for the same tree, side effects in the same order, in every renderer
   (`packages/compiler/test/lowering-parity-fuzz.test.js`). Rows of a `.map()`
   are written straight into the list's markup (`_$ssrRow`).

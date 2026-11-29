@@ -229,11 +229,7 @@ function _renderHydratable(vnode, notHtml) {
       const open = out(REGION_OPEN);
       return open + renderRegionValue(value) + out(REGION_CLOSE);
     } catch (e) {
-      const navigated = _claimThrow(e);
-      if (e && typeof e.then === 'function') throw e; // not ready: its <Suspense> shows the fallback
-      if (!navigated && typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production') {
-        console.warn('[what-server] Error rendering reactive function in SSR:', e.message);
-      }
+      if (!_claimThrow(e)) throw e;
       restoreKeys(saved);
       return out(REGION_OPEN + REGION_CLOSE);
     }
@@ -450,12 +446,7 @@ function _renderString(vnode, notHtml) {
     try {
       return _renderString(vnode());
     } catch (e) {
-      const navigated = _claimThrow(e);
-      if (e && typeof e.then === 'function') throw e; // not ready: its <Suspense> shows the fallback
-      if (!navigated && typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production') {
-        console.warn('[what-server] Error rendering reactive function in SSR:', e.message);
-      }
-      return '';
+      return navigatedFrom(e);
     }
   }
 

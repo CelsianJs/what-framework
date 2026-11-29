@@ -707,13 +707,9 @@ function stepFunction(seg, fn, owner, attempts) {
     value = inFrame(owner, fn._mapArray ? () => _mapArrayToArray(fn) : fn);
   } catch (error) {
     if (isThenable(error)) return suspend(seg, fn, owner, attempts, [children, resources], error);
-    _claimThrow(error);
-    // A value that failed is the error of what reads it, as in the browser:
-    // the <ErrorBoundary> around it shows its fallback (handleError).
-    if (_errorSource(error) !== null && inErrorBoundary(seg)) throw error;
-    // Any other throwing child renders an empty region, as in renderToString:
-    // one bad binding must not take its component down with it. So does a
-    // failed value with no boundary to show, as the browser shows it.
+    if (!_claimThrow(error) && inErrorBoundary(seg)) throw error;
+    // With no boundary the stream reports the failure and keeps the region
+    // empty, as the browser does.
     report(seg.r, error, 'render', seg.id);
     put(seg, REGION_OPEN + REGION_CLOSE);
     return null;

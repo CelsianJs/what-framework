@@ -1,29 +1,28 @@
-// Importing what-server's root entry must not load Node's fetch implementation.
-// Reading the global `Request` (as `class … extends Request` at module load
-// did) loads undici and about 80 built-in modules, over 2 MB of heap, in every
-// script that imports the server, including one that only renders to a string.
-// The shared-render request class is now made on first use; the adapter
-// tests (shareable renders, vary, clone) cover how it behaves.
+// Start with a fresh process for each public entry and export condition:
+// the test runner itself may already have loaded HTTP or fetch.
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const entry = pathToFileURL(path.join(here, '..', 'src', 'index.js')).href;
-
-// A fresh process: the test runner itself may already have loaded fetch.
-const loaded = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
-  const before = process.moduleLoadList.length;
-  await import(${JSON.stringify(entry)});
-  console.log(JSON.stringify(process.moduleLoadList.slice(before)));
-`], { encoding: 'utf8' }));
 
 describe('what-server import cost', () => {
-  it('importing the root entry does not load undici', () => {
-    const modules = loaded();
-    assert.equal(modules.filter((m) => m.includes('undici')).length, 0, modules.join('\n'));
-  });
+  for (const entry of ['what-framework/server', 'what-server']) {
+    for (const tier of ['development', 'production']) {
+      it(`${entry} (${tier}) loads HTTP only when creating a server`, () => {
+        const { imported, created } = JSON.parse(execFileSync(process.execPath, [
+          `--conditions=${tier}`, '--input-type=module', '-e', `
+            const before = process.moduleLoadList.length;
+            const { createServer } = await import(${JSON.stringify(entry)});
+            const imported = process.moduleLoadList.slice(before);
+            const server = createServer();
+            if (typeof server.listen !== 'function') throw new Error('Expected a synchronous HTTP server');
+            const created = process.moduleLoadList.slice(before + imported.length);
+            console.log(JSON.stringify({ imported, created }));
+          `,
+        ], { cwd: new URL('../../../', import.meta.url), encoding: 'utf8' }));
+        assert.ok(!imported.some((m) => m === 'NativeModule http' || m.includes('undici')), imported.join('\n'));
+        assert.ok(created.includes('NativeModule http'), created.join('\n'));
+      });
+    }
+  }
 });

@@ -168,10 +168,11 @@ describe('what-server: the diagnosis cannot be swallowed by a degrading path', (
 
   // --- negative controls: pass on BOTH arms, and must -----------------------
 
-  it('an ordinary runtime error in a thunk STILL degrades, and does not 500 the page', () => {
-    // The degrading behaviour is deliberate and must survive. Only the
-    // unrenderable-configuration code is exempt from it.
-    assert.equal(renderToString(h('main', null, () => { throw new Error('boom'); })), '<main></main>');
+  it('an ordinary runtime error in an unbounded thunk surfaces unchanged', () => {
+    const error = new Error('boom');
+    for (const render of [renderToString, renderToHydratableString]) {
+      assert.throws(() => render(h('main', null, () => { throw error; })), (thrown) => thrown === error);
+    }
   });
 
   it('an ordinary runtime error still reaches an <ErrorBoundary> fallback', async () => {

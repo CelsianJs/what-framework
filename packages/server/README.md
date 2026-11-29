@@ -36,6 +36,12 @@ module Vite transforms for the server with the server target (its `ssr`
 option, on by default), and every renderer here accepts that output; with the
 Babel plugin, pass `generate: 'ssr'` for the server build.
 
+A synchronous error from a reactive JSX child reaches the nearest
+`<ErrorBoundary>`. If no boundary catches it, `renderToString` and
+`renderToHydratableString` throw the error. The streaming engine reports an
+uncaught reactive child error via `onError` and leaves the child's region
+empty. That behavior also applies to its buffered forms.
+
 ## Hydration
 
 A page the client will hydrate is rendered with `renderToHydratableString`, or
@@ -702,8 +708,9 @@ import { routes } from './routes.js';
 createServer({ routes }).listen(process.env.PORT || 3000);
 ```
 
-Run `node server.js`. That's the deploy. `createServer` accepts the same
-options as `createRequestHandler` (`cache` for ISR, `scheduler` for background
+Run `node server.js`. The Node adapter loads `node:http` when `createServer()`
+is called. The factory synchronously returns a Node HTTP server and accepts
+the same options as `createRequestHandler` (`cache` for ISR, `scheduler` for background
 revalidation — the scheduler is stopped cleanly on SIGTERM/SIGINT). To mount
 inside an existing Express/connect app use `whatMiddleware(options)` (calls
 `next()` on 404), or convert any Web-Fetch handler with `toNodeListener(handler)`.

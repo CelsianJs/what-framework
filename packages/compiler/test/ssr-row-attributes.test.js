@@ -451,6 +451,7 @@ describe('server target: a row takes its list\'s functions from the call that re
 
   it('a list inside a row: the outer row\'s attributes after it are still the outer list\'s', async () => {
     const mod = await load(`
+      import { ErrorBoundary } from 'what-framework';
       // Lists of a constant are made where they are written, inside the
       // outer row's callback, not when the row is placed.
       const ROWS = [{ id: 1 }, { id: 2 }];
@@ -494,7 +495,7 @@ describe('server target: a row takes its list\'s functions from the call that re
       export const failing = (sel) => (
         <div>{ROWS.map(row => (
           <section class={say('s:' + row.id, sel() + '/s-' + row.id)}>
-            <em>{BAD.map(b => <i key={b.id} class={say('never', sel() + row.id)}>i</i>)}</em>
+            <em><ErrorBoundary fallback={<i>Failed row</i>}>{BAD.map(b => <i key={b.id} class={say('never', sel() + row.id)}>i</i>)}</ErrorBoundary></em>
             <b class={say('b:' + row.id, sel() + '/b-' + row.id)}>b</b>
           </section>
         ))}</div>
@@ -522,10 +523,10 @@ describe('server target: a row takes its list\'s functions from the call that re
     }
 
     // An inner keyed list that fails where it is rendered (a key function
-    // over a null row) is an empty region, and the row around it is whole.
+    // over a null row) takes its local boundary, and the row around it is whole.
     const failing = await silent(() => renderAll(() => mod.failing(() => 'S')));
     for (const [renderer, { html, order }] of Object.entries(failing)) {
-      assert.equal(content(html), '<div><section class="S/s-1"><em></em><b class="S/b-1">b</b></section><section class="S/s-2"><em></em><b class="S/b-2">b</b></section></div>', renderer);
+      assert.equal(content(html), '<div><section class="S/s-1"><em><i>Failed row</i></em><b class="S/b-1">b</b></section><section class="S/s-2"><em><i>Failed row</i></em><b class="S/b-2">b</b></section></div>', renderer);
       assert.equal(order, 's:1>b:1>s:2>b:2', renderer);
     }
   });

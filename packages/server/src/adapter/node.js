@@ -2,7 +2,7 @@
 // core.js in a Node http.Server / connect-style middleware. Dependency-free
 // (Node 18+ ships global Request/Response/Headers).
 
-import http from 'node:http';
+import { createRequire } from 'node:module';
 import { createRequestHandler } from './core.js';
 import { bodyLimitOf, tooLargeResponse } from '../action-handler.js';
 import { nodeRequestHost, requestScheme, requestUrl } from '../request-url.js';
@@ -205,7 +205,9 @@ export function whatMiddleware(options = {}) {
  */
 export function createServer(options = {}) {
   const handler = createRequestHandler(options);
-  const server = http.createServer(toNodeListener(handler));
+  // Use Node's synchronous loader so importing the renderers does not load
+  // HTTP or change the return type of this factory.
+  const server = createRequire(import.meta.url)('node:http').createServer(toNodeListener(handler));
 
   const { scheduler } = options;
   if (scheduler) {
