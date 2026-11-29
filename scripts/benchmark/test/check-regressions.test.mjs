@@ -110,6 +110,22 @@ test('the gate accepts rounded zero DOM time and fails on a negative current mea
   assert.doesNotMatch(malformed.stdout, /Re-running/);
 });
 
+test('a persistent DOM regression from zero reports the increase in milliseconds', (t) => {
+  const f = fixture(t);
+  const { dom } = f.baseline;
+  const row = dom.results.find((row) => row.name === 'create1k');
+  row.ms = 0;
+  writeFileSync(f.path('baseline/dom.json'), JSON.stringify(dom));
+  row.ms = 100;
+  f.output('dom', dom);
+
+  const result = f.run();
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /failed both attempts/);
+  assert.match(result.stderr, /dom: create1k regressed \+100 ms from 0 ms/);
+  assert.doesNotMatch(result.stderr, /Infinity|NaN/);
+});
+
 test('skip-DOM mode works without any absolute baselines', (t) => {
   const f = fixture(t);
   rmSync(f.path('baseline'), { recursive: true });
