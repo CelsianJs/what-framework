@@ -605,14 +605,21 @@ async function build() {
   // App modules and executable inline scripts by their path under src/.
   const modules = new Map();
   const pages = new Map();
+  let parseHtml;
   for (const file of files) {
     const key = srcPath(srcDir, file);
     const ext = extname(file);
     if (ext === '.js' || ext === '.mjs') {
       const code = minifyJS(transformImports(readFileSync(file, 'utf-8')));
-      modules.set(key, { code, references: useHash ? moduleReferences(code) : [] });
-    } else if (useHash && ext === '.html') {
-      pages.set(key, readHtml(readFileSync(file, 'utf-8')));
+      modules.set(key, { code, references: useHash ? moduleReferences(code, { assetUrls: true }) : [] });
+    } else if (ext === '.html') {
+      parseHtml ??= (await import('parse5')).parse;
+      const page = readHtml(readFileSync(file, 'utf-8'), relative(cwd, file), parseHtml);
+      if (page === null) {
+        process.exitCode = 1;
+        return;
+      }
+      if (useHash) pages.set(key, page);
     }
   }
   // A computed import can name any app file at runtime. Keep the whole app
@@ -1229,32 +1236,52 @@ function walkJavaScript(root, visit) {
   }
 }
 
-function moduleReferences(code, sourceType = 'unambiguous') {
-  const { program } = parseJavaScript(code, { sourceType });
+function literalValue(node) {
+  return node.type === 'StringLiteral' ? node.value
+    : node.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked
+    : null;
+}
+
+// The first argument of new URL(literal, import.meta.url) uses URL resolution,
+// including bare relative paths. Other URL constructors do not reference this module.
+function moduleUrlSource(node) {
+  if (node?.type !== 'NewExpression' || node.callee.type !== 'Identifier' ||
+      node.callee.name !== 'URL' || node.arguments.length !== 2) return null;
+  const [source, base] = node.arguments;
+  if (base.type !== 'MemberExpression' || base.computed || base.property.name !== 'url' ||
+      base.object.type !== 'MetaProperty' || base.object.meta.name !== 'import' ||
+      base.object.property.name !== 'meta') return null;
+  return literalValue(source) === null ? null : source;
+}
+
+function moduleReferences(code, { sourceType = 'unambiguous', assetUrls = false } = {}) {
+  const { program } = parseJavaScript(code, { sourceType, allowReturnOutsideFunction: sourceType === 'unambiguous' });
   const references = [];
   walkJavaScript(program, (node) => {
-    if (node.type !== 'ImportDeclaration' && node.type !== 'ExportNamedDeclaration' &&
-        node.type !== 'ExportAllDeclaration' && node.type !== 'ImportExpression') return;
-    const source = node.source;
-    if (!source) return;
-    const { start, end } = source;
-    const value = source.type === 'StringLiteral' ? source.value
-      : source.type === 'TemplateLiteral' && source.expressions.length === 0 ? source.quasis[0].value.cooked
-      : null;
-    references.push({ start, end, value });
+    const url = assetUrls && node.type === 'NewExpression' && moduleUrlSource(node);
+    if (url) {
+      references.push({ start: url.start, end: url.end, value: literalValue(url), url: true });
+    } else if (node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' ||
+        node.type === 'ExportAllDeclaration' || node.type === 'ImportExpression') {
+      const source = node.source;
+      // A direct import(new URL(...)) is already handled at its URL node.
+      if (!source || (assetUrls && moduleUrlSource(source))) return;
+      references.push({ start: source.start, end: source.end, value: literalValue(source), url: false });
+    }
   });
   return references.sort((a, b) => a.start - b.start);
 }
 
-function replaceSpecifiers(code, references, resolveSpecifier) {
+function replaceSpecifiers(code, references, resolveSpecifier, inline = false) {
   let out = '';
   let offset = 0;
-  for (const { start, end, value } of references) {
+  for (const { start, end, value, url } of references) {
     if (value === null) continue;
-    const mapped = resolveSpecifier(value);
+    const mapped = resolveSpecifier(value, url);
     if (mapped == null || mapped === value) continue;
     const quote = code[start];
-    const escaped = JSON.stringify(mapped).slice(1, -1);
+    const json = JSON.stringify(mapped).slice(1, -1);
+    const escaped = inline ? json.replaceAll('<', '\\u003c') : json;
     const literal = quote === '"' ? escaped
       : quote === "'" ? escaped.replaceAll("'", "\\'")
       : escaped.replaceAll('`', '\\`').replaceAll('${', '\\${');
@@ -1375,15 +1402,15 @@ function hashModules(modules) {
   const imports = new Map();
   for (const [file, { references }] of modules) {
     const targets = new Set();
-    for (const { value } of references) {
-      const target = referencedFile(file, value);
+    for (const { value, url } of references) {
+      const target = referencedFile(file, value, url);
       if (target !== null && modules.has(target)) targets.add(target);
     }
     imports.set(file, [...targets]);
   }
   const rewrite = (file) => {
     const { code, references } = modules.get(file);
-    return replaceSpecifiers(code, references, (spec) => hashedSpecifier(file, spec, hashed));
+    return replaceSpecifiers(code, references, (spec, url) => hashedSpecifier(file, spec, hashed, url));
   };
   for (const group of importOrder(imports)) {
     const cycle = group.length > 1 || imports.get(group[0]).includes(group[0]);
@@ -1437,7 +1464,7 @@ function importOrder(imports) {
 // module specifier names a file when it starts with './', '../' or '/'; an
 // HTML URL also does as a bare path ('main.js').
 function referencedFile(from, ref, bareIsPath = false) {
-  if (ref.startsWith('//') || /^[a-z][a-z\d+.-]*:/i.test(ref)) return null;
+  if (!ref || /^[?#]/.test(ref) || ref.startsWith('//') || /^[a-z][a-z\d+.-]*:/i.test(ref)) return null;
   if (!bareIsPath && !/^(?:\.\.?\/|\/)/.test(ref)) return null;
   const base = 'https://what.invalid/' + from.split('/').map(encodeURIComponent).join('/');
   try {
@@ -1462,47 +1489,96 @@ function hashedSpecifier(from, spec, hashed, bareIsPath = false) {
   return target !== null && hashed.has(target) ? hashedReference(spec, hashed.get(target)) : null;
 }
 
-// Script bodies are separate from HTML attributes, including scripts that
-// contain data or source examples. Only executable inline scripts have imports.
-function readHtml(html) {
-  const parts = [];
-  let offset = 0;
-  let computed = false;
-  for (const match of html.matchAll(/<!--[\s\S]*?-->|(<script\b(?:"[^"]*"|'[^']*'|[^'">])*>)([\s\S]*?)(<\/script\s*>)/gi)) {
-    const [whole, open, body, close] = match;
-    parts.push({ markup: html.slice(offset, match.index) });
-    offset = match.index + whole.length;
-    if (!open) {
-      parts.push({ text: whole });
-      continue;
-    }
-    const attributes = new Map();
-    for (const [, name, double, single, bare] of open.slice(7, -1).matchAll(/([^\s=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
-      const key = name.toLowerCase();
-      if (!attributes.has(key)) attributes.set(key, double ?? single ?? bare ?? '');
-    }
-    const type = (attributes.get('type') ?? '').trim().toLowerCase();
-    const javascript = !type || /^(?:text|application)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/.test(type);
-    const references = !attributes.has('src') && (type === 'module' || javascript)
-      ? moduleReferences(body, type === 'module' ? 'module' : 'script')
-      : [];
-    computed ||= references.some(({ value }) => value === null);
-    parts.push({ markup: open }, { body, references }, { text: close });
-  }
-  parts.push({ markup: html.slice(offset) });
-  return { parts, computed };
+// The JavaScript MIME type essences HTML recognizes for classic scripts.
+const SCRIPT_TYPES = new Set([
+  'application/ecmascript', 'application/javascript', 'application/x-ecmascript', 'application/x-javascript',
+  'text/ecmascript', 'text/javascript', 'text/javascript1.0', 'text/javascript1.1', 'text/javascript1.2',
+  'text/javascript1.3', 'text/javascript1.4', 'text/javascript1.5', 'text/jscript', 'text/livescript',
+  'text/x-ecmascript', 'text/x-javascript',
+]);
+
+function scriptType(attributes, svg) {
+  const attr = attributes.get('type');
+  const language = svg ? '' : attributes.get('language');
+  const type = (attr ?? (language ? `text/${language}` : '')).toLowerCase();
+  if (type === 'module') return 'module';
+  const essence = type.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+  if ((!type || SCRIPT_TYPES.has(essence)) && (svg || !attributes.has('nomodule'))) return 'script';
+  return null;
 }
 
-function rewriteHtmlReferences({ parts }, from, hashed) {
-  return parts.map(({ markup, body, references, text }) => {
-    if (text !== undefined) return text;
-    if (body !== undefined) return replaceSpecifiers(body, references, (spec) => hashedSpecifier(from, spec, hashed));
-    return markup.replace(/(\s(?:src|href)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi, (match, attr, double, single, bare) => {
-      const mapped = hashedSpecifier(from, double ?? single ?? bare, hashed, true);
-      const quote = double !== undefined ? '"' : single !== undefined ? "'" : '';
-      return mapped === null ? match : `${attr}${quote}${mapped}${quote}`;
-    });
-  }).join('');
+function readHtml(html, file, parseHtml) {
+  const document = parseHtml(html, { sourceCodeLocationInfo: true, scriptingEnabled: true });
+  const pending = [{ node: document, inert: false }];
+  const parts = new Map();
+  let computed = false;
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const { node, inert } = entry;
+    const location = node.sourceCodeLocation;
+    for (const child of node.childNodes ?? []) pending.push({ node: child, inert });
+    if (node.content) pending.push({ node: node.content, inert: true });
+    if (!location?.startTag) continue;
+
+    const svg = node.namespaceURI === 'http://www.w3.org/2000/svg';
+    const script = node.tagName === 'script' && (svg || node.namespaceURI === 'http://www.w3.org/1999/xhtml');
+    const attributes = new Map(node.attrs.map(({ name, prefix, value }) => [prefix ? `${prefix}:${name}` : name, value]));
+    const type = script && !inert ? scriptType(attributes, svg) : null;
+    if (script && type === null) continue;
+
+    for (const name of script ? (svg ? ['href', 'xlink:href'] : ['src']) : ['src', 'href']) {
+      const attr = location.attrs?.[name];
+      if (attr && attributes.has(name)) {
+        parts.set(attr.startOffset, { start: attr.startOffset, end: attr.endOffset, value: attributes.get(name) });
+      }
+    }
+
+    if (!type || (svg ? attributes.has('href') || attributes.has('xlink:href') : attributes.has('src'))) continue;
+    const startTag = location.startTag;
+    const start = startTag.endOffset;
+    const end = location.endTag?.startOffset ?? location.endOffset;
+    const raw = html.slice(start, end);
+    // Foreign SVG content can contain CDATA and character references. Its
+    // script receives the parsed text, unlike an HTML script's raw text.
+    const body = svg ? node.childNodes.filter((child) => child.nodeName === '#text').map((child) => child.value).join('') : raw;
+    let references;
+    try {
+      references = moduleReferences(body, { sourceType: type, assetUrls: true });
+    } catch (error) {
+      if (error.code !== 'BABEL_PARSER_SYNTAX_ERROR') throw error;
+      const line = startTag.endLine + error.loc.line - 1;
+      const column = error.loc.column + (error.loc.line === 1 ? startTag.endCol : 1);
+      const message = error.message.replace(/ \(\d+:\d+\)$/, '');
+      console.error(`\n  what build: ${file}:${line}:${column}: invalid inline script. ${message}\n`);
+      return null;
+    }
+    computed ||= references.some(({ value }) => value === null);
+    if (references.length) parts.set(start, { start, end, body, svg, references });
+  }
+  return { html, parts: [...parts.values()].sort((a, b) => a.start - b.start), computed };
+}
+
+function rewriteHtmlReferences({ html, parts }, from, hashed) {
+  if (hashed.size === 0) return html;
+  let output = '';
+  let offset = 0;
+  for (const { start, end, value, body, svg, references } of parts) {
+    const text = html.slice(start, end);
+    output += html.slice(offset, start);
+    if (references) {
+      const code = replaceSpecifiers(body, references, (spec, url) => hashedSpecifier(from, spec, hashed, url), !svg);
+      output += code === body ? text : svg ? code.replaceAll('&', '&amp;').replaceAll('<', '&lt;') : code;
+    } else {
+      const mapped = hashedSpecifier(from, value, hashed, true);
+      output += mapped === null ? text : text.replace(/(=[\t\n\f\r ]*)(["']?)[\s\S]*/, (_, equals, quote) => {
+        const escaped = mapped.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+          .replaceAll('"', '&quot;').replaceAll("'", '&#39;').replaceAll('>', '&gt;');
+        const delimiter = quote || (/[\t\n\f\r `=]/.test(escaped) ? '"' : '');
+        return equals + delimiter + escaped + delimiter;
+      });
+    }
+    offset = end;
+  }
+  return output + html.slice(offset);
 }
 
 // Copies the framework runtime into the output. Runtime files are NOT

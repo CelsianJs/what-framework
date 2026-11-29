@@ -216,6 +216,104 @@ test('what build hashes actual imports and leaves quoted examples unchanged', as
   }
 });
 
+test('what build tokenizes HTML and changes only executable script references', () => {
+  const cwd = mkdtempDir('what-cli-script-html-');
+  try {
+    mkdirSync(join(cwd, 'src'));
+    const invalid = '<script>not JavaScript at all</script>';
+    const inert = [
+      `<textarea>${invalid}</textarea>`,
+      `<div data-example="${invalid}" title=' src="./leaf.js"'></div>`,
+      `<!-- ${invalid} -->`,
+      `<title>${invalid}</title>`,
+      `<style>${invalid}</style>`,
+      `<xmp>${invalid}</xmp>`,
+      `<noscript>${invalid}</noscript>`,
+      `<template><div>${invalid}</div></template>`,
+      '<script type="text/template">{{ token }}</script>',
+      '<SCRIPT TYPE="application/json">{"code":"<<<"}</SCRIPT>',
+      '<script type="text/javascript; charset=utf-8">not JavaScript at all</script>',
+      '<script type=" module ">not JavaScript at all</script>',
+      '<script type=" 	">not JavaScript at all</script>',
+      '<script language="vbscript">not JavaScript at all</script>',
+      '<script nomodule>not JavaScript at all</script>',
+    ].join('\n');
+    const html = inert + '\n<SCRIPT TYPE="mOdUlE">import "./leaf.js";</SCRIPT>\n' +
+      '<script type="text/javascript1.5">import("./leaf.js");</script>\n' +
+      '<SCRIPT TYPE="modul&#101;" SRC=./leaf.js></SCRIPT>\n' +
+      '<svg><script><![CDATA[window.example = 1 < 2]]></script></svg>';
+    writeFileSync(join(cwd, 'src/leaf.js'), 'export const leaf = 1;');
+    writeFileSync(join(cwd, 'src/index.html'), html);
+    const result = spawnSync(process.execPath, [cli, 'build'], { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const manifest = JSON.parse(readFileSync(join(cwd, 'dist/manifest.json'), 'utf8'));
+    assert.match(manifest['leaf.js'], /^leaf\.[\da-f]{8}\.js$/);
+    assert.equal(readFileSync(join(cwd, 'dist/index.html'), 'utf8'),
+      inert + html.slice(inert.length).replaceAll('leaf.js', manifest['leaf.js']));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('what build reports an invalid executable inline script at its HTML location', () => {
+  const cwd = mkdtempDir('what-cli-script-error-');
+  try {
+    mkdirSync(join(cwd, 'src'));
+    writeFileSync(join(cwd, 'src/index.html'), '<!doctype html>\r\n<script type="module">\r\nconst = 0;\r\n</script>');
+    const result = spawnSync(process.execPath, [cli, 'build'], { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /what build: src\/index\.html:3:7: invalid inline script\. Unexpected token/);
+    assert.doesNotMatch(result.stderr, /@babel\/parser|at Parser/);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('what build hashes import.meta.url module targets in dependency order', async () => {
+  const cwd = mkdtempDir('what-cli-url-hash-');
+  try {
+    mkdirSync(join(cwd, 'src'));
+    writeFileSync(join(cwd, 'package.json'), '{"type":"module"}');
+    writeFileSync(join(cwd, 'src/main.js'), [
+      'export const worker = () => new Worker(new URL("worker.js?mode=dedicated#start", import.meta.url), { type: "module" });',
+      'export const shared = () => new SharedWorker(new URL("./worker.js", import.meta.url), { type: "module" });',
+      'export const service = () => navigator.serviceWorker.register(new URL("/worker.js", import.meta.url));',
+      'export const load = () => import(new URL(`./worker.js`, import.meta.url));',
+      'export const asset = new URL("icon.txt", import.meta.url);',
+      'export const external = new URL("https://example.invalid/worker.js", import.meta.url);',
+      'export const otherBase = new URL("worker.js", "https://example.invalid/");',
+    ].join('\n'));
+    writeFileSync(join(cwd, 'src/index.html'), '<script type="module">new URL("worker.js", import.meta.url);</script>');
+    writeFileSync(join(cwd, 'src/icon.txt'), 'icon');
+    const buildWithWorker = (value) => {
+      writeFileSync(join(cwd, 'src/worker.js'), `export default ${value};`);
+      const result = spawnSync(process.execPath, [cli, 'build'], { cwd, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      return JSON.parse(readFileSync(join(cwd, 'dist/manifest.json'), 'utf8'));
+    };
+    const first = buildWithWorker(1);
+    const manifest = buildWithWorker(2);
+    const target = manifest['worker.js'];
+    assert.match(target, /^worker\.[\da-f]{8}\.js$/);
+    assert.notEqual(target, first['worker.js']);
+    assert.notEqual(manifest['main.js'], first['main.js']);
+    const entry = join(cwd, 'dist', manifest['main.js']);
+    const code = readFileSync(entry, 'utf8');
+    assert.ok(code.includes(`"${target}?mode=dedicated#start"`));
+    assert.ok(code.includes(`"./${target}"`));
+    assert.ok(code.includes(`"/${target}"`));
+    assert.equal(readFileSync(join(cwd, 'dist/index.html'), 'utf8'),
+      `<script type="module">new URL("${target}", import.meta.url);</script>`);
+    const built = await import(pathToFileURL(entry));
+    assert.equal((await built.load()).default, 2);
+    assert.equal(readFileSync(built.asset, 'utf8'), 'icon');
+    assert.equal(built.external.href, 'https://example.invalid/worker.js');
+    assert.equal(built.otherBase.href, 'https://example.invalid/worker.js');
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('what build keeps one stable module instance when an import is computed', async () => {
   const cwd = mkdtempDir('what-cli-computed-import-');
   try {

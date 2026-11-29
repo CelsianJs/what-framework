@@ -496,10 +496,13 @@ migration notes their entries below carry.
   `<ErrorBoundary>`.** Both string renderers throw the original error
   when it escapes a boundary. Streaming reports an uncaught error through
   `onError` and leaves the failed region empty. Hydration keeps the server
-  fallback when the same child throws in the browser.
+  fallback when the same child throws in the browser. A fallback that
+  throws reaches the next boundary out, in the string renderers and inside
+  a streamed segment, and the client agrees when hydrating.
   *Migration:* wrap the child in a boundary with the intended fallback, or
   catch the exception at `renderToString()` or `renderToHydratableString()`.
-  Stream consumers can handle uncaught errors in `onError`.
+  Stream consumers can handle uncaught errors in `onError`. A fallback that
+  can throw needs an enclosing boundary; before, it left empty content.
 - **`renderToStream()` returns a `RenderStream`**,
   `{ shellReady, allReady, response, pipe, readable, abort }`, which is also
   async-iterable. It takes options (`loaderData`, `request`, `response`,
@@ -3369,10 +3372,17 @@ migration notes their entries below carry.
   so changing a module renames every module that imports it, and modules
   that import each other share one hash. Each module's relative imports
   (static, `export … from`, side-effect and literal `import()`, including
-  backtick literals) and each page's `src`, `href` and inline-script imports
-  are rewritten to the hashed names. The parser recognizes real imports
-  and leaves import text inside strings and comments alone. A computed
-  `import()` in an app module or inline script keeps the app filenames,
+  backtick literals), each literal `new URL(path, import.meta.url)` that
+  names an app module (module workers, shared workers, a service worker's
+  registration), and each page's `src`, `href` and inline-script imports
+  are rewritten to the hashed names; copied assets keep their filenames.
+  The parser recognizes real imports and leaves import text inside strings
+  and comments alone. Pages are read with an HTML tokenizer (parse5), so a
+  `<script>` written as text in a `<textarea>`, an attribute value, a
+  comment or a `<template>`, and a data script (`application/json`,
+  `text/template`), are left as they are; an executable inline script that
+  does not parse fails the build with its file, line and column. An
+  `import()` whose target cannot be resolved statically keeps the app filenames,
   prints the importer and writes an empty `manifest.json` (`{}`).
   *Migration:* consumers of the manifest should fall back to the app
   filename for missing entries. Use a lookup of functions with literal

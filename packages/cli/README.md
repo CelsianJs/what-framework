@@ -43,13 +43,14 @@ what build
 
 Output:
 - Minified JS. The parser separates comments and whitespace from code, retains the line breaks JavaScript needs, and preserves the spelling of strings, templates and regular expressions. HTML keeps its authored formatting.
-- Content-hashed filenames for cache busting (`main.js` becomes `main.3f2a9c1d.js`). A module whose path contains `index` keeps its name. Hashes are taken in import order, so a change to `label.js` renames it and every module that imports it.
-- HTML `src` and `href` attributes, static imports, re-exports and literal `import()` calls point at the hashed app filenames. A template literal with no substitutions works in `import()` as well.
+- Content-hashed filenames for cache busting (`main.js` becomes `main.3f2a9c1d.js`). A module whose path contains `index` keeps its name. Hashes follow module dependencies, so a change to `label.js` also renames the modules that reference it.
+- The build rewrites HTML `src` and `href` attributes, static imports, re-exports, literal `import()` calls and `new URL("./worker.js", import.meta.url)` references to hashed app modules. Literal paths also accept template literals without substitutions. Copied assets retain their filenames.
+- Only executable inline scripts are parsed as JavaScript. Invalid inline scripts report their location in the HTML file.
 - Gzipped copies of all JS files
 - `manifest.json` mapping original filenames to hashed versions when hashing is enabled
 - The framework runtime under `dist/@what/` (unhashed, so app imports keep resolving)
 
-An app module or inline script with a computed `import()` (for example, `` import(`./locale-${lang}.js`) ``) keeps all app filenames stable. The build names the file that prompted this and writes an empty hash manifest. Both literal and computed imports use the same files. To enable hashing, use a lookup of literal imports such as `{ en: () => import('./locale-en.js') }`.
+An app module or executable inline script with a computed `import()` (for example, `` import(`./locale-${lang}.js`) ``) keeps all app filenames stable. The build names the file that prompted this and writes an empty hash manifest. Both literal and computed imports use the same files. To enable hashing, use a lookup of literal imports such as `{ en: () => import('./locale-en.js') }`.
 
 Set `hash: false` in `what.config.js` to keep the source filenames explicitly.
 

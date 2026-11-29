@@ -173,7 +173,7 @@ await exportStatic({ routes, outDir: 'dist' });</code></pre>
           <p>Routes that export a <code>loader</code> also get a <code>__what_data.json</code> beside their <code>index.html</code>. That file is a build artifact for your own client-side navigation code to fetch; the framework itself hydrates from the inline <code>&lt;script id="__what_data"&gt;</code> in the page, not from the sidecar.</p>
           <p><code>what generate</code> is the CLI's separate SSG path, and it takes a different input: it walks page modules under <code>src/pages/</code> rather than a routes array, and skips dynamic routes because it has no params to pre-render. There is no <code>--static</code> flag on <code>what build</code>.</p>
 
-          <p><code>what build</code> rewrites static imports, re-exports and literal <code>import()</code> calls to the hashed filenames. A computed <code>import()</code> in an app module or inline script keeps all app filenames stable. To use hashing with a runtime choice, map the choices to functions that call <code>import()</code> with literal paths.</p>
+          <p><code>what build</code> rewrites static imports, re-exports, literal <code>import()</code> calls and literal <code>new URL(path, import.meta.url)</code> references to hashed app modules. A computed <code>import()</code> in an app module or executable inline script keeps all app filenames stable. To use hashing with a runtime choice, map the choices to functions that call <code>import()</code> with literal paths.</p>
 
           <h2 id="vercel">Vercel</h2>
 <pre><code>import { readFileSync } from 'node:fs';

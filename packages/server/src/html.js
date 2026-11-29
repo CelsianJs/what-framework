@@ -123,9 +123,7 @@ function _componentProps(vnode) {
   return { ...vnode.props, children: children.length === 1 ? children[0] : children };
 }
 
-// `report` receives an error thrown by the fallback function itself; the
-// streaming renderer passes its onError hook.
-function _boundaryFallback(vnode, error, report) {
+function _boundaryFallback(vnode, error) {
   const fallback = vnode.props && vnode.props.fallback;
   if (typeof fallback !== 'function') return fallback;
   const reset = (vnode.props && vnode.props.reset) || (() => {});
@@ -133,11 +131,7 @@ function _boundaryFallback(vnode, error, report) {
     return fallback({ error, reset });
   } catch (e) {
     if (_claimThrow(e)) return null;
-    if (report) report(e);
-    else if (_isDevMode) {
-      console.warn(`[what-server] <ErrorBoundary> fallback threw during SSR: ${e.message}`);
-    }
-    return null;
+    throw e;
   }
 }
 

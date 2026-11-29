@@ -153,9 +153,6 @@ describe('what-server: the diagnosis cannot be swallowed by a degrading path', (
   });
 
   it('an <ErrorBoundary> whose FALLBACK is compiled is diagnosed, not emptied', async () => {
-    // _boundaryFallback catches a throwing fallback and returns null, so a
-    // compiled fallback rendered the boundary as nothing at all while the
-    // developer was told only in dev, and only in a warning.
     const { ErrorBoundary } = await import('what-core');
     assertDiagnosed(capture(() => renderToString(
       h(

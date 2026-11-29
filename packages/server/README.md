@@ -40,7 +40,13 @@ A synchronous error from a reactive JSX child reaches the nearest
 `<ErrorBoundary>`. If no boundary catches it, `renderToString` and
 `renderToHydratableString` throw the error. The streaming engine reports an
 uncaught reactive child error via `onError` and leaves the child's region
-empty. That behavior also applies to its buffered forms.
+empty. That behavior also applies to its buffered forms. When an error
+boundary's fallback function throws, the synchronous renderers pass the error
+to the next enclosing boundary. Without one, they throw the fallback error.
+The streaming engine passes the error to the next boundary in its segment.
+When no boundary can catch it, the stream calls `onError` and keeps rendering
+siblings. A detached Suspense segment can use the nearest inherited boundary;
+it cannot replace a second enclosing boundary's rendered content.
 
 ## Hydration
 

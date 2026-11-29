@@ -767,7 +767,7 @@ export default {
 };
 \`\`\`
 
-Static imports, re-exports and literal \`import()\` calls point at the hashed filenames. If an app module or an HTML inline script computes an import target at runtime, the build names that file and keeps all app filenames stable. To use hashing with a runtime choice, dispatch to functions that each call \`import()\` with a literal path.
+Static imports, re-exports, literal \`import()\` calls and literal \`new URL(path, import.meta.url)\` references to hashed app modules point at the hashed filenames. Copied assets keep their names. If an app module or an executable inline script computes an import target at runtime, the build names that file and keeps all app filenames stable. To use hashing with a runtime choice, dispatch to functions that each call \`import()\` with a literal path.
 
 ## Environment Variables
 

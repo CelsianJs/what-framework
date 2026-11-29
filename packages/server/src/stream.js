@@ -151,6 +151,7 @@ const OPTION_END = 8; // an option whose text is its value is finished: mark it
 const ROW = 9;        // a keyed row or a slot begins (what-core hydration-data.js _enterRow)
 const ROW_END = 10;   // a keyed row or a slot is finished
 const FLOW = 11;      // the rest of compiled markup, after a part the stream rendered (pour)
+const FALLBACK = 12;  // evaluate a boundary's fallback outside the scope that caught
 
 // A marker is an instance of this module's own class, never a shape: a child
 // can be any value a reactive child returns, JSON included, and a plain
@@ -499,6 +500,9 @@ function step(seg, node, owner) {
       case ROW_END: leaveRow(seg, marker, owner); return null;
       case FLOW: return pour(seg, marker.node, marker.at, owner);
       case RETRY: return retry(seg, marker, owner);
+      case FALLBACK:
+        push(seg, _boundaryFallback(marker.vnode, marker.error), owner);
+        return null;
       case AWAITED:
         // Its siblings in a keyed row number in that row, whatever ran while
         // it was awaited.
@@ -857,7 +861,7 @@ function leaveScope(seg, scope) {
 function renderFallback(seg, scope, error) {
   seg.buf = seg.buf.slice(0, scope.bufStart - BOUNDARY_OPEN.length) + BOUNDARY_FALLBACK;
   push(seg, mark(CLOSE, { html: BOUNDARY_CLOSE }), scope.owner);
-  push(seg, _boundaryFallback(scope.vnode, error, (e) => report(seg.r, e, 'boundary', seg.id)), scope.owner);
+  push(seg, mark(FALLBACK, { vnode: scope.vnode, error }), scope.owner);
 }
 
 function cancelDetachedFrom(seg, offset) {
@@ -965,7 +969,7 @@ function detach(seg, blocker) {
     push(seg, mark(SELECT_END, { outer: seg.select }), scope.owner);
     seg.select = { ...seg.select };
   }
-  push(seg, _boundaryFallback(scope.vnode, null, (e) => report(r, e, 'boundary', seg.id)), scope.owner);
+  push(seg, mark(FALLBACK, { vnode: scope.vnode, error: null }), scope.owner);
   r.pending++;
   driveBoundary(boundary, blocker);
   return true;
@@ -1003,7 +1007,12 @@ function handleError(seg, error, node) {
     cancelDetachedFrom(seg, 0);
     _leaveRow(errorBoundary.owner || null, r.ctx, errorBoundary.row);
     report(r, error, 'boundary', seg.id);
-    push(seg, _boundaryFallback(errorBoundary.vnode, caughtError(r, errorBoundary.owner, error), (e) => report(r, e, 'boundary', seg.id)), errorBoundary.owner);
+    push(seg, mark(FALLBACK, { vnode: errorBoundary.vnode, error: caughtError(r, errorBoundary.owner, error) }), errorBoundary.owner);
+    return;
+  }
+
+  if (node instanceof Mark && node.$m === FALLBACK) {
+    report(r, error, 'boundary', seg.id);
     return;
   }
 
