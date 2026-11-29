@@ -24,7 +24,7 @@ const floor = ceiling * 0.95;
 
 const claims = {
   'packages/mcp-server/src/index.js': /~([\d.]+) ?kB gzipped/i,
-  'sites/benchmarks/index.html': /<td class="value">~([\d.]+) KB<\/td>/,
+  'sites/benchmarks/index.html': /<td>Counter app written with h\(\), production build<\/td>\s*<td class="value">([\d.]+) KiB<\/td>/,
   'README.md': /counter app is ~?([\d.]+)KB/,
 };
 
@@ -44,7 +44,7 @@ for (const [file, pattern] of Object.entries(claims)) {
 // ships, held to its own scenario.
 test('sites/benchmarks/index.html states the compiled counter\'s size that matches its budget', () => {
   const limit = budgets.scenarios['compiled-counter'].limitGzipBytes;
-  const match = readFileSync(resolve(repoRoot, 'sites/benchmarks/index.html'), 'utf8').match(/counter compiled from JSX by what-compiler\/vite is ([\d.]+) KB/);
+  const match = readFileSync(resolve(repoRoot, 'sites/benchmarks/index.html'), 'utf8').match(/<td>Counter app compiled from JSX, production build<\/td>\s*<td class="value">([\d.]+) KiB<\/td>/);
   assert.ok(match, 'no compiled counter claim found in sites/benchmarks/index.html');
   const bytes = Number(match[1]) * 1024;
   assert.ok(bytes >= limit * 0.95 && bytes <= limit, `the site claims ${match[1]} KB (${bytes} B), outside the measured range ${Math.round(limit * 0.95)}-${limit} B`);
