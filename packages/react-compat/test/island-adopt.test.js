@@ -370,6 +370,34 @@ test('a <Suspense> the server rendered is adopted; one whose fallback it wrote r
   assert.deepEqual(f.reports, []);
 });
 
+test('a hidden <Activity> writes nothing on the server; hydration builds its content, hidden, and adopts the rest', async () => {
+  let show = null;
+  function Tab({ name }) {
+    const [n, set] = useState(0);
+    return e('b', { id: useId(), onClick: () => set(n + 1) }, name + n);
+  }
+  function Tabs() {
+    const [mode, setMode] = useState('hidden');
+    show = () => setMode('visible');
+    return e('div', null, 'x', e(React.Activity, { mode }, e(Tab, { name: 'secret' })), 'y',
+      e(React.Activity, { mode: 'visible' }, e(Tab, { name: 'shown' })));
+  }
+  assert.match(server.renderToString(h(ReactIsland, { view: () => e(Tabs) })), /^<div>xy<b id="_R_\w+_">shown0<\/b><\/div>$/);
+  const r = await adopt(() => e(Tabs));
+  assert.doesNotMatch(r.html, /secret/);
+  assert.deepEqual(r.reports, []);
+  const [secret, shown] = r.app.querySelectorAll('b');
+  assert.deepEqual(r.created, [secret, secret.firstChild], 'only the hidden content is new');
+  assert.equal(secret.textContent, 'secret0');
+  assert.equal(secret.style.display, 'none');
+  assert.equal(r.app.querySelector('div').textContent, 'xsecret0yshown0');
+  shown.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  show();
+  await settle();
+  assert.equal(shown.textContent, 'shown1', 'live, the server\'s element');
+  assert.equal(secret.style.display, '', 'shown');
+});
+
 test('a component that suspends while it hydrates leaves the server\'s HTML in place, and hydrates it once it can', async () => {
   // react-dom 19.3.1: <!--$--><span>data</span><b>after</b><!--/$--> stays as
   // it is while the client suspends (no fallback), then hydrates: no node

@@ -102,8 +102,25 @@ export function addRefresh(babel, ast, { code, moduleId }) {
     },
   });
 
+  // Whether the function `fn` makes elements: JSX, or the call the JSX of a
+  // mixed React file was lowered to.
+  const rendersElements = (fn) => {
+    let found = false;
+    t.traverseFast(fn.body, (n) => {
+      if (found) return;
+      if (n.type === 'JSXElement' || n.type === 'JSXFragment') found = true;
+      else if (t.isCallExpression(n)) {
+        const callee = n.callee;
+        const name = t.isIdentifier(callee) ? callee.name : t.isMemberExpression(callee) && !callee.computed && t.isIdentifier(callee.property) ? callee.property.name : null;
+        if (name !== null && (ELEMENT_CALLS.has(name) || (t.isIdentifier(callee) && elementCallees.has(name)))) found = true;
+      }
+    });
+    return found;
+  };
+
   // Each registration: what to register (an expression), under which name.
-  /** @type {Array<{ value: any, name: string, fn: any }>} */
+  // `fresh`: a component with no name, which mounts fresh on every edit.
+  /** @type {Array<{ value: any, name: string, fn: any, fresh?: boolean }>} */
   const registered = [];
   /** @type {any[]} */
   const handles = [];
@@ -148,7 +165,24 @@ export function addRefresh(babel, ast, { code, moduleId }) {
       declPath = statementPath.get('declaration');
     }
     const decl = declPath.node;
-    if (t.isFunctionDeclaration(decl)) declare(decl.id, decl);
+    if (t.isExportDefaultDeclaration(statement) && (t.isArrowFunctionExpression(decl) || t.isFunctionExpression(decl) || (t.isFunctionDeclaration(decl) && decl.id == null))) {
+      if (hookCalls.has(decl) || rendersElements(decl)) {
+        // `export default () => …`, `export default function () {}`: a
+        // component with no name, which React keeps no state for (it mounts
+        // fresh on every edit). Registered all the same, so that what renders
+        // it (a native file's island, refresh.js _hotIdentity) knows its new
+        // version as it: only it mounts again. A declaration is named, which
+        // keeps it hoisted.
+        if (t.isFunctionDeclaration(decl)) {
+          decl.id = programPath.scope.generateUidIdentifier('default');
+          registered.push({ value: t.identifier(decl.id.name), name: '%default', fn: decl, fresh: true });
+        } else {
+          const id = handle();
+          declPath.replaceWith(t.assignmentExpression('=', id, t.sequenceExpression([t.numericLiteral(0), decl])));
+          registered.push({ value: t.cloneNode(id), name: '%default', fn: decl, fresh: true });
+        }
+      }
+    } else if (t.isFunctionDeclaration(decl)) declare(decl.id, decl);
     else if (t.isClassDeclaration(decl)) declare(decl.id, null);
     else if (t.isVariableDeclaration(decl)) {
       for (const d of declPath.get('declarations')) {
@@ -188,11 +222,11 @@ export function addRefresh(babel, ast, { code, moduleId }) {
   // The signatures: of each registered function, of each top-level function
   // (a custom hook) that calls hooks, and, in a file marked
   // `// @refresh reset`, of every component.
-  /** @type {Map<string, { value: any, fn: any }>} */
+  /** @type {Map<string, { value: any, fn: any, fresh?: boolean }>} */
   const signed = new Map();
   for (const r of registered) {
     const source = r.value.name;
-    if ((r.fn !== null && hookCalls.has(r.fn)) || (reset && !signed.has(source))) signed.set(source, { value: r.value, fn: r.fn });
+    if ((r.fn !== null && hookCalls.has(r.fn)) || ((reset || r.fresh === true) && !signed.has(source))) signed.set(source, { value: r.value, fn: r.fn, fresh: r.fresh === true });
   }
   for (const statement of program.body) {
     const decl = t.isExportNamedDeclaration(statement) || t.isExportDefaultDeclaration(statement) ? statement.declaration : statement;
@@ -209,12 +243,12 @@ export function addRefresh(babel, ast, { code, moduleId }) {
   const call = (method, args) => t.expressionStatement(t.callExpression(t.memberExpression(t.cloneNode(ns), t.identifier(method)), args));
   const footer = [];
   if (handles.length > 0) footer.push(t.variableDeclaration('var', handles.map((id) => t.variableDeclarator(t.cloneNode(id)))));
-  for (const { value, fn } of signed.values()) {
+  for (const { value, fn, fresh } of signed.values()) {
     const calls = fn !== null ? hookCalls.get(fn) || [] : [];
     const custom = calls.filter((c) => !BUILTIN_HOOKS.has(c.name));
     const args = [t.cloneNode(value), t.stringLiteral(calls.map((c) => `${c.name}{${c.key}}`).join('\n'))];
     // A hook the module cannot name (a parameter, a local): mounted again on every edit.
-    const resets = reset || custom.some((c) => !c.outer);
+    const resets = reset || fresh === true || custom.some((c) => !c.outer);
     const named = custom.filter((c) => c.outer);
     if (resets || named.length > 0) args.push(t.booleanLiteral(resets));
     if (named.length > 0) args.push(t.arrowFunctionExpression([], t.arrayExpression(named.map((c) => t.cloneNode(c.callee, true)))));

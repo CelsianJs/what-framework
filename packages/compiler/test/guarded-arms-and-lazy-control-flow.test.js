@@ -113,7 +113,7 @@ async function compileAndLoad(source) {
   return import(pathToFileURL(file).href);
 }
 
-const { mount, flushSync } = await import(pathToFileURL(CORE_INDEX).href);
+const { h, mount, flushSync } = await import(pathToFileURL(CORE_INDEX).href);
 
 function render(node) {
   const host = document.createElement('div');
@@ -163,16 +163,20 @@ describe('#42 a guarded JSX arm is constructed inside its guard', () => {
       }
     `);
 
-    const first = captureConsole(() => mod.App());
+    // A return decided by a module's signal follows it (common.js
+    // lowerLiveReturns), so the component is mounted: the arm is built when
+    // the guard opens, in place.
+    const first = captureConsole(() => render(h(mod.App, {})));
     assertQuiet(first, 'falsy-guard render');
-    assert.ok(!first.result, 'a falsy guard renders nothing');
+    const host = first.result;
+    assert.equal(host.textContent, '', 'a falsy guard renders nothing');
 
     // Positive control: the arm still works once the guard opens, so the
     // assertion above is about laziness and not about a dead branch.
-    mod.user({ name: 'Ada' });
-    const second = captureConsole(() => mod.App());
+    const second = captureConsole(() => { mod.user({ name: 'Ada' }); flushSync(); });
     assertQuiet(second, 'truthy-guard render');
-    assert.equal(second.result.textContent, 'Ada');
+    assert.equal(host.querySelector('p').textContent, 'Ada');
+    host.remove();
   });
 
   it('`return cond() ? <p>{cond().field}</p> : <span/>` does not build the untaken arm', async () => {
@@ -184,14 +188,17 @@ describe('#42 a guarded JSX arm is constructed inside its guard', () => {
       }
     `);
 
-    const first = captureConsole(() => mod.App());
+    const first = captureConsole(() => render(h(mod.App, {})));
     assertQuiet(first, 'falsy-ternary render');
-    assert.equal(first.result.tagName, 'SPAN');
+    const host = first.result;
+    assert.equal(host.firstElementChild.tagName, 'SPAN');
+    assert.equal(host.querySelector('p'), null);
 
-    mod.user({ name: 'Ada' });
-    const second = captureConsole(() => mod.App());
+    const second = captureConsole(() => { mod.user({ name: 'Ada' }); flushSync(); });
     assertQuiet(second, 'truthy-ternary render');
-    assert.equal(second.result.textContent, 'Ada');
+    assert.equal(host.firstElementChild.tagName, 'P');
+    assert.equal(host.textContent, 'Ada');
+    host.remove();
   });
 
   it('a guarded arm in a component PROP is not built while the guard is falsy', async () => {

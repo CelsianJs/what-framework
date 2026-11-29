@@ -28,7 +28,7 @@ export { _installForeignRows } from './vnode-renderer.js';
 // field: what the user changed before hydration goes to the fields built
 // before the walk reached them (placeBuilt, vnode-adoption.js).
 export { installFieldCarry as _$carryFields } from './vnode-adoption.js';
-import { _assignHydrationOwnerPath, _hydrationRoot, _ownerCounter, _installSeeding, _swapArrived } from './hydration-data.js';
+import { _assignHydrationOwnerPath, _hydrationRoot, _ownerCounter, _installSeeding, _swapArrived, _caughtError } from './hydration-data.js';
 export { effect, untrack };
 // The eager memo, for compiled output (branch memoization: the compiler emits
 // _$memo(() => cond) so conditional branches only re-create DOM when the
@@ -206,8 +206,9 @@ export function _$keyed(key, build) {
 }
 
 /**
- * @internal A vnode whose key is a signal (`h(Editor, { key: id })`, the
- * automatic JSX runtime's `<Editor key={id} />`), as every renderer renders
+ * @internal A vnode whose key is a signal or a getter (`h(Editor, { key: id })`,
+ * `h(Editor, { key: () => doc().id })`, the automatic JSX runtime's
+ * `<Editor key={id} />`), as every renderer renders
  * it: a reactive child that reads the key and shows the vnode keyed by its
  * value, which a region keeps as the one row of a keyed list (_vnodeRows):
  * the same value keeps what it built, and another builds it again in its
@@ -961,8 +962,8 @@ function enclosing(slot) {
   return null;
 }
 
-// The rebuild under way (rebuild): its slot, and what _hotKeep handed its new
-// version, moved to it once it is placed, or put back where it was.
+// The rebuild under way (buildVersion): its slot, and what _hotKeep handed
+// its new version, moved to it once it is placed, or put back where it was.
 /** @type {{ slot: any, claims: any[] } | null} */
 let hotRebuilding = null;
 
@@ -1088,8 +1089,8 @@ function takeClaims(claims) {
   }
 }
 
-// The claims of a rebuild whose new version failed: their nodes go back where
-// they stood, under the old version, which keeps running.
+// The claims of a rebuild whose new version is not placed: their nodes go
+// back where they stood, under the old version, which keeps running.
 function returnClaims(claims) {
   for (const { kept, nodes, host, before } of claims) {
     kept.claimed = false;
@@ -1107,9 +1108,11 @@ function topComponents(o, parent) {
 /**
  * @internal hot.js: build every live instance of `records` again with its
  * record's current code, in place. An instance made during this call (inside
- * another one being built again) is already current and is skipped. Returns
- * how many were built again, how many of those took their state back, and
- * the error of each that was not built.
+ * another one being built again) is already current and is skipped. A
+ * record's instances change together: when its new code throws for one of
+ * them, none is placed, and each keeps running the code it had. Returns how
+ * many were built again, how many of those took their state back, and the
+ * error of each record whose instances were not.
  * @param {any[]} records
  */
 export function _hotSwap(records) {
@@ -1118,32 +1121,90 @@ export function _hotSwap(records) {
 
 function hotSwap(records) {
   const before = hotSlots;
+  const focus = focusNow();
   let swapped = 0;
   let kept = 0;
   /** @type {Array<{ record: any, error: any }>} */
   const failed = [];
   for (const record of records) {
-    for (const slot of [...record.slots]) {
-      if (slot.made > before || _isDisposed(slot.wrapper)) continue;
-      const error = batch(() => rebuild(slot));
-      if (error !== null) {
-        failed.push({ record, error: error.error });
-        continue;
-      }
-      swapped++;
-      const run = slot.root._hot.run;
-      if (run !== null && run.kept !== null) kept++;
+    const done = batch(() => swapRecord(record, before));
+    if (done.error !== null) {
+      failed.push({ record, error: done.error.error });
+      continue;
     }
+    swapped += done.swapped;
+    kept += done.kept;
   }
   const boundaries = [...hotBoundaries];
   hotBoundaries.clear();
   batch(() => {
     for (const handler of boundaries) handler._reset();
   });
+  refocus(focus);
   return { swapped, kept, failed };
 }
 
-function rebuild(slot) {
+// The focused element and where its selection stands. A kept page goes into
+// its layout's new version while that is built off the page, and an element
+// taken out of the document loses the focus, so the swap gives it back.
+function focusNow() {
+  /** @type {any} */
+  const el = document.activeElement;
+  if (el === null || el === document.body || el === document.documentElement) return null;
+  /** @type {any} */
+  const at = { el, start: null, end: null, direction: null, range: null };
+  if (typeof el.selectionStart === 'number') {
+    at.start = el.selectionStart;
+    at.end = el.selectionEnd;
+    at.direction = el.selectionDirection;
+  } else if (el.isContentEditable) {
+    const selection = document.getSelection();
+    if (selection !== null && selection.rangeCount > 0) at.range = selection.getRangeAt(0).cloneRange();
+  }
+  return at;
+}
+
+function refocus(at) {
+  if (at === null || !at.el.isConnected || document.activeElement === at.el) return;
+  at.el.focus({ preventScroll: true });
+  if (at.start !== null) at.el.setSelectionRange(at.start, at.end, at.direction);
+  else if (at.range !== null) {
+    const selection = /** @type {Selection} */ (document.getSelection());
+    selection.removeAllRanges();
+    selection.addRange(at.range);
+  }
+}
+
+// Every new version is built before any is placed.
+function swapRecord(record, before) {
+  const built = [];
+  for (const slot of [...record.slots]) {
+    if (slot.made > before || _isDisposed(slot.wrapper)) continue;
+    const version = buildVersion(slot);
+    built.push(version);
+    if (slot.error !== null) {
+      for (const each of built) dropVersion(each);
+      return { error: slot.error, swapped: 0, kept: 0 };
+    }
+  }
+  let swapped = 0;
+  let kept = 0;
+  for (const version of built) {
+    const slot = version.slot;
+    // Inside an instance placed before it, without a kept page or layout to
+    // carry it over: its new version went with the old one that held it.
+    if (_isDisposed(slot.wrapper)) continue;
+    placeVersion(version);
+    swapped++;
+    const run = slot.root._hot.run;
+    if (run !== null && run.kept !== null) kept++;
+  }
+  return { error: null, swapped, kept };
+}
+
+// The slot's next version, built off the page; `slot.error` says whether its
+// code threw.
+function buildVersion(slot) {
   const record = slot.record;
   // Its state goes to the new version while the component's state calls are the same.
   const kept = slot.state !== null && slot.state === record.state ? slot.root._hot.run : null;
@@ -1152,7 +1213,7 @@ function rebuild(slot) {
   slot.building = true;
   const claims = [];
   hotRebuilding = { slot, claims };
-  let out;
+  let out = null;
   try {
     // The props' JSX is built again, as on a first run (dom.js _installLazyChildren).
     if (slot.endChildrenPass !== null) slot.endChildrenPass(null);
@@ -1163,13 +1224,24 @@ function rebuild(slot) {
     slot.building = false;
     hotRebuilding = null;
   }
-  if (slot.error !== null) {
-    returnClaims(claims);
-    if (slot.next !== null) _disposeOwner(slot.next);
-    // The instance running now reads its props' JSX as it did (its owner is its root's component).
-    if (slot.endChildrenPass !== null && slot.root.firstChild !== null) slot.endChildrenPass(slot.root.firstChild);
-    return slot.error;
-  }
+  return { slot, out, claims };
+}
+
+// A version that is not placed: what it claimed goes back where it stood,
+// under the version that keeps running.
+function dropVersion({ slot, claims }) {
+  returnClaims(claims);
+  if (slot.next !== null) _disposeOwner(slot.next);
+  slot.next = null;
+  // The state it took back is the running instance's again, for tools.
+  const run = slot.root._hot.run;
+  if (run !== null) runWithOwner(run.owner, () => { for (const value of run.values) _devHot.adopt(Array.isArray(value) ? value[0] : value); });
+  // The instance running now reads its props' JSX as it did (its owner is its root's component).
+  if (slot.endChildrenPass !== null && slot.root.firstChild !== null) slot.endChildrenPass(slot.root.firstChild);
+}
+
+function placeVersion({ slot, out, claims }) {
+  const record = slot.record;
   takeClaims(claims);
   _disposeOwner(slot.root);
   slot.root = slot.next;
@@ -1194,7 +1266,7 @@ function rebuild(slot) {
       hotReplaced(slot, old, [slot.start, ...slot.tops, slot.end]);
     }
     if (host !== null) optionsChanged(host);
-    return null;
+    return;
   }
   const { start, end } = slot;
   const host = end.parentNode;
@@ -1210,7 +1282,6 @@ function rebuild(slot) {
     slot.frag.appendChild(out);
     slot.frag.appendChild(end);
   }
-  return null;
 }
 
 // Hydrating, the instance's markers go around the nodes it adopts, behind
@@ -3495,8 +3566,7 @@ let delegatedRoots = null;
 export function delegateEvents(eventNames, root = document) {
   /** @type {any} */
   const global = globalThis;
-  if (__DEV__ && delegatedRoots === null && global[DELEGATION] !== undefined) report('ERR_SECOND_CORE_COPY');
-  const roots = delegatedRoots ??= global[DELEGATION] ??= new WeakMap();
+  const roots = delegatedRoots ??= __DEV__ ? devSharedRoots(global) : (global[DELEGATION] ??= new WeakMap());
   let names = roots.get(root);
   if (names === undefined) roots.set(root, (names = new Map()));
   for (const name of eventNames) {
@@ -3504,6 +3574,27 @@ export function delegateEvents(eventNames, root = document) {
     names.set(name, dispatchDelegated);
     root.addEventListener(name, dispatchDelegated);
   }
+}
+
+// Development: the record the copies share, read so that every copy after
+// the first is reported (ERR_SECOND_CORE_COPY), whatever its build. A
+// development copy reports itself. This one puts a getter in the record's
+// place, which reports a copy that reads it: one that cannot report itself,
+// a production build. A development copy takes the record from the getter
+// without calling it.
+function devSharedRoots(global) {
+  const shared = Object.getOwnPropertyDescriptor(global, DELEGATION);
+  if (shared !== undefined) report('ERR_SECOND_CORE_COPY');
+  if (shared !== undefined && shared.get !== undefined) return /** @type {any} */ (shared.get).roots;
+  const roots = shared === undefined ? new WeakMap() : shared.value;
+  /** @type {any} */
+  const get = () => {
+    report('ERR_SECOND_CORE_COPY');
+    return roots;
+  };
+  get.roots = roots;
+  Object.defineProperty(global, DELEGATION, { configurable: true, get });
+  return roots;
 }
 
 /**
@@ -3582,6 +3673,76 @@ function dispatchDelegated(e, key = '$$' + e.type, call) {
     delete e.currentTarget;
     if (retargeted) delete e.target;
   }
+}
+
+/**
+ * @internal what-react's mixed mode (events.js): the delegated handlers a
+ * React root's listener on `container` runs for the event `e`, in the order
+ * of the event's path, between React's own handlers: native code inside a
+ * React tree runs before the React components around it and can stop them,
+ * as React components inside native code run before the native code around
+ * them. `change` takes the handlers of React's change event (`$$change`)
+ * where the root above delegates it (_$changes), else the event's own.
+ *
+ * The function returned calls the handlers of the nodes after the last it
+ * reached up to `node` (not its own: a React element's), or, given null, up
+ * to and including the container; it returns true once one of them stopped
+ * the event, and does nothing once the event was stopped after it was made. Each part is this what-core's walk of a root that ends it,
+ * which starts after the node that ended the part before, a root that
+ * delegates the event for as long as the walk runs. The container stands as
+ * such a root from then on: the walk of the root above it starts above it.
+ * Null where no root above the container delegates the event, or where this
+ * what-core's own listener on the container does.
+ * @param {Event} e
+ * @param {EventTarget} container
+ * @param {boolean} change
+ * @returns {((node: EventTarget | null) => boolean) | null}
+ */
+export function _delegatedWalk(e, container, change) {
+  const roots = delegatedRoots;
+  if (roots === null) return null;
+  const name = change ? 'change' : e.type;
+  const path = e.composedPath();
+  const at = path.indexOf(container);
+  // The listener of the root above that delegates the event (dispatchDelegated
+  // or dispatchChange), which walks each part as that root's listener would.
+  let listener = null;
+  for (let i = at + 1; at >= 0 && i < path.length && listener === null; i++) {
+    const names = roots.get(path[i]);
+    if (names === undefined) continue;
+    const onchange = names.has('onchange');
+    if (change ? onchange && (e.type === 'input' || e.type === 'change') : !(name === 'change' && onchange)) listener = names.get(name) ?? null;
+  }
+  if (listener === null || roots.get(container)?.get(name)) return null;
+  // `node` delegates the event; true when it did not already.
+  const delegates = (/** @type {EventTarget} */ node) => {
+    let names = roots.get(node);
+    if (names === undefined) roots.set(node, (names = new Map()));
+    if (names.has(name)) return false;
+    names.set(name, null);
+    return true;
+  };
+  delegates(container);
+  const begun = e.cancelBubble;
+  let next = 0;
+  return (node) => {
+    const end = node === null ? at : path.indexOf(node, next);
+    if (end < next || (!begun && e.cancelBubble)) return false;
+    const last = node === null ? end : end - 1;
+    const stopped = e.cancelBubble;
+    // A part that ends at a root of its own (an inner island's container) was walked by that root's listener.
+    if (last >= next && (node === null || !roots.get(path[last])?.has(name))) {
+      const before = next > 0 ? path[next - 1] : null;
+      const marked = before !== null && delegates(before);
+      try {
+        /** @type {Function} */ (listener).call(path[last], e);
+      } finally {
+        if (marked) /** @type {Map<string, any>} */ (roots.get(/** @type {EventTarget} */ (before))).delete(name);
+      }
+    }
+    next = end + 1;
+    return !stopped && e.cancelBubble;
+  };
 }
 
 /** Mark `el`'s delegated handlers as the current owner's (compiler output). */
@@ -4017,6 +4178,31 @@ export function _hydrateRange(open, close, fn, onError) {
  */
 export function _hydrationErrorHook() {
   return cur !== null && cur.h && session !== null ? session.onError : null;
+}
+
+/**
+ * @internal `fn(a, b, c, d)`, for code that catches what it throws and
+ * carries on. Hydratable output enters its elements through the template
+ * cursor, on the client too, so once a module of it has loaded
+ * (_$htemplate) a throw leaves the cursor where it stood before the call.
+ */
+export function _withCursor(fn, a, b, c, d) {
+  return keepCursor === null ? fn(a, b, c, d) : keepCursor(fn, a, b, c, d);
+}
+
+/** @type {typeof keepingCursor | null} */
+let keepCursor = null;
+
+function keepingCursor(fn, a, b, c, d) {
+  const at = cur;
+  const depth = outer.length;
+  try {
+    return fn(a, b, c, d);
+  } catch (error) {
+    cur = at;
+    outer.length = depth;
+    throw error;
+  }
 }
 
 function clientBuild(fn, a, b, c) {
@@ -5126,6 +5312,7 @@ function adoptComponent(Component, props, endChildrenPass, site, devLoc) {
   splitHere(c);
   const anchor = anchorOf(c);
   const held = _holdUser();
+  const depth = outer.length;
   /** @type {any} */
   let result;
   try {
@@ -5133,6 +5320,10 @@ function adoptComponent(Component, props, endChildrenPass, site, devLoc) {
     if (endChildrenPass !== null) endChildrenPass(owner);
     _runOwned(owner, adoptOutput, result);
   } catch (error) {
+    // The walk goes on from what the component claimed: a throw inside an
+    // element it entered left the cursor there.
+    cur = c;
+    outer.length = depth;
     pendingKey = outerKey;
     _disposeOwner(owner);
     // A throw while hydrating is classified as _renderComponent classifies it
@@ -5750,12 +5941,16 @@ function hydrateErrorBoundary(vnode) {
   const buildChildren = () => clientBuild(() => createRoot((dispose) => {
     getOwner()._onError = handleError;
     const nodes = [];
+    const at = cur;
+    const depth = outer.length;
     try {
       for (const child of children) {
         const node = /** @type {Function} */ (vnodeRenderer)(child, parent);
         if (node) nodes.push(node);
       }
     } catch (error) {
+      cur = at;
+      outer.length = depth;
       handleError(error);
     }
     return { dispose, nodes };
@@ -5769,9 +5964,15 @@ function hydrateErrorBoundary(vnode) {
   const adoptChildren = (bracketed) => {
     const dispose = createRoot((dispose) => {
       getOwner()._onError = handleError;
+      // A throw from the children's own JSX (not a component's, which
+      // adoptComponent takes) may leave the cursor in an element it entered.
+      const at = cur;
+      const depth = outer.length;
       try {
         adoptEach(children);
       } catch (error) {
+        cur = at;
+        outer.length = depth;
         handleError(error);
       }
       return dispose;
@@ -5833,6 +6034,23 @@ function hydrateErrorBoundary(vnode) {
     });
     watch();
   })) return;
+  const caught = _caughtError(owner);
+  if (caught !== undefined) {
+    // The server's boundary showed its fallback for a value that failed,
+    // which the children would adopt as failed: they are not tried. Its
+    // fallback is kept, or, where the shell had already sent the children's
+    // start (a streamed <Suspense> inside), built in their place.
+    handleError(caught);
+    armAfterWalk = untrack(errorState);
+    within(at, close, at.data === BOUNDARY_FALLBACK ? adoptFallback : () => {
+      regionHoldsArm = false;
+      cur.n = cur.e;
+      cur.o = 0;
+      cur.x = false;
+    });
+    watch();
+    return;
+  }
   within(at, close, at.data === BOUNDARY_FALLBACK ? childrenOrFallback : () => adoptChildren(true));
   watch();
 
@@ -5851,14 +6069,18 @@ function hydrateErrorBoundary(vnode) {
         while (startComment.nextSibling && startComment.nextSibling !== endComment) host.removeChild(startComment.nextSibling);
         arm = runWithOwner(owner, () => createRoot((dispose) => {
           if (!current) getOwner()._onError = handleError;
-          const content = contentFor(current);
+          // Built, never claimed: the walk may still be under way.
+          const content = clientBuild(contentFor, current);
           const vnodes = Array.isArray(content) ? content : [content];
+          const depth = outer.length;
           try {
             for (const v of vnodes) {
               const node = clientBuild(/** @type {Function} */ (vnodeRenderer), v, host);
               if (node && endComment.parentNode) endComment.parentNode.insertBefore(node, endComment);
             }
           } catch (error) {
+            // clientBuild put the cursor back; what the throw left entered is dropped.
+            outer.length = depth;
             if (current) throw error;
             handleError(error);
           }
@@ -6150,6 +6372,7 @@ function installResumeHook() {
 
 /** The compiler's template for hydratable output: _$template, plus the parsed root for claims. */
 export function _$htemplate(html, flag) {
+  keepCursor = keepingCursor;
   /** @type {Node | null} */
   let node = null;
   const root = () => (node === null ? (node = parseTemplate(html, flag === 2)) : node);
@@ -6551,7 +6774,18 @@ function claimedTag(tag) {
 /** _$hcreateComponent for a module whose every component is a plain function (_$createLazyFn). */
 export function _$hcreateFn(Component, props, children, site, devLoc) {
   const c = cur;
-  if (c === null || !c.h) return _$createLazyFn(Component, props, children, devLoc);
+  if (c === null || !c.h) {
+    // Hydratable output enters its elements through the cursor on the
+    // client too: a throw between a claim and its exit that an error
+    // boundary takes leaves the cursor in that element.
+    const depth = outer.length;
+    try {
+      return _$createLazyFn(Component, props, children, devLoc);
+    } finally {
+      cur = c;
+      outer.length = depth;
+    }
+  }
   const merged = ownProps(props);
   return adoptComponent(Component, merged, lazyProps(Component, merged, props, children), site, devLoc);
 }

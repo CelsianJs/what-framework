@@ -64,9 +64,31 @@ function recordOf(Component) {
   return Component[HOT];
 }
 
-// A dependency as a version compares it: a component by its record.
+// What another runtime knows a component it refreshes by, across that
+// component's versions (_hotIdentity), or undefined.
+/** @type {((fn: Function) => unknown) | null} */
+let identityOf = null;
+
+// A dependency as a version compares it: a component by its record, or by
+// what the runtime that refreshes it knows it by.
 function stable(value) {
-  return typeof value === 'function' && value[HOT] !== undefined ? value[HOT] : value;
+  if (typeof value !== 'function') return value;
+  if (value[HOT] !== undefined) return value[HOT];
+  const known = identityOf !== null ? identityOf(value) : undefined;
+  return known === undefined ? value : known;
+}
+
+/**
+ * @internal what-react's Fast Refresh (refresh.js): what a React component
+ * is known by across its versions (its family), or undefined. A native
+ * component that renders one (a React island in a native file) does not
+ * change when only the React component's version does: Fast Refresh
+ * renders the component's instances again in place, so the native one, and
+ * the other islands it holds, keep their state.
+ * @param {(fn: Function) => unknown} of
+ */
+export function _hotIdentity(of) {
+  if (__DEV__) identityOf = of;
 }
 
 function sameDeps(a, b) {
@@ -195,6 +217,8 @@ function hotModule(hot, accepts, file) {
           continue;
         }
         if (sig !== null && sig === record.sig && read !== null && sameDeps(read, record.deps)) continue;
+        // What the record goes back to when its instances cannot take the new code (flush).
+        record.was = { impl: record.impl, name: record.name, sig: record.sig, deps: record.deps, state: record.state };
         record.impl = fn;
         record.name = fn.name;
         record.sig = sig;
@@ -234,7 +258,11 @@ function flush(payload) {
   const started = performance.now();
   const { swapped, kept, failed } = _hotSwap(records);
   const ms = Math.round((performance.now() - started) * 10) / 10;
-  for (const { record, error } of failed) runFailed(error, record.file, `rendering <${record.name}>`);
+  for (const { record, error } of failed) {
+    // No instance took the new code, so none made later does either.
+    Object.assign(record, record.was);
+    runFailed(error, record.file, `rendering <${record.name}>`);
+  }
   if (__devtools) {
     recordObservation(__devtools, 'hmr:update', null, {
       files,

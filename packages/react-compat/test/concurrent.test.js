@@ -736,3 +736,61 @@ test('a custom element\'s connectedCallback does not see the rows the commit rem
   act(() => setRows(['e', 'd']));
   assert.deepEqual(seen, [['e', 'e,d']]);
 });
+
+// ---------------------------------------------------------------
+// React's fallback throttle (FALLBACK_THROTTLE_MS, 300 ms)
+// ---------------------------------------------------------------
+
+test('content that resolves just after its fallback showed waits until 300 ms after the fallback came, as in React; act() shows it at once', async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const data = deferred();
+  let suspend;
+  function Kid() { return h('span', null, 'kid'); }
+  function Sus({ on }) { if (on) use(data.promise); return h('i', null, 'sus'); }
+  function App() {
+    const [on, setOn] = useState(false);
+    suspend = () => setOn(true);
+    return h(Suspense, { fallback: h('em', null, 'fb') }, h(Kid), h(Sus, { on }));
+  }
+  const { container } = mount(h(App));
+  suspend();
+  await sleep(20);
+  assert.equal(container.querySelector('em')?.textContent, 'fb');
+  data.resolve('x');
+  // react-dom 19.3.1, the same program: still the fallback 30 ms after the
+  // data came (50 ms after the fallback showed), the content by 430 ms.
+  await sleep(30);
+  assert.equal(container.querySelector('em')?.textContent, 'fb', 'the fallback it just showed stays');
+  assert.equal(container.querySelector('span').style.display, 'none');
+  for (let i = 0; i < 40 && container.querySelector('em') !== null; i++) await sleep(20);
+  assert.equal(container.querySelector('em'), null);
+  assert.equal(container.querySelector('span').style.display, '', 'shown');
+
+  // Inside act() the content shows at once (React flushes act's work unthrottled).
+  const again = deferred();
+  let load;
+  function Later({ on }) { if (on) use(again.promise); return h('b', null, 'later'); }
+  function Second() {
+    const [on, setOn] = useState(false);
+    load = () => setOn(true);
+    return h(Suspense, { fallback: h('em', null, 'wait') }, h(Later, { on }));
+  }
+  const second = mount(h(Second));
+  act(() => load());
+  assert.equal(second.container.querySelector('em')?.textContent, 'wait');
+  await act(async () => again.resolve('y'));
+  assert.equal(second.container.querySelector('em'), null);
+  assert.equal(second.container.querySelector('b').textContent, 'later');
+});
+
+test('content that resolves long after its fallback showed shows at once', async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const data = deferred();
+  function Read() { return h('p', null, use(data.promise)); }
+  const { container } = mount(h(Suspense, { fallback: h('em', null, 'fb') }, h(Read)));
+  assert.equal(container.querySelector('em')?.textContent, 'fb');
+  await sleep(340);
+  data.resolve('ok');
+  await sleep(15);
+  assert.equal(container.querySelector('p')?.textContent, 'ok');
+});

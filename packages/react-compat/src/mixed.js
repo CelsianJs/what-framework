@@ -22,16 +22,17 @@
 
 import { h, signal, batch, untrack, getOwner, runWithOwner, createRoot, onCleanup } from 'what-core';
 import { isVNode, _provide, isHydrating, _claimRegion, _placedNamespace, _svgOnlyTag, __DEV__ } from 'what-core/internal';
-import { _$createComponent, _installVNodeRuntime, _installForeignRows, _$childrenChanged, _setForeignComponent } from 'what-core/render';
+import { _$createComponent, _installVNodeRuntime, _installForeignRows, _$childrenChanged, _setForeignComponent, _delegatedWalk } from 'what-core/render';
 import { createElement as element, Fragment } from './index.js';
 import {
-  HOST, _island, _claimIsland, _setIslandClaim, _getCurrentInstance, _outsideRender, runInCommit, _flushUnmounted, _nativeBuilder,
+  HOST, _island, _claimIsland, _setIslandClaim, _getCurrentInstance, _outsideRender, runInCommit, _flushUnmounted, _nativeBuilder, nativeType,
   _vnodeIsland, renderInstance, _flushPendingPassive, _mountMarked, _flushWithin, unmountIsland, _hostInstance, _commitPlaced, _whenCommitted,
   _adoptIsland, _childPlaces, _setPlaces, SVG_NS, MATH_NS, MATH,
 } from './runtime.js';
 import { serverIsland } from './server.js';
 import { installIslandHydration, unwrapRows, unwrapSlot } from './hydrate.js';
 import { tree, slotTree } from './tree-id.js';
+import { _setNativeWalk } from './events.js';
 
 // A binding of this module's own, not a re-export: a React file imports it
 // (what-react's plugin lowers its JSX to it), and with it keeps this module's
@@ -39,7 +40,7 @@ import { tree, slotTree } from './tree-id.js';
 // tag.
 export const createElement = element;
 export { Fragment };
-export { _$effect, _$memo, _$callback, _$context, _$style, _$handler, _$ref, _$dispatch } from './translated.js';
+export { _$effect, _$memo, _$callback, _$context, _$style, _$handler, _$ref, _$hostProps, _$dispatch } from './translated.js';
 
 /**
  * Hydrating islands by adopting the server's HTML: an island takes the
@@ -159,6 +160,10 @@ function placeMode(parent) {
   return ns === null ? null : ns === SVG_NS ? true : ns === MATH_NS ? MATH : false;
 }
 _setPlaces((tag) => (_svgOnlyTag.test(tag) ? SVG_NS : tag === 'math' ? MATH_NS : null), placeMode);
+
+// A React root's listener runs native What's delegated handlers below it
+// where they stand on the event's path, between React's own (events.js).
+_setNativeWalk(_delegatedWalk);
 
 // A React component object that native code renders where the plugin could
 // not tell it is React's (a tag held in a binding, `<props.as />`, a
@@ -324,9 +329,9 @@ export function native(Comp) {
   let wrapper = nativeWrappers.get(Comp);
   if (wrapper === undefined) {
     /** @this {unknown} */
-    const w = function NativeComponent(props) {
+    const w = function NativeComponent(props, ref) {
       const inst = _getCurrentInstance();
-      if (inst !== null && rendersAs(inst.type, w)) return renderNative(inst, Comp, props);
+      if (inst !== null && rendersAs(inst.type, w)) return renderNative(inst, Comp, withRef(props, ref));
       return new.target !== undefined ? Reflect.construct(Comp, arguments) : Comp.apply(this, arguments);
     };
     wrapper = w;
@@ -338,9 +343,16 @@ export function native(Comp) {
 }
 
 // Whether the compat component `type` renders `fn` as itself: `fn`, or a
-// memo() or forwardRef() of it.
+// memo() or forwardRef() of it, at any depth.
 function rendersAs(type, fn) {
-  return type === fn || type._memoType === fn || (type._forwardRef === true && type.render === fn);
+  return nativeType(type) === fn;
+}
+
+// The props a native component gets from a forwardRef() of it, which hands
+// the ref apart: the ref is one of them again, as when an element of the
+// native component itself is given one.
+function withRef(props, ref) {
+  return ref == null ? props : { ...props, ref };
 }
 
 // Functions nativeValue() hands on as they are.
@@ -418,8 +430,8 @@ export function nativeValue(value) {
  * cycle cannot hand over a binding that is not initialized yet.
  */
 export function nativeRef(get, name) {
-  const wrapper = function NativeComponent(props) {
-    return renderNative(_getCurrentInstance(), get(), props);
+  const wrapper = function NativeComponent(props, ref) {
+    return renderNative(_getCurrentInstance(), get(), withRef(props, ref));
   };
   wrapper.displayName = name || 'NativeComponent';
   wrapper._whatNative = true;

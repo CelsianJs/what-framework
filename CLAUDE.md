@@ -70,7 +70,7 @@ A `key` outside a list works as React's does: the component (or element) is buil
 {editing() ? <EditIssue key={editing().id} issue={editing()} /> : null}
 ```
 
-A key that cannot change (`key="a"`) costs nothing. An island takes one too (`<Editor client:load key={doc().id} />`). With `h()` or the automatic JSX runtime, where the vnode is made once the key that changes is a signal (`h(EditIssue, { key: id })`); in a reactive child, `() => h(EditIssue, { key: editing().id })`, the same key keeps the instance while the vnode renders the same thing.
+A key that cannot change (`key="a"`) costs nothing. An island takes one too (`<Editor client:load key={doc().id} />`). With `h()` or the automatic JSX runtime, where the vnode is made once the key that changes is a signal or a getter (`h(EditIssue, { key: id })`, `h(EditIssue, { key: () => editing().id })`); in a reactive child, `() => h(EditIssue, { key: editing().id })`, the same key keeps the instance while the vnode renders the same thing.
 
 | Pattern | Key required? | Item passed as | Best for |
 |---|---|---|---|

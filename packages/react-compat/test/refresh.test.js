@@ -194,6 +194,39 @@ test('an edit with the same hooks keeps useState, useReducer and useRef state, a
   assert.equal(button.textContent, 'two 2 20', 'the new version runs its handlers');
 });
 
+test('an edit runs the new code of an effect and a memo: their deps count as changed, as React\'s Fast Refresh takes them', async () => {
+  const file = reactFile('Deps');
+  const log = [];
+  globalThis.__depsLog = log;
+  const source = (v) => `
+import { useState, useMemo, useCallback, useEffect, useLayoutEffect } from 'react';
+export function Deps() {
+  const [n, setN] = useState(0);
+  const memo = useMemo(() => 'memo-${v}', []);
+  const label = useCallback(() => 'cb-${v}', []);
+  useEffect(() => { globalThis.__depsLog.push('effect-${v}'); return () => globalThis.__depsLog.push('cleanup-${v}'); }, []);
+  useLayoutEffect(() => { globalThis.__depsLog.push('layout-${v} ' + n); }, [n]);
+  useEffect(() => { globalThis.__depsLog.push('every-${v}'); });
+  return <button onClick={() => setN(n + 1)}>{'${v} ' + n + ' ' + memo + ' ' + label()}</button>;
+}`;
+  const { Deps } = await file.load(source(1));
+  const container = render(h(Deps));
+  const button = container.querySelector('button');
+  click(button);
+  assert.equal(button.textContent, '1 1 memo-1 cb-1');
+  assert.deepEqual(log.splice(0), ['layout-1 0', 'effect-1', 'every-1', 'layout-1 1', 'every-1']);
+
+  await file.edit(source(2));
+  assert.equal(container.querySelector('button'), button, 'the same element');
+  assert.equal(button.textContent, '2 1 memo-2 cb-2', 'the memo and the callback are made again, with the state kept');
+  assert.deepEqual(log.splice(0), ['layout-2 1', 'cleanup-1', 'effect-2', 'every-2'], 'each effect runs again, after the last run\'s cleanup');
+
+  click(button);
+  assert.equal(button.textContent, '2 2 memo-2 cb-2');
+  assert.deepEqual(log.splice(0), ['layout-2 2', 'every-2'], 'the next render compares the deps as before');
+  delete globalThis.__depsLog;
+});
+
 test('hooks added, removed or reordered mount the component fresh', async () => {
   const file = reactFile('Changed');
   const { Counter } = await file.load(counter('a'));
@@ -287,6 +320,42 @@ export function User() {
   // Vite hands the update on to the importer, which runs again with the new module.
   await user.edit(source(labels.url));
   assert.equal(container.textContent, 'BADGEsecond 1', 'the importer and the component of the edited module both refresh, with state');
+});
+
+test('a component with no name mounts fresh on an edit, and only it: its importer takes the update', async () => {
+  const nameless = reactFile('Nameless');
+  const source = (label) => `import { useState } from 'react';
+export default () => {
+  const [n, setN] = useState(0);
+  return <i onClick={() => setN(n + 1)}>{'${label} ' + n}</i>;
+};
+`;
+  const rewritten = rewrite('Nameless', source('a'));
+  assert.equal(rewritten.added, true);
+  assert.match(rewritten.code, /sign\(_c, "useState\{\[n, setN\]\(0\)\}", true\)/, 'it mounts fresh on every edit');
+  assert.match(rewritten.code, /register\(_c, "src\/Nameless\.jsx %default"\)/);
+  assert.equal(rewrite('Plain', 'export default (x) => x * 2;\n').added, false, 'a function that makes no element and calls no hook is no component');
+
+  await nameless.load(source('a'));
+  const user = reactFile('NamelessUser');
+  const page = (url) => `
+import { useState } from 'react';
+import Nameless from ${JSON.stringify(url)};
+export function Shelf() {
+  const [n, setN] = useState(0);
+  return <p><Nameless /><b onClick={() => setN(n + 1)}>{'b ' + n}</b></p>;
+}`;
+  const { Shelf } = await user.load(page(nameless.url));
+  const container = render(h(Shelf));
+  click(container.querySelector('i'));
+  click(container.querySelector('i'));
+  click(container.querySelector('b'));
+  assert.equal(container.textContent, 'a 2b 1');
+
+  await nameless.edit(source('A'), { perform: false });
+  assert.match(nameless.hot.invalidated, /cannot Fast Refresh: its export default is not a component/);
+  await user.edit(page(nameless.url));
+  assert.equal(container.textContent, 'A 0b 1', 'the new code, mounted fresh, beside a component that kept its state');
 });
 
 test('an export removed or added, or no exports at all, is not a refresh boundary', async () => {

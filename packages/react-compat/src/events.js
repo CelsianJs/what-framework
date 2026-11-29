@@ -286,8 +286,21 @@ function collect(queue, path, name, reverse, count = path.length) {
   for (let i = 0; i < count; i++) {
     const host = path[reverse ? count - i - 1 : i];
     const handler = host.vnode.props?.[name];
-    if (typeof handler === 'function') queue.push({ handler, el: host.dom });
+    if (typeof handler === 'function') queue.push({ handler, el: host.dom, down: reverse });
   }
+}
+
+// Native What's delegated handlers on the path of an event a root's listener
+// dispatches, once mixed.js installs what-core's _delegatedWalk: they run
+// where they stand on the path, between React's (run), so a native element
+// inside a React component runs before it and can stop it, as one around a
+// React component runs after it. Null in a page with no native code.
+/** @type {((e: Event, container: EventTarget, change: boolean) => NativeWalk | null) | null} */
+let nativeWalk = null;
+
+/** @internal mixed.js */
+export function _setNativeWalk(fn) {
+  nativeWalk = fn;
 }
 
 function reportHandlerError(error, el) {
@@ -298,12 +311,17 @@ function reportHandlerError(error, el) {
   }))) console.error(error);
 }
 
-function run(queue, event) {
+/** @typedef {(node: EventTarget | null) => boolean} NativeWalk */
+
+// `natives` (nativeWalk): the native handlers on the event's path, which run
+// before a bubbling handler of an element above them.
+/** @param {any[]} queue @param {any} event @param {NativeWalk | null} [natives] */
+function run(queue, event, natives = null) {
   let last = null;
-  for (const { handler, el } of queue) {
+  for (const { handler, el, down } of queue) {
     // Between onChangeCapture and onChange on the same target, React lets
     // the second handler run even if the first stopped propagation.
-    if (el !== last && event.isPropagationStopped()) break;
+    if ((el !== last && event.isPropagationStopped()) || (natives !== null && !down && natives(el))) break;
     event.currentTarget = el;
     try { handler(event); }
     catch (error) { reportHandlerError(error, el); }
@@ -312,13 +330,20 @@ function run(queue, event) {
   }
 }
 
-function dispatchSimple(e, path, capture) {
+/** @param {any} e @param {any[]} path @param {boolean} capture @param {NativeWalk | null} [natives] */
+function dispatchSimple(e, path, capture, natives = null) {
   const props = eventProps.get(e.type);
   if (props === undefined || (e.type === 'click' && e.button === 2)) return;
   const count = !capture && targetOnly.has(e.type) ? 1 : path.length;
   const queue = [];
   for (const prop of props) collect(queue, path, capture ? prop + 'Capture' : prop, capture, count);
-  if (queue.length > 0) run(queue, syntheticEvent(e, syntheticTypes[e.type] ?? e.type));
+  if (queue.length > 0) run(queue, syntheticEvent(e, syntheticTypes[e.type] ?? e.type), natives);
+}
+
+// Native onChange hears `input` and `change` both: its handlers run here only
+// where this container hears both (React's onChange listens for them together).
+function nativeChanges(e, container) {
+  return nativeWalk === null || (e.type !== 'input' && e.type !== 'change') || !installed.get(container)?.has('change') ? null : nativeWalk(e, container, true);
 }
 
 function relatedHost(target, scope) {
@@ -394,8 +419,13 @@ function dispatchCapture(e) {
 
 /** @this {Node} */
 function dispatchBubble(e) {
+  const natives = nativeWalk === null ? null : nativeWalk(e, this, false);
   const host = targetAt(e.target, this);
-  if (host === null) return;
+  if (host === null) {
+    if (natives !== null) natives(null);
+    nativeChanges(e, this)?.(null);
+    return;
+  }
   const path = hostPath(host);
   const field = controlledTarget(e, host);
   const change = [];
@@ -406,8 +436,11 @@ function dispatchBubble(e) {
   }
   const move = prepareMovement(e, path);
   try {
-    dispatchSimple(e, path, false);
-    if (change.length > 0) run(change, syntheticEvent(e, 'change'));
+    dispatchSimple(e, path, false, natives);
+    if (natives !== null) natives(null);
+    const changes = nativeChanges(e, this);
+    if (change.length > 0) run(change, syntheticEvent(e, 'change'), changes);
+    if (changes !== null) changes(null);
     if (move !== null) move();
     if (e.type === 'submit' && e.target === host.dom) runFormAction(e);
   } finally {

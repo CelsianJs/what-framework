@@ -19,7 +19,8 @@ const { mixedApp } = await import('./_helpers/mixed-app.mjs');
 const { mount, flushSync, h, getDiagnostics, clearDiagnostics } = await import('what-core');
 const { createRoot } = await import('../src/dom.js');
 const { createElement } = await import('../src/index.js');
-const { analyzeModule, SVG_ATTR_NAMES } = await import('../src/translate.js');
+const { analyzeModule, SVG_ATTR_NAMES, FOCUS_EVENTS } = await import('../src/translate.js');
+const { FOCUS_PROPS } = await import('../src/translated.js');
 const { SVG_ATTR_MAP } = await import('../src/runtime.js');
 const babel = createRequire(createRequire(import.meta.url).resolve('what-compiler'))('@babel/core');
 const pk = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -221,6 +222,47 @@ export function Deps() {
   assert.equal(out(), 'a3|a:0|ab:3');
 });
 
+// MIXED.md "What is not the same as React": a translated parent makes an
+// object it writes in its JSX again when a value it reads changes, and a
+// function once, where React makes new ones on each render of the parent.
+test('a dep a parent writes inline changes with the values it reads; a parent on what-react makes a new object each render', async () => {
+  const app = await translateApp({ 'src/App.jsx': `import { useState, useEffect } from 'react';
+export const log = [];
+export function Child({ options, onPick }) {
+  useEffect(() => { log.push('options ' + options.size); }, [options]);
+  useEffect(() => { log.push('pick'); }, [onPick]);
+  return <b className="size">{options.size}</b>;
+}
+export function Parent() {
+  const [n, setN] = useState(1);
+  const [other, setOther] = useState(0);
+  return <div>
+    <button className="n" onClick={() => setN(n + 1)}>n</button>
+    <button className="other" onClick={() => setOther(other + 1)}>{other}</button>
+    <Child options={{ size: n }} onPick={() => n} />
+  </div>;
+}
+export function ReactParent() {
+  const [other, setOther] = useState(0);
+  if (other < 0) log.push('never');
+  return <div><button className="react-other" onClick={() => setOther(other + 1)}>{other}</button><Child options={{ size: 7 }} onPick={() => 7} /></div>;
+}
+` });
+  const { Parent, ReactParent, Child, log } = await app.load('src/App.jsx');
+  assert.ok(isTranslated(Parent) && isTranslated(Child) && !isTranslated(ReactParent));
+  const el = await renderReact(Parent);
+  assert.deepEqual(log.splice(0), ['options 1', 'pick']);
+  click(el.querySelector('.other')); await settle();
+  assert.deepEqual(log.splice(0), [], 'another state of the parent makes neither again');
+  click(el.querySelector('.n')); await settle();
+  assert.deepEqual(log.splice(0), ['options 2'], 'the object is made again with the value it reads, and the function is the one it was');
+  assert.equal(el.querySelector('.size').textContent, '2');
+  const fromReact = await renderReact(ReactParent);
+  assert.deepEqual(log.splice(0), ['options 7', 'pick']);
+  click(fromReact.querySelector('.react-other')); await settle();
+  assert.deepEqual(log.splice(0), ['options 7'], 'a React render hands a new object, as React does, and a function that calls the latest');
+});
+
 test('a custom hook of the file translates with the components that call it', async () => {
   const app = await translateApp({ 'src/App.jsx': `
 import { useState, useMemo, useCallback, useEffect } from 'react';
@@ -411,6 +453,93 @@ export function Dom({ onOuter }) {
 
 test('translate mode renames the SVG props what-react writes, and no others', () => {
   assert.deepEqual(SVG_ATTR_NAMES, SVG_ATTR_MAP);
+  assert.deepEqual(FOCUS_EVENTS, FOCUS_PROPS);
+});
+
+// A wrapper that forwards its props to an element (`<div {...props} />`, an
+// icon that spreads them on <svg>) hands the element the same rules.
+const spreadSource = `import { useState, useCallback } from 'react';
+export const log = [];
+function Box({ tone, ...rest }) { return <div className={'box ' + tone} {...rest} />; }
+function Wrap(props) { return <div {...props} />; }
+function Field({ label, ...rest }) { return <label>{label}<input {...rest} /></label>; }
+function Icon(props) { return <svg viewBox="0 0 4 4"><circle cx={2} cy={2} r={1} {...props} /></svg>; }
+function Titled(props) { return <p {...props} title="own" />; }
+export function App({ onOuter }) {
+  const [n, setN] = useState(20);
+  const [shown, setShown] = useState(true);
+  const ref = useCallback((el) => { log.push('attach ' + el.tagName); return () => log.push('cleanup'); }, []);
+  return <section>
+    <button id="sp-grow" onClick={() => setN(n + 1)}>+</button>
+    <button id="sp-hide" onClick={() => setShown(false)}>h</button>
+    <Box id="sp-box" tone="plain" style={{ width: n, height: 3, opacity: 0.5, flexGrow: 2 }} />
+    <Wrap id="sp-wrap" onFocus={(e) => log.push('focus ' + e.type + ' ' + e.target.id)} onBlur={(e) => log.push('blur ' + e.type)} onClick={onOuter}><input id="sp-inner" /></Wrap>
+    {shown && <Field id="sp-field" label="L" ref={ref} />}
+    <Icon id="sp-icon" strokeWidth={n + 1} fillOpacity={0.5} />
+    <Titled id="sp-titled" title="theirs" style={{ margin: n }}>t</Titled>
+  </section>;
+}
+`;
+
+test('the props a spread hands a host element follow React\'s rules, as props written on the tag do', async () => {
+  const app = await translateApp({ 'src/App.jsx': spreadSource });
+  const { App, log } = await app.load('src/App.jsx');
+  assert.ok(isTranslated(App));
+  let handed = null;
+  const el = await renderReact(App, { onOuter: (e) => { handed = e; } });
+  const box = el.querySelector('#sp-box');
+  assert.equal(box.className, 'box plain');
+  assert.deepEqual([box.style.width, box.style.height, box.style.opacity, box.style.flexGrow], ['20px', '3px', '0.5', '2'], 'style numbers are pixels');
+  const circle = el.querySelector('circle');
+  assert.deepEqual([...circle.attributes].map((a) => a.name), ['cx', 'cy', 'r', 'id', 'stroke-width', 'fill-opacity'], 'SVG names');
+  assert.equal(circle.getAttribute('stroke-width'), '21');
+  const titled = el.querySelector('#sp-titled');
+  assert.deepEqual([titled.title, titled.style.margin, titled.textContent], ['own', '20px', 't'], 'a later attribute wins, and the children are placed');
+
+  el.querySelector('#sp-inner').focus(); await settle();
+  el.querySelector('#sp-inner').blur(); await settle();
+  assert.deepEqual(log, ['attach INPUT', 'focus focus sp-inner', 'blur blur'], 'onFocus and onBlur bubble from the children, with React\'s types');
+  click(el.querySelector('#sp-inner')); await settle();
+  assert.equal(typeof handed?.isPropagationStopped, 'function', 'a handler gets React\'s event methods');
+  assert.equal(handed.nativeEvent, handed);
+
+  click(el.querySelector('#sp-grow')); await settle();
+  assert.equal(el.querySelector('#sp-box'), box);
+  assert.equal(box.style.width, '21px', 'a live style stays live');
+  assert.equal(circle.getAttribute('stroke-width'), '22');
+  assert.equal(titled.style.margin, '21px');
+
+  click(el.querySelector('#sp-hide')); await settle();
+  assert.deepEqual(log.slice(3), ['cleanup'], 'a ref through a spread is kept as React 19 keeps it');
+});
+
+test('the server writes a spread\'s props by React\'s rules too, and hydration adopts them', async () => {
+  const ssr = await translateApp({ 'src/App.jsx': spreadSource }, { compile: { generate: 'ssr' } });
+  const client = await translateApp({ 'src/App.jsx': spreadSource }, { compile: { hydratable: true } });
+  const server = await import(path.join(pk, 'server/src/index.js'));
+  const { hydrate } = await import(path.join(pk, 'core/src/render.js'));
+  const { App } = await ssr.load('src/App.jsx');
+  const html = server.renderToHydratableString(h(App, {}));
+  assert.match(html, /<div[^>]* style="width:20px;height:3px;opacity:0\.5;flex-grow:2"/);
+  assert.match(html, /<circle cx="2" cy="2" r="1" id="sp-icon" stroke-width="21" fill-opacity="0\.5"/);
+  assert.match(html, /<p[^>]* id="sp-titled" title="own" style="margin:20px">t<\/p>/);
+  assert.doesNotMatch(html, /onfocus|focusin/i);
+  const host = container();
+  // The client render above holds the same ids: found by attribute, in this host.
+  const at = (id) => host.querySelector(`[id="${id}"]`);
+  host.innerHTML = html;
+  const box = at('sp-box');
+  assert.ok(box !== null);
+  const { App: Hydrated, log } = await client.load('src/App.jsx');
+  clearDiagnostics();
+  hydrate(h(Hydrated, {}), host);
+  await settle();
+  assert.equal(at('sp-box'), box, 'the server\'s node is adopted');
+  assert.deepEqual(getDiagnostics().events.filter((e) => e.code === 'ERR_HYDRATION_MISMATCH'), []);
+  click(at('sp-grow')); await settle();
+  assert.equal(box.style.width, '21px');
+  at('sp-inner').focus(); await settle();
+  assert.deepEqual(log.filter((l) => l.startsWith('focus')), ['focus focus sp-inner']);
 });
 
 test('errors of a translated component inside a React tree reach React\'s error boundary', async () => {

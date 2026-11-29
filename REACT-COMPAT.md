@@ -119,7 +119,11 @@ next to What's run-once renderer. what-core is not modified.
   component in it renders or runs an effect. A `<textarea>`'s children
   are its default value when it mounts; later children are not rendered, and
   an uncontrolled textarea without `defaultValue` gets the default value ''
-  when it renders again, as in React 19.
+  when it renders again, as in React 19. A controlled field's default (an
+  input's `value` attribute, a textarea's text) follows its `value`, and a
+  controlled checkbox's default is the state it mounted with, as React keeps
+  them, so `form.reset()` leaves a controlled field showing its state and a
+  `[value=…]` selector matches it.
 - **A commit runs its effects in React's phases**: insertion effects, then
   the layout phase (the DOM is in place), where each element's ref attaches
   and each component's layout effects run in one pass, children before
@@ -152,7 +156,14 @@ next to What's run-once renderer. what-core is not modified.
   keeps content that was already shown mounted and hidden while it waits,
   its refs and layout effects detached; `<Activity mode="hidden">` keeps its
   tree too, its effects all cleaned up until it shows. A boundary renders
-  its fallback in the commit that caught the error or the suspension.
+  its fallback in the commit that caught the error or the suspension. As in
+  React 19, content that resolves behind a fallback shows no sooner than
+  300 ms after a fallback last came or went (React's `FALLBACK_THROTTLE_MS`),
+  so a load that ends just after its fallback appeared does not flash and
+  boundaries that resolve close together show together; inside `act()`, and
+  in a custom renderer's legacy root, it shows at once. An update that
+  renders the boundary again in that window still shows its fallback until
+  the throttle ends (React would show the content then).
 - **`StrictMode`** checks what it renders in development as React 19's
   does: everything renders twice, and what mounts sets up, cleans up and
   sets up again. A production build carries none of it.
@@ -667,6 +678,12 @@ one React component per row is 1.29 times an all-native one (1.27 before;
   `bootstrapModules`, `onShellReady`, `onAllReady` and `onError`.
   `prerender` waits for those boundaries before returning a prelude. Aborting
   it rejects the render. Resuming a postponed prerender is unsupported.
+  As with React, every server API leaves an `<Activity mode="hidden">`'s
+  content out of the HTML (the browser renders it, hidden, as it hydrates)
+  and marks a shown one's content (`<!--&-->…<!--/&-->`) where the output
+  hydrates, and only the streams and `prerender` write `<!DOCTYPE html>`
+  before an `<html>` root: a string render leaves the doctype to the code
+  that sends it.
 - **Full-compat hydration.** `hydrateRoot` returns the root before its first
   commit. The commit adopts matching nodes, including focused fields and
   text entered before hydration. Supply the same `identifierPrefix` to the

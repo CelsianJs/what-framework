@@ -21,7 +21,7 @@ import { Fragment as WhatFragment } from 'what-core';
 import { isVNode, __DEV__ } from 'what-core/internal';
 import {
   getBridge, _getCurrentInstance, _getHookSlot, flushUpdates, _drainAll, _setHidden, _setRangeHidden, _strictMode, _componentStack, _isStuck, _vnodeOf,
-  _installBoundaries, _installHidden, rendering, OFF_LAYOUT, OFF_PASSIVE,
+  _installBoundaries, _installHidden, _installThrottle, rendering, OFF_LAYOUT, OFF_PASSIVE,
 } from './runtime.js';
 import { _installConcurrent, _beforeMutation, _snapshotClass } from './concurrent.js';
 import {
@@ -536,17 +536,56 @@ export function lazy(loader) {
 // (the runtime decides which, in handleRenderError); while hidden its refs
 // and layout effects are detached (Offscreen below).
 //
+// React's fallback throttle (FALLBACK_THROTTLE_MS): content that resolved
+// behind a fallback shows no sooner than 300 ms after a fallback last came
+// or went, any boundary's, so a load that ends just after its fallback
+// appeared does not flash, and boundaries that resolve close together show
+// together. Inside act() it shows at once, as in React, and an act() shows
+// what was waiting.
+const FALLBACK_THROTTLE_MS = 300;
+let fallbackTime = -Infinity;
+let acting = 0;
+/** @type {Set<() => void>} */
+const throttled = /* @__PURE__ */ new Set();
+const now = () => (typeof performance === 'object' ? performance.now() : Date.now());
+
+function afterThrottle(reveal) {
+  const wait = acting > 0 ? 0 : fallbackTime + FALLBACK_THROTTLE_MS - now();
+  if (wait <= 10) {
+    reveal();
+    return;
+  }
+  const run = () => {
+    if (throttled.delete(run)) reveal();
+  };
+  throttled.add(run);
+  setTimeout(run, wait);
+}
+
+function revealThrottled() {
+  for (const run of [...throttled]) run();
+}
+
 // The components below carry their statics from where they are made (a
 // marked-pure Object.assign), not from assignments at module scope, which a
 // bundler keeps whether or not the component is used.
 export const Suspense = /* @__PURE__ */ (() => {
   // Its fallback renders in the commit that suspended.
   _installBoundaries();
+  _installThrottle(afterThrottle);
   return Object.assign(function Suspense(props) {
     const inst = _getCurrentInstance();
     if (inst) inst._isSuspense = true;
     const suspended = inst != null && (inst._suspendCount ?? 0) > 0;
     const fallback = props.fallback !== undefined ? props.fallback : null;
+    // The commit its fallback comes or goes in starts the throttle.
+    if (inst != null) {
+      useInsertionEffect(() => {
+        if ((inst._fallbackShown === true) === suspended) return;
+        inst._fallbackShown = suspended;
+        fallbackTime = now();
+      }, [suspended]);
+    }
     if (suspended && inst._keepPrimary !== true) return [null, fallback];
     return [createElement(Offscreen, { hidden: suspended, mask: OFF_LAYOUT }, props.children), suspended ? fallback : null];
   }, { displayName: 'Suspense', $$typeof: REACT_SUSPENSE_TYPE });
@@ -755,9 +794,11 @@ export const Profiler = /* @__PURE__ */ Object.assign(function Profiler(props) {
 
 // React 19.2. A hidden Activity keeps its tree mounted, with its state and
 // DOM (hidden), and its effects cleaned up until it shows again (Offscreen).
+// The server renderers and hydration know it by `_activity`, without
+// importing it (and with it Offscreen) into a bundle that renders none.
 export const Activity = /* @__PURE__ */ Object.assign(function Activity(props) {
   return createElement(Offscreen, { hidden: props.mode === 'hidden', mask: OFF_LAYOUT | OFF_PASSIVE }, props.children);
-}, { displayName: 'Activity' });
+}, { displayName: 'Activity', _activity: true });
 
 // ---- cache / captureOwnerStack ----
 
@@ -777,12 +818,19 @@ export function captureOwnerStack() {
 // Runs the callback, then synchronously drains renders + effects.
 
 export function act(callback) {
-  const result = callback && callback();
-  if (result && typeof result.then === 'function') {
-    return result.then(() => { _drainAll(); });
+  acting++;
+  let result;
+  try {
+    result = callback && callback();
+  } finally {
+    if (!(result && typeof result.then === 'function')) acting--;
   }
+  if (result && typeof result.then === 'function') {
+    return result.then(() => { acting--; revealThrottled(); _drainAll(); }, (error) => { acting--; throw error; });
+  }
+  revealThrottled();
   _drainAll();
-  return { then(resolve) { _drainAll(); if (resolve) resolve(); } };
+  return { then(resolve) { revealThrottled(); _drainAll(); if (resolve) resolve(); } };
 }
 
 // ---- Component / PureComponent ----

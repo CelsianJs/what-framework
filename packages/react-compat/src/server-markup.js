@@ -10,6 +10,20 @@ export const escape = (value) => {
   const text = String(value);
   return SPECIAL.test(text) ? text.replace(/[&<>"']/g, escapeCharacter) : text;
 };
+const URL_ATTRIBUTES = new Set(['src', 'href', 'action', 'formAction', 'xlink:href']);
+// Whether a prop's name writes no attribute (a handler, a prop React keeps
+// for itself, a name that is not an attribute's), by name, as React caches
+// the names it has checked; bounded, as a page's props can be anything.
+const skipped = new Map();
+function skips(name) {
+  let skip = skipped.get(name);
+  if (skip === undefined) {
+    skip = EXCLUDED.has(name) || /^on/i.test(name) || !/^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/.test(name);
+    if (skipped.size < 1024) skipped.set(name, skip);
+  }
+  return skip;
+}
+
 export function attributes(tag, props, svg) {
   let html = '';
   for (const name in props) {
@@ -24,12 +38,11 @@ export function attributes(tag, props, svg) {
       if (css) html += ' style="' + escape(css) + '"';
       continue;
     }
-    if (name === 'children' || value == null || typeof value === 'function' || EXCLUDED.has(name)
-      || /^on/i.test(name) || !/^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/.test(name)) continue;
+    if (name === 'children' || value == null || typeof value === 'function' || skips(name)) continue;
     const attr = attrOf(name, value, tag, svg);
     if (attr === null) continue;
     const [key, text] = attr;
-    const safe = ['src', 'href', 'action', 'formAction', 'xlink:href'].includes(key)
+    const safe = URL_ATTRIBUTES.has(key)
       && /^[\u0000-\u0020]*j[\r\n\t]*a[\r\n\t]*v[\r\n\t]*a[\r\n\t]*s[\r\n\t]*c[\r\n\t]*r[\r\n\t]*i[\r\n\t]*p[\r\n\t]*t[\r\n\t]*:/i.test(String(text))
       ? "javascript:throw new Error('React has blocked a javascript: URL as a security precaution.')" : text;
     html += ' ' + key + '="' + (safe === true ? '' : escape(safe)) + '"';

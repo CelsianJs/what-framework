@@ -382,6 +382,11 @@ try {
     'packages/server',
     'packages/devtools',
     'packages/devtools-mcp',
+    // what-framework-cli depends on what-framework, whose peer is what-compiler.
+    'packages/compiler',
+    'packages/what',
+    'packages/cli',
+    'packages/mcp-server',
   ]) {
     const output = execFileSync(
       'npm',
@@ -488,6 +493,14 @@ try {
     const pluginName: string = plugins[0].name;
     void pluginName;
     void DISCOVERY_PATH;
+
+    // The packages whose root is a program (a bin) had untyped roots through
+    // 0.15.0's thirteenth round: each import here was a TS7016 under --strict.
+    import * as devtoolsServer from 'what-devtools-mcp';
+    import * as legacyServer from 'what-mcp';
+    import { minifyJS } from 'what-framework-cli';
+    const minified: string = minifyJS('const a = 1; // tail');
+    void [devtoolsServer, legacyServer, minified];
   `);
 
   execFileSync(
@@ -503,7 +516,7 @@ try {
     ],
     { cwd: consumerDir, encoding: 'utf8' },
   );
-  console.log('[publish-surface] OK: packed what-router/what-server/what-devtools/what-devtools-mcp declarations typecheck in a clean consumer.');
+  console.log('[publish-surface] OK: packed what-router/what-server/what-devtools/what-devtools-mcp/what-framework-cli/what-mcp declarations typecheck in a clean consumer.');
 } finally {
   rmSync(packedTypesDir, { recursive: true, force: true });
 }

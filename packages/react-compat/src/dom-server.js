@@ -103,6 +103,15 @@ function render(value, parent, path, env, out, request) {
     boundary(props, parent, path, env, out, request);
     return;
   }
+  if (type._activity === true) {
+    // React's: hidden content is left out (the browser renders it, hidden),
+    // and a hydratable render marks the shown content.
+    if (props.mode === 'hidden') return;
+    if (request.hydratable) appendMarkup(out, '<!--&-->');
+    render(props.children, parent, path, env, out, request);
+    if (request.hydratable) appendMarkup(out, '<!--/&-->');
+    return;
+  }
   const inst = _serverInstance(type, props, parent, path, request.prefix);
   const children = _renderOnServer(inst);
   render(children, inst, afterServerComponent(path, inst), env, out, request);
@@ -151,8 +160,14 @@ function boundary(props, parent, path, env, out, request) {
   else appendMarkup(out, markup(content));
 }
 
+// The tags checked already (React caches them too), bounded.
+const validTags = new Set();
+
 function host(tag, props, children, parent, path, env, out, request) {
-  if (!/^[A-Za-z][A-Za-z0-9:_\-.]*$/.test(tag)) throw new Error('Invalid tag: ' + tag);
+  if (!validTags.has(tag)) {
+    if (!/^[A-Za-z][A-Za-z0-9:_\-.]*$/.test(tag)) throw new Error('Invalid tag: ' + tag);
+    if (validTags.size < 1024) validTags.add(tag);
+  }
   const svg = env.svg || tag === 'svg';
   const foreign = svg || env.math || tag === 'math';
   const key = foreign || env.inert ? null : resourceKey(tag, props);
@@ -256,7 +271,8 @@ function assemble(out, request) {
   const withHead = /<\/head>/i.test(html)
     ? html.replace(/<\/head>/i, (end) => head + end)
     : html.replace(/^<html[^>]*>/i, (start) => start + '<head>' + head + '</head>');
-  return { pending: out.pending, html: '<!DOCTYPE html>' + withHead };
+  // A stream writes the document's doctype; a string render leaves it to its caller, as React's do.
+  return { pending: out.pending, html: (request.stream === null ? '' : '<!DOCTYPE html>') + withHead };
 }
 
 function shell(element, request) {

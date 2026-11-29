@@ -47,7 +47,7 @@ import {
   componentCallee, createEventHandler, getAttrName, getAttributeValue, getBindingProperty, hasEventModifiers,
   controlFlowTag, helper, helperLocals, isBindingAttribute, isComponentElement, isEventAttrName,
   isSlotAttribute, normalizeJsxText, parseEventModifiers, propKey, readSwitch, uniqueName, unsafeMarkup,
-  checkIslandProp, directiveValue, islandOptions, renderFunctionChild,
+  checkIslandProp, directiveValue, islandOptions, renderFunctionChild, hostSpreadArgument,
 } from './common.js';
 import { buildWhenCondition, isPotentiallyReactive } from './reactivity.js';
 import { findMappedJsx, isKeyedRow, islandKey, keyIndex, listSlot, liveKey, markRowItemReads, readsRowItem, rowField } from './lists.js';
@@ -387,7 +387,7 @@ function readAttributes(node, state, force = false) {
   for (const attr of attrs) {
     if (t.isJSXSpreadAttribute(attr)) {
       runtime = true;
-      entries.push({ spread: attr.argument });
+      entries.push({ spread: hostSpreadArgument(attr) });
       continue;
     }
     let name = getAttrName(attr);

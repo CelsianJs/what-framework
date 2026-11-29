@@ -4,7 +4,7 @@
 // as react-window's row, JSX for react-hot-toast from a native handler. It
 // also places React elements a React file made (a keyed list) and React
 // components that draw bare SVG in an <svg> another file renders.
-import { signal, onMount } from 'what-framework';
+import { signal } from 'what-framework';
 import styled, { ThemeProvider } from 'styled-components';
 import emotionStyled from '@emotion/styled';
 import Markdown from 'react-markdown';
@@ -43,10 +43,6 @@ function Count() {
 }
 
 export function Libraries() {
-  // react-window reads the document while it renders: it renders in the
-  // browser, once the page is there.
-  const mounted = signal(false);
-  onMount(() => mounted(true));
   return (
     <section id="libs">
       <ThemeProvider theme={{ main: theme() }}>
@@ -55,7 +51,8 @@ export function Libraries() {
       </ThemeProvider>
       <Pill id="em-pill">pill</Pill>
       <div id="md"><Markdown components={{ a: Link }}>{source()}</Markdown></div>
-      {mounted() ? <List id="rw" rowComponent={Row} rowCount={count()} rowHeight={20} rowProps={{}} style={{ height: 100, width: 200 }} /> : null}
+      {/* With defaultHeight, react-window renders its first rows on the server too (it memoizes the row it is handed). */}
+      <List id="rw" rowComponent={Row} rowCount={count()} rowHeight={20} defaultHeight={100} rowProps={{}} style={{ height: 100, width: 200 }} />
       <Toaster />
       <button id="toast-show" onClick={() => toast.custom(() => <b id="toast-jsx">custom <Count /></b>, { duration: 60000 })}>toast</button>
       <Frame id="frame"><Bars /></Frame>

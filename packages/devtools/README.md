@@ -52,6 +52,12 @@ const unsub = subscribe((event, data) => {
 });
 ```
 
+The registry holds the live signals: one made in a component goes with it
+(`signal:disposed`) when the component unmounts, unless a mounted component
+holds it then (an edited component's new version that kept it as its state).
+One made outside any component (module scope, a store) stays. A signal of an
+unmounted component that code still writes is listed again from that write.
+
 `writerEffectId` is the effect that was running when the signal was written
 (null for a write from an event handler or plain code); `causeSignalIds` and
 `causeComputedIds` are the dependencies whose change made the effect re-run.

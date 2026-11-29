@@ -117,7 +117,7 @@
 <pre><code><span class="function">Island</span>({ name: <span class="string">'CommentSection'</span>, mode: <span class="string">'visible'</span> })</code></pre>
 
           <h3 id="client-interaction"><code>client:interaction</code></h3>
-          <p>Hydrate on the first user interaction -- click, focus, hover, or touch. Nothing is fetched or executed until the user actually reaches for the widget. Perfect for accordions, tabs, or dropdown menus.</p>
+          <p>Hydrate on the first user interaction -- click, focus, hover, or touch. Nothing is fetched or executed until the user actually reaches for the widget. Perfect for accordions, tabs, or dropdown menus. An island built in the browser (a client navigation, a <code>key</code> that changed) has no server HTML to interact with, so it renders at once.</p>
 
 <pre><code><span class="function">Island</span>({ name: <span class="string">'Accordion'</span>, mode: <span class="string">'action'</span> })</code></pre>
 

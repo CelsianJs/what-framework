@@ -35,18 +35,21 @@ Features:
 
 ### `what build`
 
-Create a production build: minified JavaScript, content hashing, and gzip compression. HTML files are copied as authored.
+Create a production build: minified JavaScript, content hashing, and gzip compression.
 
 ```bash
 what build
 ```
 
 Output:
-- Minified JS and HTML
-- Content-hashed filenames for cache busting
+- Minified JS (comments, indentation and trailing whitespace removed; strings, templates and regular expressions kept as written). HTML is copied as authored.
+- Content-hashed filenames for cache busting (`main.js` becomes `main.3f2a9c1d.js`). A module whose path contains `index` keeps its name. Hashes are taken in import order, so a change to `label.js` renames it and every module that imports it.
+- The HTML pages' `src` and `href` attributes and their inline scripts' imports, and every JS module's relative imports (`./label.js`, `../lib/x.js`, `/lib/x.js`, `import('./lazy.js')`), point at the hashed names
 - Gzipped copies of all JS files
 - `manifest.json` mapping original filenames to hashed versions
 - The framework runtime under `dist/@what/` (unhashed, so app imports keep resolving)
+
+Set `hash: false` in `what.config.js` to keep the source file names.
 
 The build fails with a non-zero exit code if there is no app to build, if the
 framework runtime cannot be resolved (`npm install what-framework`), or if any

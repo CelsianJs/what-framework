@@ -9,6 +9,7 @@ import { ThemeProvider, ThemedLabel, Chip } from './theme.jsx';
 import { Panel } from './Panel.jsx';
 import { SignupForm } from './SignupForm.jsx';
 import { Libraries } from './Libraries.jsx';
+import { EventCard } from './EventCard.jsx';
 
 const n = signal(1);
 const show = signal(true);
@@ -41,6 +42,7 @@ export function Dashboard() {
       <SignupForm />
       <ul id="tags">{tags().map((t) => <Chip key={t.id} label={t.name} />)}</ul>
       <Libraries />
+      <section id="ev-outer" onClick={() => (globalThis.evLog ??= []).push('native outer')}><EventCard /></section>
     </main>
   );
 }

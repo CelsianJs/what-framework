@@ -65,8 +65,9 @@ a store, a `new Map()`) keeps its value while its own line is unchanged, so
 editing a store's action keeps the state it acts on, and the components that
 import the action are built again with the new one. A file router page edit
 replaces the page and keeps its layouts; a layout edit replaces the layout
-and keeps the page and the layouts inside it, unless a context the page can
-read has another value in the new layout. With the server rendering in
+and keeps the page and the layouts inside it, with the focus and the
+selection of a field there, unless a context the page can read has another
+value in the new layout. With the server rendering in
 development, the next request renders the new code. An instance whose output
 is one element is that element, as in production (`<Comp />` is the element,
 with no markers); one that renders more, or that a region, a list row or a
@@ -79,7 +80,8 @@ would run one again on its way up, a page's `loader` or route exports, and an
 update no module above it takes (Vite's rule). An edit that fails to compile,
 or whose new code throws while it runs or renders, shows in Vite's overlay and
 as `ERR_HOT_UPDATE_FAILED`; the page keeps the code it had, and the next save
-that works applies. Each update is an `hmr:update` event in the devtools and
+that works applies. A component's instances take an edit together: new code
+that throws for one of them is applied to none, nor to one mounted after. Each update is an `hmr:update` event in the devtools and
 in `what_events` (`types: ["hmr"]`). Nothing of it reaches a server module or
 a production build. `hot: false` turns it off: every edit then goes to Vite,
 which reloads the page.

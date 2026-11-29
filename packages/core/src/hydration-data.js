@@ -25,6 +25,9 @@
 //                 the `owned` keys
 //   errors        { [key]: { message, code? } } for resources that failed
 //   ownedErrors   { [ownerKey]: { message, code? } }
+//   caught        { [ownerPath]: { message, code? } } for the <ErrorBoundary>s
+//                 that showed their fallback for a value that failed: the
+//                 client keeps that fallback, showing that error
 //   failed        { [boundaryId]: { message, code? } } for streamed boundaries
 //                 the server could not render; their fallback stays and the
 //                 client renders them itself
@@ -47,7 +50,7 @@ let _data;
 /** @type {Set<Element> | null} */
 let _merged = null;
 
-const MAPS = ['resources', 'owned', 'owners', 'errors', 'ownedErrors', 'failed', 'islandStores', 'head', 'loaded'];
+const MAPS = ['resources', 'owned', 'owners', 'errors', 'ownedErrors', 'caught', 'failed', 'islandStores', 'head', 'loaded'];
 
 const DATA_ELEMENTS = 'script[type="application/json"]#__what_data, script[type="application/json"][data-what-data]';
 
@@ -713,6 +716,17 @@ function seedFor(key, track) {
   if (taken === undefined) return null;
   _installSeedOps();
   return 'error' in taken ? { error: _errorFromRecord(taken.error), track } : { value: taken.value, track };
+}
+
+/**
+ * @internal While hydrating: the error the server's <ErrorBoundary> rendered
+ * by `frame` showed its fallback for, when that was a value that failed
+ * (`caught`), or undefined.
+ */
+export function _caughtError(frame) {
+  if (!frame || typeof frame._ownerPath !== 'string' || frame._ownerPath[0] === UNANCHORED) return undefined;
+  const record = lookup('caught', frame._ownerPath);
+  return record === undefined ? undefined : _errorFromRecord(record);
 }
 
 /** @internal A server error record as the Error the client exposes. */

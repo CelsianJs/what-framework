@@ -25,7 +25,7 @@
  * rewrites in the dev server import this module.
  */
 
-import { _hotUpdated } from 'what-core/hot';
+import { _hotUpdated, _hotIdentity } from 'what-core/hot';
 import { _setRefresh, scheduleUpdate, flushUpdates, runInCommit, patchChildren, KIND_ELEMENT, SVG_NS, MATH_NS, MATH } from './runtime.js';
 import { createElement, memo, forwardRef } from './index.js';
 
@@ -67,6 +67,10 @@ const stranded = new Map();
 let timer = null;
 
 const active = _setRefresh({ mount, patchable, uncaught });
+// A native file that renders a React component (an island) sees it as the
+// same while only its version changes: the refresh renders it again in
+// place, and the native component keeps its state and its other islands.
+_hotIdentity((type) => familyOf.get(type));
 
 function isClass(type) {
   return typeof type === 'function' && type.prototype != null
@@ -248,10 +252,20 @@ function renderOf(type) {
   return isClass(type) ? /** @type {any} */ (createElement(type, null)).tag._compatType : type;
 }
 
-// `inst` renders `type` (a version of its component) from now on.
+// `inst` renders `type` (a version of its component) from now on. Rendering
+// another version than it did, it takes the deps of its hooks as changed,
+// as React does for a type Fast Refresh swapped: each effect runs again
+// (the last run's cleanup first) and each memo and callback is made again,
+// so an edit to their code shows; the next render compares as before.
 function track(inst, type) {
+  const was = inst.type;
   typeOf.set(inst, type);
   inst.type = renderOf(latest(type));
+  if (inst.type !== was && inst.hooks !== null) {
+    // A slot with deps is a memo's, a callback's or an effect's (hooks.js);
+    // undefined deps change, as a dropped effect's do (runtime.js dropEntries).
+    for (const slot of inst.hooks) if (slot !== undefined && slot.init === true && 'deps' in slot) slot.deps = undefined;
+  }
 }
 
 // =====================================================================

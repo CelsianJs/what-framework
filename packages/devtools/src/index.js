@@ -46,6 +46,8 @@ export function getDiagnostics(opts) {
 const signals = new Map();    // id → { id, name, ref, rev, createdAt, internal, componentId }
 const effects = new Map();    // id → { id, name, node, kind, depSignalIds, depComputedIds, runCount, lastRunAt, causes, componentId }
 const components = new Map(); // id → { id, name, element, mountedAt, parentId }
+// The signals each mounted component holds, so its unmount drops them (dropSignalsOf).
+const signalsOf = new Map();  // component id → Set of signal entries
 
 function sourceOf(handle, rawName = '', fallback = '') {
   if (typeof rawName !== 'string') rawName = '';
@@ -126,12 +128,6 @@ function asyncState(node) {
 }
 
 function trackRecord(type, subject, state) {
-  if (type === 'hmr:update') {
-    // A signal an instance's new version kept is that instance's from now on.
-    for (const entry of signals.values()) {
-      if (entry.componentId !== null && !components.has(entry.componentId)) entry.componentId = componentOf(entry.ref);
-    }
-  }
   if (type === 'action' || type === 'hmr:update') {
     emit(type, state);
     return;
@@ -385,13 +381,41 @@ export function registerSignal(sig, name) {
     rev: 0,
     createdAt: Date.now(),
     internal: false,
-    componentId: componentOf(sig),
+    componentId: null,
   };
   Object.assign(entry, { descriptor: descriptor(entry) });
   signals.set(id, entry);
+  holdSignal(entry, componentOf(sig));
   sig._devId = id;
   emit('signal:created', { ...descriptor(entry), componentId: entry.componentId });
   return id;
+}
+
+// A signal made in a component is listed for as long as a mounted component
+// holds it: the one that made it, or the new version of it that a hot update
+// gave its state to. One made outside any component (module scope, a store)
+// is listed for good.
+function holdSignal(entry, id) {
+  entry.componentId = id;
+  if (id === null) return;
+  let held = signalsOf.get(id);
+  if (held === undefined) signalsOf.set(id, held = new Set());
+  held.add(entry);
+}
+
+function dropSignalsOf(id) {
+  const held = signalsOf.get(id);
+  if (held === undefined) return;
+  signalsOf.delete(id);
+  for (const entry of held) {
+    const now = componentOf(entry.ref);
+    if (now !== null && now !== id && components.has(now)) {
+      holdSignal(entry, now);
+      continue;
+    }
+    signals.delete(entry.id);
+    emit('signal:disposed', descriptor(entry));
+  }
 }
 
 /**
@@ -401,6 +425,9 @@ export function registerSignal(sig, name) {
  */
 export function notifySignalUpdate(sig, next, prev) {
   if (!installed) return;
+  // A signal of an unmounted component that something still writes (code
+  // that kept it, a store it was handed to) is listed again.
+  if (sig._devId != null && !signals.has(sig._devId)) relist(sig);
   const id = signalIdOf(sig);
   if (id == null) return;
   const entry = signals.get(id);
@@ -410,6 +437,16 @@ export function notifySignalUpdate(sig, next, prev) {
   const writerEffectId = writer?._devId != null && effects.has(writer._devId) ? writer._devId : null;
   if (causes.armed) causes.write(sig, writer);
   emit('signal:updated', { ...descriptor(entry), value: next, prev, rev: entry.rev, writerEffectId });
+}
+
+function relist(sig) {
+  const id = sig._devId;
+  const entry = { id, ...sourceOf(sig, sig._debugName, `signal_${id}`), ref: sig, rev: 0, createdAt: Date.now(), internal: false, componentId: null };
+  Object.assign(entry, { descriptor: descriptor(entry) });
+  signals.set(id, entry);
+  const holder = componentOf(sig);
+  holdSignal(entry, holder !== null && components.has(holder) ? holder : null);
+  emit('signal:created', { ...descriptor(entry), componentId: entry.componentId });
 }
 
 /**
@@ -422,6 +459,7 @@ export function unregisterSignal(sig) {
   const entry = signals.get(id);
   if (!entry) return;
   signals.delete(id);
+  signalsOf.get(entry.componentId)?.delete(entry);
   emit('signal:disposed', descriptor(entry));
 }
 
@@ -599,6 +637,7 @@ export function unregisterComponent(id) {
   const entry = components.get(id);
   components.delete(id);
   if (entry) emit('component:unmounted', descriptor(entry));
+  dropSignalsOf(id);
 }
 
 /**

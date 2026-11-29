@@ -301,18 +301,20 @@ export function useContext(context) {
 // so `value={{ user: user(), setUser }}` is one object for all of them until
 // `user` changes. A value that is not live (a signal handed over as it is,
 // `value={theme}`; a constant; an h() call's argument) is stored as it is and
-// costs no effect.
+// costs no effect. A function is a value like any other: a signal handed
+// over through a store (`value={store.theme}`, a live prop too) is what the
+// readers get, and they call it; it is never called to make the value.
 
 export function createContext(defaultValue) {
   function context(props) {
     const ctx = getCtx('Context.Provider');
     const values = ctx.context || (ctx.context = new Map());
     const current = values.get(context);
-    if (current !== undefined) current.set(props.value);
+    if (current !== undefined) provide(current, props.value);
     else {
       const held = signal(props.value);
       values.set(context, held);
-      if (_isLiveProp(props, 'value')) effect(() => held.set(props.value), __DEV__ ? { name: 'context value' } : undefined);
+      if (_isLiveProp(props, 'value')) effect(() => provide(held, props.value), __DEV__ ? { name: 'context value' } : undefined);
     }
     return props.children;
   }
@@ -328,6 +330,12 @@ export function createContext(defaultValue) {
   // compiled children must not be built during this call. See createComponent.
   context._deferChildren = true;
   return context;
+}
+
+// `set()` calls a function as an updater: a function value is stored as one
+// that returns it.
+function provide(held, value) {
+  held.set(typeof value === 'function' ? () => value : value);
 }
 
 // --- useReducer ---

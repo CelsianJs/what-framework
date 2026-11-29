@@ -46,8 +46,10 @@ export function createRoot(container) {
 // ---- hydrateRoot ----
 let clientIds = 0;
 
+// A server render's instances carry the render's own prefix (runtime.js
+// _serverInstance) and take the server's ids.
 function prefixedId(inst) {
-  if (claim !== null) return '';
+  if (claim !== null || inst._server === true) return '';
   for (let p = inst; p != null; p = p.parent) {
     if (p._idPrefix !== undefined) return '_' + p._idPrefix + 'r_' + (clientIds++).toString(32) + '_';
   }

@@ -36,7 +36,7 @@ import {
   renderTracked, renderBatch, runInCommit, flushUpdates, _flushPendingPassive, newInstance,
   flatten, flatIds, flatLists, kindOf, idOf, slotOf, canPatch, onlyText,
   dirtyQueue, committing, rendering, renderSeq, claim, RE_RENDER_LIMIT, tooManyReRenders,
-  KIND_ELEMENT, KIND_COMPONENT, KIND_PORTAL, NO_RNODES, TEXTAREA_KIDS,
+  KIND_ELEMENT, KIND_COMPONENT, KIND_PORTAL, NO_RNODES, TEXTAREA_KIDS, nativeType,
 } from './runtime.js';
 import { __DEV__ } from 'what-core/internal';
 
@@ -482,7 +482,7 @@ function visit(p, owner, v, kind, rn, found) {
     const type = typeof tag === 'function' && tag._compatType ? tag._compatType : tag;
     // A native component builds and updates its DOM as it renders (mixed.js):
     // the commit renders it, and what it places.
-    if (type._whatNative !== undefined) return;
+    if (nativeType(type) !== undefined) return;
     if (rn === undefined) {
       const inst = newInstance(type, props, v.key ?? null, owner, null, null, false);
       inst._wipNew = p.id;

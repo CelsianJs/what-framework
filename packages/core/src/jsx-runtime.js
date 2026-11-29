@@ -23,9 +23,10 @@ export function jsx(type, props, key) {
       else rest[name] = props[name];
     }
   }
-  // A function that is not a signal is not a row's key but a prop, as h()
-  // treats it: <For key={(item) => item.id}>.
-  if (typeof k === 'function' && k._signal !== true) {
+  // A function that takes an argument is not the vnode's key but a prop,
+  // as h() treats it: <For key={(item) => item.id}>. A signal or a getter
+  // (`() => doc().id`) is the key.
+  if (typeof k === 'function' && k._signal !== true && k.length > 0) {
     rest.key = k;
     k = undefined;
   }

@@ -7,7 +7,7 @@ import * as What from 'what-react';
 import * as WhatDOM from 'what-react/dom';
 import * as WhatServer from 'what-react/dom/server';
 import { installDOM } from '../../test-utils/dom.js';
-import { markupScene, resourceScene } from '../../packages/react-compat/test/_helpers/rserver-corpus.mjs';
+import { markupScene, resourceScene, activityScene, documentScene } from '../../packages/react-compat/test/_helpers/rserver-corpus.mjs';
 
 installDOM();
 
@@ -54,4 +54,20 @@ test('deep array paths keep their React 19 ids when they outgrow the numeric pat
     return child;
   }
   assert.equal(WhatServer.renderToString(scene(What)), Server.renderToString(scene(React)));
+});
+
+test('<Activity> and a whole document match React 19 in every server API', async () => {
+  const { PassThrough } = await import('node:stream');
+  const piped = (Api, element) => new Promise((resolve, reject) => {
+    let html = '';
+    const dest = new PassThrough();
+    dest.on('data', (chunk) => { html += chunk; });
+    dest.on('end', () => resolve(html));
+    const stream = Api.renderToPipeableStream(element, { onAllReady: () => stream.pipe(dest), onError: reject });
+  });
+  for (const scene of [activityScene, documentScene]) {
+    assert.equal(WhatServer.renderToString(scene(What)), Server.renderToString(scene(React)));
+    assert.equal(WhatServer.renderToStaticMarkup(scene(What)), Server.renderToStaticMarkup(scene(React)));
+    assert.equal(await piped(WhatServer, scene(What)), await piped(Server, scene(React)));
+  }
 });

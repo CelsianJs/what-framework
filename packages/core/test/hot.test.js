@@ -12,7 +12,7 @@ installDOM();
 
 const core = await import('../src/index.js');
 const { h, mount, hydrate, signal, flushSync, onMount, onCleanup, createContext, useContext, ErrorBoundary, getDiagnostics, clearDiagnostics } = core;
-const { _$hot } = await import('../src/hot.js');
+const { _$hot, _hotIdentity } = await import('../src/hot.js');
 const { _$createComponent, insert } = await import('../src/render.js');
 const { __resetHydrationData } = await import('../src/hydration-data.js');
 const server = await import('../../server/src/index.js');
@@ -442,6 +442,43 @@ describe('module-scope values and exports', () => {
     assert.equal(document.querySelector('.counter').textContent, 'one');
     client.update('/Counter.jsx', version('two'));
     assert.equal(document.querySelector('.counter').textContent, 'two');
+  });
+});
+
+describe('a component another runtime refreshes', () => {
+  // what-react's Fast Refresh knows a React component across its versions by
+  // its family (refresh.js), and renders its instances again itself.
+  it('is compared by what that runtime knows it by: its new version does not build the component that renders it again', () => {
+    const family = {};
+    _hotIdentity((fn) => fn.family);
+    try {
+      const client = hotClient();
+      const foreign = (label) => Object.assign(() => h('i', null, label), { family });
+      const version = (child) => (hot) => {
+        const ctx = _$hot(hot, 1, hot.ownerPath);
+        hot.accept(ctx.accept);
+        function Page() {
+          const n = signal(0, 'n');
+          return h('p', { class: 'page', onclick: () => n(n() + 1) }, () => `page ${n()} `, h(child));
+        }
+        ctx.component('Page', Page, 'same', () => [child]);
+        ctx.done([]);
+        return { default: Page };
+      };
+      const { default: Page } = client.load('/Page.jsx', version(foreign('a')));
+      mount(h(Page), '#app');
+      const page = document.querySelector('.page');
+      click(page);
+      client.update('/Page.jsx', version(foreign('b')));
+      assert.equal(document.querySelector('.page'), page, 'the same element, not built again');
+      assert.equal(page.textContent, 'page 1 a', 'its state and what it shows kept: rendering the new version is the other runtime\'s');
+      // A component no runtime knows is compared by itself.
+      client.update('/Page.jsx', version(() => h('i', null, 'c')));
+      assert.notEqual(document.querySelector('.page'), page, 'built again');
+      assert.equal(document.querySelector('.page').textContent, 'page 0 c');
+    } finally {
+      _hotIdentity(() => undefined);
+    }
   });
 });
 

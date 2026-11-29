@@ -88,6 +88,9 @@ export function createRenderContext(loaderData, { signal, request, response: giv
     loaderData,
     resources: new Map(),
     owned: new Map(),
+    // The error records of the <ErrorBoundary>s that showed their fallback
+    // for a value that failed, by the boundary's owner path (stream.js).
+    caught: new Map(),
     islandStores: new Map(),
     signal: controller.signal,
     request,
@@ -174,12 +177,18 @@ export function errorRecord(error) {
  * hydration-data.js). With `sent`, only entries not in it are included and
  * they are added to it, so a stream sends each value once. `owners` names the
  * component behind each owner path that has a keyless value, which the client
- * checks before it adopts one.
+ * checks before it adopts one. `caught` holds what the error boundaries that
+ * showed their fallback for a failed value caught.
  */
 export function resourcePayload(ctx, sent) {
   const out = {};
   collect(ctx.resources, 'resources', 'errors', out, sent, false);
   collect(ctx.owned, 'owned', 'ownedErrors', out, sent, true);
+  for (const [path, record] of ctx.caught) {
+    if (sent && sent.has(record)) continue;
+    if (sent) sent.add(record);
+    (out.caught ||= {})[path] = record;
+  }
   return out;
 }
 

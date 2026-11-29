@@ -4,7 +4,7 @@
 // Commands: dev, build, preview, generate
 
 import { existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, statSync, copyFileSync, realpathSync } from 'fs';
-import { join, resolve, relative, extname, normalize, sep } from 'path';
+import { join, resolve, relative, extname, normalize, sep, posix } from 'path';
 import { createServer } from 'http';
 import { spawn } from 'child_process';
 import { createRequire } from 'module';
@@ -574,7 +574,6 @@ async function build() {
   const config = await loadConfigAsync();
   const outDir = join(cwd, config.outDir || 'dist');
   const useHash = config.hash !== false;
-  const hashManifest = {};
 
   console.log('\n  what build\n');
   if (useHash) console.log('  Hash:    Enabled (cache busting)\n');
@@ -601,44 +600,35 @@ async function build() {
   let totalSize = 0;
   let gzipSize = 0;
 
+  // App modules by their path under src/, written with '/'.
+  const modules = new Map();
+  for (const file of files) {
+    const ext = extname(file);
+    if (ext === '.js' || ext === '.mjs') modules.set(srcPath(srcDir, file), minifyJS(transformImports(readFileSync(file, 'utf-8'))));
+  }
+  const hashed = useHash ? hashModules(modules) : new Map();
+
   for (const file of files) {
     const rel = relative(srcDir, file);
-    const ext = extname(file);
-    let outPath = join(outDir, rel);
+    const key = srcPath(srcDir, file);
+    const outPath = join(outDir, rel);
 
     mkdirSync(join(outDir, relative(srcDir, join(file, '..'))), { recursive: true });
 
-    if (ext === '.js' || ext === '.mjs') {
-      let code = readFileSync(file, 'utf-8');
-      code = transformImports(code);
-      code = minifyJS(code);
-
-      // Add content hash to filename
-      if (useHash && !rel.includes('index')) {
-        const hash = contentHash(code);
-        const hashedName = addHash(rel, hash);
-        outPath = join(outDir, hashedName);
-        hashManifest[rel] = hashedName;
-      }
-
-      writeFileSync(outPath, code);
+    if (modules.has(key)) {
+      const code = modules.get(key);
+      const modulePath = hashed.has(key) ? join(outDir, hashed.get(key)) : outPath;
+      writeFileSync(modulePath, code);
       totalSize += code.length;
 
-      // Create gzipped version
       const gzipped = gzipSync(code);
-      writeFileSync(outPath + '.gz', gzipped);
+      writeFileSync(modulePath + '.gz', gzipped);
       gzipSize += gzipped.length;
-    } else if (ext === '.html') {
+    } else if (extname(file) === '.html') {
       // Written as authored: whitespace inside an attribute value, a <pre> or a
-      // <textarea>, or between inline elements, is content.
-      let html = readFileSync(file, 'utf-8');
-
-      // Replace references with hashed versions
-      if (useHash) {
-        for (const [original, hashed] of Object.entries(hashManifest)) {
-          html = html.replace(new RegExp(original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), hashed);
-        }
-      }
+      // <textarea>, or between inline elements, is content. Only the references
+      // to hashed modules change.
+      const html = rewriteHtmlReferences(readFileSync(file, 'utf-8'), key, hashed);
       writeFileSync(outPath, html);
       totalSize += html.length;
     } else {
@@ -680,10 +670,10 @@ async function build() {
   }
 
   // Write manifest for production use
-  if (useHash && Object.keys(hashManifest).length > 0) {
+  if (hashed.size > 0) {
     writeFileSync(
       join(outDir, 'manifest.json'),
-      JSON.stringify(hashManifest, null, 2)
+      JSON.stringify(Object.fromEntries(hashed), null, 2)
     );
   }
 
@@ -691,7 +681,7 @@ async function build() {
   console.log(`  Size:    ${formatSize(totalSize)} (${formatSize(gzipSize)} gzip)`);
   console.log(`  Files:   ${files.length}`);
   if (useHash) {
-    console.log(`  Hashed:  ${Object.keys(hashManifest).length} files`);
+    console.log(`  Hashed:  ${hashed.size} files`);
   }
   console.log();
 }
@@ -1181,7 +1171,7 @@ const IMPORT_MAP = {
   'what/server': '/@what/server.js',
 };
 
-const SPECIFIER_RE = /(from\s*|import\s*\(\s*)(['"])([^'"]+)\2/g;
+const SPECIFIER_RE = /(from\s*|import\s*\(\s*|import\s*)(['"])([^'"]+)\2/g;
 
 // Own entries only: a name from the URL (`/@what/__proto__`) must not reach
 // what an object inherits.
@@ -1252,9 +1242,10 @@ function findBareSpecifiers(dir) {
   return found;
 }
 
-// Lightweight minification: drop comments, each line's leading whitespace and
-// empty lines, outside strings, template literals and regular expressions,
-// whose text is kept as written (a `/*` in a string, a template's indentation).
+// Lightweight minification: drop comments, each line's leading and trailing
+// whitespace and empty lines, outside strings, template literals and regular
+// expressions, whose text is kept as written (a `/*` in a string, a template's
+// indentation). One pass, linear in the size of the code.
 // With `templateText` false, a template literal keeps only its delimiters and
 // `${…}` code, so a scan for import statements does not read the code examples
 // the error catalogue keeps in templates.
@@ -1263,24 +1254,64 @@ function minifyJS(code, templateText = true) {
   // and is a division after anything else (a name, a number, `)`, `]`).
   const REGEX_AFTER = '(,=:[!&|?{};+-*%<>~^';
   const REGEX_AFTER_WORD = ['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void', 'throw', 'instanceof', 'yield', 'await'];
+  // The `)` closing one of these statements' heads ends no expression, so a `/`
+  // after it starts a regular expression: `if (ok) /re/.test(s)`.
+  const HEAD_WORDS = ['if', 'while', 'for', 'with'];
   const WORD_CHAR = /[\w$]/;
+  // Code holding no character the scan stops at, copied as one run.
+  const PLAIN_RUN = /[^\n/'"`(){}]+/y;
+  const SPACE = /[ \t\r]/;
   let out = '';
+  // Whitespace after the last token: written only when another token follows
+  // on its line, so a line's trailing whitespace never reaches `out`.
+  let space = '';
+  let lastOut = '';
   let prev = '';
   let word = '';
+  // Whether `word` can be a keyword: it is no property name (`obj.return`).
+  let keyword = false;
+  let headClosed = false;
   let gap = false;
   let lineStart = true;
   // One entry per open `${`: the depth of braces opened inside it.
   const templates = [];
+  // One entry per open `(`: whether it opens a statement head.
+  const parens = [];
   const n = code.length;
   let i = 0;
 
-  const emit = (text, last) => {
+  const write = (text) => {
+    if (space !== '') {
+      out += space;
+      space = '';
+    }
     out += text;
-    if (text.length === 1 && WORD_CHAR.test(text)) word = gap || !WORD_CHAR.test(prev) ? text : word + text;
-    else word = '';
-    prev = last;
+    lastOut = text[text.length - 1];
+  };
+  const newline = () => {
+    space = '';
+    if (out !== '' && lastOut !== '\n') write('\n');
+    lineStart = true;
+  };
+  // Writes a token or a run of code, and notes the name or keyword it ends with.
+  const emit = (text) => {
+    write(text);
+    let start = text.length;
+    while (start > 0 && WORD_CHAR.test(text[start - 1])) start--;
+    if (start === text.length) {
+      word = '';
+    } else if (start > 0 || gap || !WORD_CHAR.test(prev)) {
+      let before = start;
+      while (before > 0 && SPACE.test(text[before - 1])) before--;
+      keyword = (before > 0 ? text[before - 1] : prev) !== '.';
+      word = start > 0 ? text.slice(start) : text;
+    } else {
+      word += text;
+    }
+    prev = text[text.length - 1];
     gap = false;
     lineStart = false;
+    headClosed = false;
   };
   // Copies a template literal from `i` (just after a backtick or a `}` closing
   // `${`) to its end or its next `${`.
@@ -1288,10 +1319,10 @@ function minifyJS(code, templateText = true) {
     let j = i;
     while (j < n && code[j] !== '`' && !(code[j] === '$' && code[j + 1] === '{')) j += code[j] === '\\' ? 2 : 1;
     if (code[j] === '`') {
-      emit(templateText ? code.slice(i, j + 1) : '`', '`');
+      emit(templateText ? code.slice(i, j + 1) : '`');
       i = j + 1;
     } else {
-      emit(templateText ? code.slice(i, j + 2) : '${', '{');
+      emit(templateText ? code.slice(i, j + 2) : '${');
       templates.push(0);
       i = j + 2;
     }
@@ -1301,9 +1332,7 @@ function minifyJS(code, templateText = true) {
     const c = code[i];
     if (lineStart && (c === ' ' || c === '\t' || c === '\r' || c === '\n')) { i++; continue; }
     if (c === '\n') {
-      out = out.replace(/[ \t\r]+$/, '');
-      if (out !== '' && !out.endsWith('\n')) out += '\n';
-      lineStart = true;
+      newline();
       gap = true;
       i++;
       continue;
@@ -1315,11 +1344,12 @@ function minifyJS(code, templateText = true) {
     if (c === '/' && code[i + 1] === '*') {
       const close = code.indexOf('*/', i + 2);
       const end = close === -1 ? n : close + 2;
+      const next = code[end] ?? '';
       if (code.slice(i, end).includes('\n')) {
-        if (out !== '' && !out.endsWith('\n')) out += '\n';
-        lineStart = true;
-      } else if (WORD_CHAR.test(prev) && WORD_CHAR.test(code[end] ?? '')) {
-        out += ' ';
+        newline();
+      } else if ((WORD_CHAR.test(prev) && WORD_CHAR.test(next)) || (prev === next && (prev === '+' || prev === '-'))) {
+        // `a/**/b` is two names and `a/**/-/**/-b` two minuses: kept apart.
+        space += ' ';
       }
       i = end;
       continue;
@@ -1327,17 +1357,17 @@ function minifyJS(code, templateText = true) {
     if (c === "'" || c === '"') {
       let j = i + 1;
       while (j < n && code[j] !== c && code[j] !== '\n') j += code[j] === '\\' ? 2 : 1;
-      emit(code.slice(i, j + 1), c);
+      emit(code.slice(i, j + 1));
       i = j + 1;
       continue;
     }
     if (c === '`') {
       i++;
-      out += '`';
+      write('`');
       template();
       continue;
     }
-    if (c === '/' && (prev === '' || REGEX_AFTER.includes(prev) || REGEX_AFTER_WORD.includes(word))) {
+    if (c === '/' && (prev === '' || REGEX_AFTER.includes(prev) || headClosed || (keyword && REGEX_AFTER_WORD.includes(word)))) {
       let j = i + 1;
       let inClass = false;
       while (j < n && code[j] !== '\n' && (inClass || code[j] !== '/')) {
@@ -1347,7 +1377,7 @@ function minifyJS(code, templateText = true) {
         j++;
       }
       if (code[j] === '/') {
-        emit(code.slice(i, j + 1), '/');
+        emit(code.slice(i, j + 1));
         i = j + 1;
         continue;
       }
@@ -1357,20 +1387,29 @@ function minifyJS(code, templateText = true) {
       if (c === '}' && templates[top] === 0) {
         templates.pop();
         i++;
-        out += '}';
+        write('}');
         template();
         continue;
       }
       templates[top] += c === '{' ? 1 : -1;
     }
-    if (c === ' ' || c === '\t' || c === '\r') {
-      out += c;
-      gap = true;
+    if (c === '(' || c === ')' || c === '{' || c === '}' || c === '/') {
+      if (c === '(') parens.push(keyword && HEAD_WORDS.includes(word));
+      emit(c);
+      if (c === ')') headClosed = parens.pop() === true;
       i++;
       continue;
     }
-    emit(c, c);
-    i++;
+    PLAIN_RUN.lastIndex = i;
+    PLAIN_RUN.test(code);
+    let end = PLAIN_RUN.lastIndex;
+    while (end > i && SPACE.test(code[end - 1])) end--;
+    if (end > i) emit(code.slice(i, end));
+    if (end < PLAIN_RUN.lastIndex) {
+      space += code.slice(end, PLAIN_RUN.lastIndex);
+      gap = true;
+    }
+    i = PLAIN_RUN.lastIndex;
   }
   return out.trim();
 }
@@ -1383,6 +1422,119 @@ function addHash(filename, hash) {
   const ext = extname(filename);
   const base = filename.slice(0, -ext.length);
   return `${base}.${hash}${ext}`;
+}
+
+function srcPath(srcDir, file) {
+  return relative(srcDir, file).split(sep).join('/');
+}
+
+// Gives each app module its content-hashed name, in dependency order: a
+// module's imports of other app modules are rewritten to their hashed names
+// before its own hash is taken, so a changed module renames every module that
+// imports it and a page never loads a stale copy. Modules that import each
+// other share one hash over all their code. `modules` maps a module's src/
+// path to its code and receives the rewritten code; the result maps each
+// hashed module's src/ path to its hashed one. A module whose path holds
+// "index" keeps its name.
+function hashModules(modules) {
+  const hashed = new Map();
+  const imports = new Map();
+  for (const [file, code] of modules) {
+    const targets = new Set();
+    for (const [, , , spec] of code.matchAll(SPECIFIER_RE)) {
+      const target = referencedFile(file, spec, false);
+      if (target !== null && modules.has(target)) targets.add(target);
+    }
+    imports.set(file, [...targets]);
+  }
+  const rename = (file) => modules.set(file, rewriteModuleReferences(modules.get(file), file, hashed));
+  for (const group of importOrder(imports)) {
+    group.forEach(rename);
+    const cycle = group.length > 1 || imports.get(group[0]).includes(group[0]);
+    const shared = cycle ? group.map((file) => `${file}\0${modules.get(file)}`).join('\0') : '';
+    for (const file of group) {
+      if (file.includes('index')) continue;
+      hashed.set(file, addHash(file, contentHash(cycle ? `${file}\0${shared}` : modules.get(file))));
+    }
+    if (cycle) group.forEach(rename);
+  }
+  return hashed;
+}
+
+// The modules' strongly connected components (Tarjan), each sorted, every
+// component after the components it imports.
+function importOrder(imports) {
+  const order = [];
+  const index = new Map();
+  const low = new Map();
+  const stack = [];
+  const onStack = new Set();
+  const visit = (file) => {
+    index.set(file, index.size);
+    low.set(file, index.get(file));
+    stack.push(file);
+    onStack.add(file);
+    for (const target of imports.get(file)) {
+      if (!index.has(target)) {
+        visit(target);
+        low.set(file, Math.min(low.get(file), low.get(target)));
+      } else if (onStack.has(target)) {
+        low.set(file, Math.min(low.get(file), index.get(target)));
+      }
+    }
+    if (low.get(file) !== index.get(file)) return;
+    const group = [];
+    let member;
+    do {
+      member = stack.pop();
+      onStack.delete(member);
+      group.push(member);
+    } while (member !== file);
+    order.push(group.sort());
+  };
+  for (const file of [...imports.keys()].sort()) if (!index.has(file)) visit(file);
+  return order;
+}
+
+// The app file a reference from `from` names, as its src/ path, or null. A
+// module specifier names a file when it starts with './', '../' or '/'; an
+// HTML URL also does as a bare path ('main.js').
+function referencedFile(from, ref, bareIsPath) {
+  const path = ref.replace(/[?#][\s\S]*$/, '');
+  if (path.startsWith('//') || /^[a-z][a-z\d+.-]*:/i.test(path)) return null;
+  if (path.startsWith('/')) return posix.normalize(path.slice(1));
+  if (!bareIsPath && !/^\.\.?\//.test(path)) return null;
+  const file = posix.join(posix.dirname(from), path);
+  return file.startsWith('../') ? null : file;
+}
+
+// `ref` with its file name replaced by the hashed one; its directory part,
+// query and fragment are kept as written.
+function hashedReference(ref, hashedFile) {
+  const cut = ref.search(/[?#]/);
+  const path = cut === -1 ? ref : ref.slice(0, cut);
+  return path.slice(0, path.lastIndexOf('/') + 1) + posix.basename(hashedFile) + ref.slice(path.length);
+}
+
+function rewriteModuleReferences(code, from, hashed) {
+  return code.replace(SPECIFIER_RE, (match, prefix, quote, spec) => {
+    const target = referencedFile(from, spec, false);
+    return target !== null && hashed.has(target) ? `${prefix}${quote}${hashedReference(spec, hashed.get(target))}${quote}` : match;
+  });
+}
+
+// Points a page's src and href attributes, and its inline scripts' imports,
+// at the hashed modules.
+function rewriteHtmlReferences(html, from, hashed) {
+  if (hashed.size === 0) return html;
+  return html
+    .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi, (match, open, body, close) => open + rewriteModuleReferences(body, from, hashed) + close)
+    .replace(/(\s(?:src|href)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi, (match, attr, double, single, bare) => {
+      const ref = double ?? single ?? bare;
+      const quote = double !== undefined ? '"' : single !== undefined ? "'" : '';
+      const target = referencedFile(from, ref, true);
+      return target !== null && hashed.has(target) ? `${attr}${quote}${hashedReference(ref, hashed.get(target))}${quote}` : match;
+    });
 }
 
 // Copies the framework runtime into the output. Runtime files are NOT

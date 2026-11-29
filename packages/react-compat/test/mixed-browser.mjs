@@ -94,7 +94,7 @@ async function startSsr() {
         const { render } = await vite.ssrLoadModule('/src/entry-server.jsx');
         // The server's elements, noted before the client entry runs: hydration
         // adopts them (hydrate.js).
-        const note = '<script>window.__server = { ob: document.getElementById("ob"), kid: document.getElementById("kid"), counter: document.getElementById("counter"), main: document.getElementById("main").querySelectorAll("*").length, label: document.getElementById("label"), rowA: document.querySelector("#rows [data-row=a]"), rowInput: document.querySelector("#rows [data-row=a] input"), mdLink: document.querySelector("#md a"), late: document.getElementById("late-card"), bar: document.getElementById("bar"), path2: document.getElementById("path2"), scBtn: document.getElementById("sc-btn") }; document.querySelector("#rows [data-row=a] input").focus(); document.querySelector("#rows [data-row=a] input").value = "typed early";</script>';
+        const note = '<script>window.__server = { ob: document.getElementById("ob"), kid: document.getElementById("kid"), counter: document.getElementById("counter"), main: document.getElementById("main").querySelectorAll("*").length, label: document.getElementById("label"), rowA: document.querySelector("#rows [data-row=a]"), rowInput: document.querySelector("#rows [data-row=a] input"), mdLink: document.querySelector("#md a"), late: document.getElementById("late-card"), bar: document.getElementById("bar"), path2: document.getElementById("path2"), scBtn: document.getElementById("sc-btn"), rwRow: document.querySelector("#rw .rw-row") }; document.querySelector("#rows [data-row=a] input").focus(); document.querySelector("#rows [data-row=a] input").value = "typed early";</script>';
         const shell = '<!doctype html><html><head></head><body><div id="main">' + render() + '</div>' + note + '<script type="module" src="/src/entry-client.jsx"></script></body></html>';
         res.setHeader('content-type', 'text/html');
         res.end(await vite.transformIndexHtml(req.url, shell));
@@ -140,6 +140,7 @@ try {
       assert.match(html, /<span id="inner">theme:light c0<\/span>/, 'and into a React island inside it');
       assert.match(html, /class="recharts-wrapper"/, 'recharts renders its sized wrapper (its SVG waits for layout, as with React)');
       assert.match(html, /<!--\[\]--><li>a:0<\/li><!--\/\[\]--><!--\[\]--><li>b:0<\/li><!--\/\[\]-->/, 'React rows of a native keyed list, each bracketed');
+      assert.deepEqual([...html.matchAll(/class="rw-row" data-index="(\d+)">row \d+</g)].map((m) => m[1]), ['0', '1', '2', '3', '4', '5', '6', '7'], "react-window's rows, a native component it memoizes, as React DOM renders them");
     });
     await page.goto(server.url);
   } else if (dev) {
@@ -203,11 +204,11 @@ try {
     // Adopted only with a what-core that walks a range of nodes (hydrate.js claimNative).
     console.log(`info a native component a React file renders (#counter): ${adopted.counter ? 'adopted' : 'built again'}`);
     const kept = await page.evaluate(() => {
-      const now = { label: document.getElementById('label'), rowA: document.querySelector('#rows [data-row=a]'), rowInput: document.querySelector('#rows [data-row=a] input'), mdLink: document.querySelector('#md a'), late: document.getElementById('late-card'), bar: document.getElementById('bar'), path2: document.getElementById('path2'), scBtn: document.getElementById('sc-btn') };
+      const now = { label: document.getElementById('label'), rowA: document.querySelector('#rows [data-row=a]'), rowInput: document.querySelector('#rows [data-row=a] input'), mdLink: document.querySelector('#md a'), late: document.getElementById('late-card'), bar: document.getElementById('bar'), path2: document.getElementById('path2'), scBtn: document.getElementById('sc-btn'), rwRow: document.querySelector('#rw .rw-row') };
       return { same: Object.fromEntries(Object.keys(now).map((k) => [k, window.__server[k] === now[k]])), value: now.rowInput.value, focused: document.activeElement === now.rowInput };
     });
     check('hydration adopts the server\'s nodes: React elements native code places, a native component\'s React children, React packages in a native file', () => {
-      assert.deepEqual(kept.same, { label: true, rowA: true, rowInput: true, mdLink: true, late: true, bar: true, path2: true, scBtn: true });
+      assert.deepEqual(kept.same, { label: true, rowA: true, rowInput: true, mdLink: true, late: true, bar: true, path2: true, scBtn: true, rwRow: true });
       assert.equal(kept.value, 'typed early', 'text typed before the page hydrated');
       assert.equal(kept.focused, true, 'and the focus');
     });
@@ -374,6 +375,16 @@ try {
   check('JSX a native handler hands react-hot-toast renders as React elements, kept as the toast renders again', () => {
     assert.equal(l.toast, 'custom count 2');
     assert.equal(sameToast, true);
+  });
+
+  await page.evaluate(() => { window.evLog = []; });
+  await page.click('#ev-stop');
+  await page.click('#ev-go');
+  await settle();
+  const ev = await page.evaluate(() => ({ log: window.evLog, opened: document.getElementById('ev-opened').textContent }));
+  check('a native element inside a React component runs before it and can stop it, as one around a React component runs after it', () => {
+    assert.deepEqual(ev.log, ['native stop', 'native go', 'native box', 'react card', 'native outer']);
+    assert.equal(ev.opened, '1', 'the stopped click left the card shut; the other opened it');
   });
 
   if (process.env.DEBUG_MIXED) console.log(errors.join('\n'));

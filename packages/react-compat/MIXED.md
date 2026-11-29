@@ -252,7 +252,10 @@ What it compiles that to, in React's terms:
   callback ref's cleanup runs (or the ref is called with `null`) when the
   element goes, and a handler handed in (a prop, a React package's
   callback) gets React's event methods (`isPropagationStopped`,
-  `isDefaultPrevented`, `persist`, `nativeEvent`).
+  `isDefaultPrevented`, `persist`, `nativeEvent`). The props a spread hands
+  an element (`function Box(props) { return <div {...props} />; }`, an icon
+  that spreads its props on `<svg>`) get the same rules when the element
+  is made, and a live prop among them stays live.
 
 A translated component works in both directions with React code. React code
 that renders it (an element of it, by value, `memo()` of it, on the server
@@ -300,7 +303,10 @@ patterns in translate mode with every component translated, where swapping
 the import to native What passes 3. The unmodified js-framework-benchmark
 React app scores 1.45 (script time, geomean against vanilla JS) in translate
 mode, against 1.44 for native What with a component per row, 1.33 for
-native What with the rows inline, 3.32 on what-react and 5.53 on React 19.
+native What with the rows inline, 3.32 on what-react and 5.53 on React 19
+(`node build-all.mjs && node bench.mjs --throttle 1 vanilla what what-rows
+react react-compat react-translate` in `benchmark/krausest`; a loaded
+machine moves each figure by about a tenth).
 
 What is not the same as React:
 
@@ -318,6 +324,17 @@ What is not the same as React:
 - `useCallback` returns the same function for the component's life, which
   calls the callback of the latest deps; React returns a new one when they
   change, so an effect that lists it runs again there.
+- An object or an array a translated parent writes in its JSX
+  (`options={{ size: n }}`) is made again when a value it reads changes,
+  not on every render of the parent, and a function written there
+  (`onPick={() => pick(id)}`) is made once and reads the values when it is
+  called. A child's effect, memo or callback that lists one in its deps
+  runs again when `n` changes (the object) or never (the function), where
+  React runs it after each of the parent's renders, for any reason (React's
+  lint warns that such a dependency changes on every render). A parent on
+  what-react hands a new object or array on each of its renders, as React
+  does, and a function as one that calls the latest, the same for the
+  child's life ("In a React file", above).
 - An inline callback ref is called once; React calls it again on every
   render, with `null` and then the element.
 - In the dev server an edit to a file that has translated components
@@ -348,8 +365,10 @@ finds no provider and returns the default.
 React islands render on the server with React's server rules: each
 component renders once, hooks give their initial values, effects do not run,
 `useSyncExternalStore` reads its server snapshot (without one it throws
-React's error, and the island renders in the browser), and a `<Suspense>`
-whose children suspend writes its fallback. Host elements' props are
+React's error, and the island renders in the browser), a `<Suspense>`
+whose children suspend writes its fallback, and an `<Activity mode="hidden">`
+writes nothing (hydration builds its content in the browser, hidden, as
+React does). Host elements' props are
 written as React's server renderer writes them where the browser can tell
 the difference (an object on a custom element writes nothing,
 `draggable={false}` writes `draggable="false"`, `title={true}` nothing,
@@ -479,6 +498,9 @@ in `test/island-adopt.test.js` and `test/island-adopt-faults.test.js`):
   component in it renders or runs an effect, as in React.
 - Refs attach and layout effects run in one pass, children first, as React
   interleaves them; insertion effects before, passive effects after.
+- A native component that a React library wraps in `memo()` or `forwardRef()`
+  (react-window memoizes its `rowComponent`) renders and hydrates as the
+  native component itself does.
 - A `<Suspense>` the server rendered is adopted; one whose fallback the
   server wrote (its children suspended there) renders afresh in the browser,
   as React renders such a boundary. When something inside a boundary
@@ -575,16 +597,29 @@ renders again with the new code.
   `useReducer`, and when the custom hooks it calls do too. Otherwise it
   mounts fresh, and so does a class component on every edit, and every
   component of a file that has `// @refresh reset` in it.
+- An edited component's effects run again, each after its last run's
+  cleanup, and its `useMemo` and `useCallback` values are made again,
+  whatever their deps say, as React's Fast Refresh does: the new code of an
+  effect or a memo shows. The renders after the edit compare deps as before.
 - `memo()`, `forwardRef()` and `lazy()` refresh the component inside them; a
   ref keeps pointing at what it pointed at, and a lazy component does not
-  load again.
+  load again. The default export a higher-order component made
+  (`export default withRouter(Page)`) keeps its state.
 - A file that exports only components accepts its own update. One that
   exports anything else (a hook, a context, an object; a value that stays
   the same, like a number, is allowed) is not a refresh boundary: the update
   goes to the files that import it, as Vite sends any module's, and the
   React files among them refresh, with the components of the edited file.
+- A component with no name (`export default () => …`, `export default
+  function () {}`) mounts fresh on every edit of its file, as React's does,
+  and nothing else does.
 - A native component in the edited React tree keeps its state, and a React
-  island refreshes inside its native page, whose state stays.
+  island refreshes inside its native page, whose state stays. That holds
+  when the edited file is not a refresh boundary too: the native file that
+  imports it takes the update without building itself again for a React
+  component's new version, so its other islands keep their state. A native
+  component whose own code reads a value the edited file exports (not a
+  component) is built again, and the islands inside it start again.
 - A render error after an edit that no error boundary catches shows in Vite's
   error overlay, the page keeps what it showed, and the save that fixes it
   renders it again. An error boundary that caught an error (after an edit or
@@ -803,9 +838,13 @@ dev server, in Chromium, WebKit and Firefox).
   (removing its `react` import, a re-export other files' tags depend on)
   reloads the page. A
   component exported as `export default () => …` or
-  `export default function () {}` has no name to be found by, so its file is
-  not a refresh boundary and its importers take the update (React's rule
-  too). A `lazy()` written in an edited file keeps the component it loaded,
+  `export default function () {}` has no name, so its file is not a refresh
+  boundary and its importers take the update (React's rule too); the
+  component mounts fresh, and the components beside it keep their state. A
+  native component that reads a value a React file exports (not a
+  component) is built again when that file is edited, and the React islands
+  inside it start again, where a React parent would render again and keep
+  its children's state. A `lazy()` written in an edited file keeps the component it loaded,
   even where its loader now names another file.
 - In development a saved edit to a native file is applied in place, as in an
   app with no React file (what-compiler's README, "Hot replacement"): each
@@ -816,10 +855,23 @@ dev server, in Chromium, WebKit and Firefox).
   file's output alone (it carries what-react's marker), so a native edit
   never touches a React file.
 - Inside a React tag the cost is React's; outside, What's.
+- An event runs its handlers in the order of its path through both kinds
+  of code, innermost first, as it would if every layer were React or every
+  layer native: a native button inside a React card runs before the card's
+  `onClick`, and its `stopPropagation()` keeps that `onClick` from running;
+  a React button inside native code runs before the native handlers around
+  it and can stop them. The React root's listener runs the native handlers
+  below it in their places between its own, and what-core's listener on the
+  document runs the ones above it. React's change event follows its own
+  event the same way (all the `onInput`s, then all the `onChange`s).
 - Each React island has its own event path. An island that native code
-  places without a container delegates from its top-level elements. Portals
-  delegate from their target container and follow their React ancestors.
-  Native What handlers still use the native What event system.
+  places without a container delegates from its top-level elements. React
+  elements a native component places are a React root of their own: their
+  handlers run, and their `onChange` fires, there, and the React component
+  that handed them over sees the click as a DOM ancestor does, not its
+  change. Portals delegate from their target container and follow their
+  React ancestors: a native element around the island is not one, so it
+  does not see a click inside the portal.
 - Inside a React tag props follow React's rules; outside, What's, also in
   the same file. A `style` number is the case most often met:
   `style={{ height: 240 }}` on a host element inside a React tag is

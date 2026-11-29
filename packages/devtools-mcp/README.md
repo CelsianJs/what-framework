@@ -121,7 +121,7 @@ The AI sees your app's internals in real time — no console.log, no breakpoints
 
 | Tool | Description |
 |------|-------------|
-| `what_signals` | Signals with values and reader counts, plus async computed status. Filter by name regex or ID; pages with `offset` |
+| `what_signals` | Signals with values and reader counts, plus async computed status: those of mounted components and those made outside one. Filter by name regex or ID; pages with `offset` |
 | `what_effects` | Effects, bindings and computeds with run counts, what they read and async status |
 | `what_why` | Last run or skip with tracked reads and a cause graph. Pass an effect id, binding id, component id or CSS selector. Recording starts when the page connects |
 | `what_components` | Mounted components and a one-line tree; `tree: true` for the hierarchy with counts |

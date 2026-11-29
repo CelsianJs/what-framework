@@ -9,7 +9,7 @@ import {
 } from './reactive.js';
 import { report, recordObservation } from './diagnostics.js';
 import { isServerRender } from './server-context.js';
-import { hydrate, insert, _enableSuspense, _hydrationErrorHook, _toFunctionComponent } from './render.js';
+import { hydrate, insert, _enableSuspense, _hydrationErrorHook, _toFunctionComponent, _withCursor } from './render.js';
 import { createDOM, _handleNavigationSignal, _place } from './dom.js';
 import { _islandHost } from './hydration-data.js';
 
@@ -441,7 +441,7 @@ function createErrorBoundary(vnode, parent) {
         return;
       }
       try {
-        buildErrorArm(children, parent, end, handleError);
+        _withCursor(buildErrorArm, children, parent, end, handleError);
       } catch (err) {
         if (_handleNavigationSignal(err)) return;
         handleError(err);
@@ -740,6 +740,13 @@ export const _$Island = /* @__PURE__ */ deferChildren(function Island({ componen
 
       case 'interaction':
       case 'action': {
+        // Built in the browser (a client navigation, a key that changed),
+        // the island has no server HTML: nothing on the page could be
+        // interacted with, so it renders at once.
+        if (el.childNodes.length === 0) {
+          queueMicrotask(trigger);
+          break;
+        }
         // In the capture phase: focus does not bubble, and the island
         // hydrates before the event reaches its target, so the handler the
         // island sets on the target runs for the interaction that woke it.

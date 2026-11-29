@@ -607,6 +607,9 @@ test('lazy + Suspense: fallback then resolved component', async () => {
   resolveLoader();
   await tick();
   await tick();
+  // React keeps a fallback it has just shown for 300 ms (FALLBACK_THROTTLE_MS).
+  assert.ok(container.querySelector('#spinner'), 'the fallback it just showed stays');
+  await new Promise((r) => setTimeout(r, 320));
   assert.ok(container.querySelector('#loaded'), 'lazy component rendered after resolve');
   assert.equal(container.querySelector('#spinner'), null);
 });

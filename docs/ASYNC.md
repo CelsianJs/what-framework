@@ -366,7 +366,14 @@ and aborting a fetch in flight, whose `refetch()` resolves.
   hydrating, the client takes each value from the channel and does not fetch. The
   fallback never shows, and the server's DOM is kept. A value the server failed
   to get is adopted as failed: the error boundary shows and nothing refetches.
-  (`packages/server/test/async-roundtrip.test.js`)
+  (`packages/server/test/async-roundtrip.test.js`) The server renders what the
+  browser shows for it, in a streamed `<Suspense>` too: the fallback of the
+  `<ErrorBoundary>` around the component that read it, or, with none, the
+  binding that read it empty. The client keeps that fallback without trying
+  the children; `reset()` builds them, and they fetch. A component that fails
+  while it hydrates leaves the server's nodes it claimed, and the rest of the
+  page hydrates. (`packages/server/test/stream-failed-value-hydration.test.js`,
+  `compiled-throw-hydration.test.js`)
 - An adopted computed still refetches when what it read changes. To learn what
   it reads, its function runs once while hydrating, with a signal that is already
   aborted; an async generator is pulled once for that, so the reads before its

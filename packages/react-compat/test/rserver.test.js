@@ -9,7 +9,7 @@ import { renderToStaticMarkup, renderToString, renderToReadableStream, renderToP
 const e = React.createElement;
 installDOM();
 
-import { idsScene, markupScene, resourceScene } from './_helpers/rserver-corpus.mjs';
+import { idsScene, markupScene, resourceScene, activityScene, documentScene } from './_helpers/rserver-corpus.mjs';
 
 test('synchronous rendering preserves fields and tree ids and writes hydratable boundaries', () => {
   const options = { identifierPrefix: 'app-' };
@@ -68,6 +68,17 @@ test('identifierPrefix applies to client ids mounted after hydration too', async
   assert.equal(box.querySelector('input'), first);
   assert.match(box.querySelectorAll('input')[1].id, /^_client-r_/);
   root.unmount();
+});
+
+test('a server render after a hydrateRoot with an identifierPrefix gives the server\'s ids', async () => {
+  const box = document.createElement('div');
+  function Field() { return e('input', { id: React.useId() }); }
+  box.innerHTML = renderToString(e(Field), { identifierPrefix: 'p-' });
+  const root = hydrateRoot(box, e(Field), { identifierPrefix: 'p-' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  root.unmount();
+  assert.equal(renderToString(e('div', null, e(Field), e(Field))), '<div><input id="_R_1_"/><input id="_R_2_"/></div>');
+  assert.equal(renderToString(e(Field), { identifierPrefix: 'p-' }), '<input id="_p-R_0_"/>');
 });
 
 test('a client-only empty component can call useId without shifting its siblings', async () => {
@@ -296,4 +307,71 @@ test('responsive images can write a preload without a src attribute', () => {
   assert.equal(renderToString(image), '<link rel="preload" as="image" imageSrcSet="/small.png 1x, /large.png 2x" imageSizes="50vw"/><img srcSet="/small.png 1x, /large.png 2x" sizes="50vw"/>');
   assert.doesNotMatch(renderToString(e('picture', null, image)), /rel="preload"/);
   assert.doesNotMatch(renderToString(e('img', { src: 'lazy.png', loading: 'lazy' })), /rel="preload"/);
+});
+
+// React 19.3.1's bytes for the same scenes (benchmark/ssr/compat-corpus.mjs compares them live).
+const ACTIVITY_HTML = '<div>x<!-- -->y<!--&--><b id="_R_c_">shown</b>text<!--/&--><b id="_R_5_">after</b></div>';
+const ACTIVITY_STATIC = '<div>xy<b id="_R_c_">shown</b>text<b id="_R_5_">after</b></div>';
+
+test("a hidden <Activity>'s content is left out of every server API's HTML, and a shown one's is marked, as React writes them", async () => {
+  const { prerender } = await import('../src/dom-static.js');
+  assert.equal(renderToString(activityScene(React)), ACTIVITY_HTML);
+  assert.equal(renderToStaticMarkup(activityScene(React)), ACTIVITY_STATIC);
+  const readable = await renderToReadableStream(activityScene(React));
+  await readable.allReady;
+  assert.equal(await new Response(readable).text(), ACTIVITY_HTML);
+  const dest = new PassThrough();
+  let piped = '';
+  dest.on('data', (chunk) => { piped += chunk; });
+  await new Promise((resolve) => {
+    dest.on('end', resolve);
+    const stream = renderToPipeableStream(activityScene(React), { onAllReady: () => stream.pipe(dest) });
+  });
+  assert.equal(piped, ACTIVITY_HTML);
+  assert.equal(await new Response((await prerender(activityScene(React))).prelude).text(), ACTIVITY_HTML);
+});
+
+test('a string render of a whole document writes no doctype; a stream and prerender write one, as React does', async () => {
+  const { prerender } = await import('../src/dom-static.js');
+  const html = '<html><head></head><body>hi</body></html>';
+  assert.equal(renderToString(documentScene(React)), html);
+  assert.equal(renderToStaticMarkup(documentScene(React)), html);
+  const readable = await renderToReadableStream(documentScene(React));
+  await readable.allReady;
+  assert.equal(await new Response(readable).text(), '<!DOCTYPE html>' + html);
+  assert.equal(await new Response((await prerender(documentScene(React))).prelude).text(), '<!DOCTYPE html>' + html);
+});
+
+test("hydrateRoot builds a hidden <Activity>'s content, hidden, and claims a shown one's between its markers", async () => {
+  const box = document.createElement('div');
+  document.body.append(box);
+  let show;
+  function Tab({ name }) {
+    const [n, set] = React.useState(0);
+    return e('b', { id: React.useId(), onClick: () => set(n + 1) }, name + n);
+  }
+  function App() {
+    const [mode, setMode] = React.useState('hidden');
+    show = () => setMode('visible');
+    return e('div', null, 'x', e(React.Activity, { mode }, e(Tab, { name: 'secret' })), 'y',
+      e(React.Activity, { mode: 'visible' }, e(Tab, { name: 'shown' }), 'text'), e(Tab, { name: 'after' }));
+  }
+  box.innerHTML = renderToString(e(App));
+  assert.doesNotMatch(box.innerHTML, /secret/);
+  const server = [...box.querySelectorAll('b')];
+  const errors = [];
+  const root = hydrateRoot(box, e(App), { onRecoverableError: (error) => errors.push(error) });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(errors, []);
+  const [secret, shown, after] = box.querySelectorAll('b');
+  assert.deepEqual([shown, after], server, 'the server\'s elements, claimed');
+  assert.equal(secret.textContent, 'secret0');
+  assert.equal(secret.style.display, 'none', 'built in the browser, hidden');
+  assert.deepEqual([shown.id, after.id], ['_R_c_', '_R_5_'], 'the server\'s ids');
+  shown.dispatchEvent(new globalThis.window.MouseEvent('click', { bubbles: true }));
+  flushSync(() => show());
+  assert.equal(shown.textContent, 'shown1', 'live');
+  assert.equal(secret.style.display, '', 'shown');
+  root.unmount();
+  box.remove();
 });

@@ -47,8 +47,8 @@
 //
 // Usage:  node bench.mjs [--quick] [--throttle <rate>[,<rate>...]] [framework ...]
 //   Default rates: 1,4 (one table each); --quick defaults to 1 only.
-//   what-rows, solid-rows and solid2-rows (one component per row) run only
-//   when named.
+//   The variants (VARIANTS: what-rows, react-compat, react-translate,
+//   solid-rows, solid2-rows) run only when named.
 
 import http from 'node:http';
 import { once } from 'node:events';
@@ -73,13 +73,27 @@ export const FRAMEWORK_LABELS = {
   solid2: 'solid 2.0',
 };
 
-// The same apps with one component per row (`<Row row={row} ... />` in place
-// of the row's markup), to measure what a component call costs. Run only when
-// named: `node bench.mjs what what-rows solid solid-rows solid2 solid2-rows`.
-export const ROW_FRAMEWORKS = ['what-rows', 'solid-rows', 'solid2-rows'];
+// Variants of the apps above, each run right after the app it is a variant
+// of, and only when named (`node bench.mjs what what-rows react
+// react-translate`):
+// - the `-rows` apps, with one component per row (`<Row row={row} ... />` in
+//   place of the row's markup), to measure what a component call costs;
+// - the React app as a React file of a What app runs it (what-react's Vite
+//   plugin beside what-compiler, MIXED.md): on what-react (`react-compat`),
+//   and in translate mode, its components compiled as native What
+//   components (`react-translate`).
+export const VARIANTS = {
+  what: ['what-rows'],
+  react: ['react-compat', 'react-translate'],
+  solid: ['solid-rows'],
+  solid2: ['solid2-rows'],
+};
+const VARIANT_NAMES = Object.values(VARIANTS).flat();
 
-export const ROW_FRAMEWORK_LABELS = {
+export const VARIANT_LABELS = {
   'what-rows': 'what, component per row',
+  'react-compat': 'react app on what-react',
+  'react-translate': 'react app, translate mode',
   'solid-rows': 'solid 1.9, component per row',
   'solid2-rows': 'solid 2.0, component per row',
 };
@@ -94,6 +108,9 @@ const EXPECTED_PACKAGES = {
 };
 EXPECTED_PACKAGES['solid-rows'] = EXPECTED_PACKAGES.solid;
 EXPECTED_PACKAGES['solid2-rows'] = EXPECTED_PACKAGES.solid2;
+// The React app built for What runs on what-react, never on React.
+EXPECTED_PACKAGES['react-compat'] = { present: { 'what-react': '0.' }, absent: ['react', 'react-dom'] };
+EXPECTED_PACKAGES['react-translate'] = EXPECTED_PACKAGES['react-compat'];
 
 // ---------------------------------------------------------------------------
 // Static file server for dist/
@@ -440,15 +457,15 @@ export function parseArgs(argv) {
       }
       opts.throttle = [...new Set(rates)];
     } else if (arg.startsWith('--')) throw new Error(`Unknown option ${arg}`);
-    else if (!ALL_FRAMEWORKS.includes(arg) && !ROW_FRAMEWORKS.includes(arg)) throw new Error(`Unknown framework ${arg} (expected: ${[...ALL_FRAMEWORKS, ...ROW_FRAMEWORKS].join(', ')})`);
+    else if (!ALL_FRAMEWORKS.includes(arg) && !VARIANT_NAMES.includes(arg)) throw new Error(`Unknown framework ${arg} (expected: ${[...ALL_FRAMEWORKS, ...VARIANT_NAMES].join(', ')})`);
     else opts.frameworks.push(arg);
   }
   opts.throttle ??= opts.quick ? [1] : [1, 4];
-  // Each component-per-row variant comes right after the app it is a variant
-  // of, and only when it is named.
+  // Each variant comes right after the app it is a variant of, and only when
+  // it is named.
   const named = opts.frameworks;
-  opts.frameworks = ALL_FRAMEWORKS.flatMap((f) => (ROW_FRAMEWORKS.includes(`${f}-rows`) ? [f, `${f}-rows`] : [f]))
-    .filter((f) => (ROW_FRAMEWORKS.includes(f) ? named.includes(f) : !named.length || named.includes(f)));
+  opts.frameworks = ALL_FRAMEWORKS.flatMap((f) => [f, ...(VARIANTS[f] ?? [])])
+    .filter((f) => (VARIANT_NAMES.includes(f) ? named.includes(f) : !named.length || named.includes(f)));
   return opts;
 }
 
@@ -578,7 +595,7 @@ async function main() {
       const packages = await bundledPackages(fw);
       verifyBundledPackages(fw, packages);
       frameworks[fw] = {
-        label: FRAMEWORK_LABELS[fw] ?? ROW_FRAMEWORK_LABELS[fw],
+        label: FRAMEWORK_LABELS[fw] ?? VARIANT_LABELS[fw],
         packages: (packages ?? []).filter((p) => !p.name.startsWith('what-krausest')),
         bundle: await bundleSizes(fw),
       };

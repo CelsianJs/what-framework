@@ -204,6 +204,10 @@ export function _assignOwnerPath(...args: unknown[]): boolean;
 export function _ownerCounter(frame: unknown, root: unknown): { _ownerChildren?: number; _ownerResources?: number; [key: string]: unknown };
 /** @internal Used by what-server. The owner path of the component frame running now, or undefined. */
 export function _currentOwnerPath(): string | undefined;
+/** @internal Used by what-server. The async computed run behind `err` when `err` is what a read of a value that failed threw just now, else null. */
+export function _errorSource(err: unknown): { node: unknown; run: number } | null;
+/** @internal Used by what-server. A server error record (`{ message, code? }`) as the Error the client makes of it. */
+export function _errorFromRecord(record: { message?: string; code?: string } | null | undefined): Error;
 /** @internal Used by what-server. The identity of the server action's useActionState being made now, written under a salt: the keys of the keyed rows around it (as digests) and its place below the innermost, or its owner path and its place in the component when no keyed row is around it. The same on the server and while hydrating; null elsewhere. */
 export function _actionStateKey(): (((salt: string | null) => string) & { salted: boolean }) | null;
 /** @internal Used by what-server. The salt an action-state key was made under, or null. */

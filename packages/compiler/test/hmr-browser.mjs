@@ -350,10 +350,15 @@ async function routedScenario(browserType) {
     })), { marker: 'still here', layout: 'layout 1', field: 'kept', page: 'page 1' });
 
     // A layout edit: the layout is replaced with its state, and the page
-    // inside it is kept: its state, its nodes and what was typed into it.
+    // inside it is kept: its state, its nodes, what was typed into it, and
+    // the focus and the selection of the field being edited.
     await page.click('#page');
     await page.fill('#page-field', 'typed in the page');
-    await page.evaluate(() => { window.__pageNode = document.querySelector('#page'); });
+    await page.focus('#page-field');
+    await page.evaluate(() => {
+      window.__pageNode = document.querySelector('#page');
+      document.querySelector('#page-field').setSelectionRange(2, 7);
+    });
     await save(server, join(dir, 'src/pages/_layout.jsx'), layoutSource('Layout v2'));
     await waitText(page, '#layout-title', 'Layout v2');
     const after = await page.evaluate(() => ({
@@ -362,12 +367,64 @@ async function routedScenario(browserType) {
       page: document.querySelector('#page').textContent,
       same: window.__pageNode === document.querySelector('#page'),
       field: document.querySelector('#page-field').value,
+      focused: document.activeElement?.id,
+      selection: [document.querySelector('#page-field').selectionStart, document.querySelector('#page-field').selectionEnd],
       layout: document.querySelector('#layout').textContent,
       pages: document.querySelectorAll('article').length,
     }));
-    assert.deepEqual(after, { marker: 'still here', title: 'Home v2', page: 'page 2', same: true, field: 'typed in the page', layout: 'layout 1', pages: 1 });
+    assert.deepEqual(after, { marker: 'still here', title: 'Home v2', page: 'page 2', same: true, field: 'typed in the page', focused: 'page-field', selection: [2, 7], layout: 'layout 1', pages: 1 });
     await page.click('#page');
     await waitText(page, '#page', 'page 3');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+// Two instances of one component, and an edit whose new code throws for one
+// of them: neither takes it, and the page keeps running one version.
+const PAIR = {
+  'index.html': '<!doctype html><html><body><div id="app"></div><script type="module" src="/main.jsx"></script></body></html>',
+  'main.jsx': `import { mount } from 'what-framework';
+import Pair from './Pair.jsx';
+mount(<Pair />, '#app');
+`,
+  'Pair.jsx': `import Tally from './Tally.jsx';
+export default function Pair() { return <main><Tally label="A" /><Tally label="B" /></main>; }
+`,
+  'Tally.jsx': tallySource('v1'),
+};
+function tallySource(version, body = '') {
+  return `import { signal } from 'what-framework';
+export default function Tally({ label }) {
+  const n = signal(0, 'n');
+  ${body}
+  return <button class="tally" onClick={() => n((v) => v + 1)}>${version} {label} {n()}</button>;
+}
+`;
+}
+
+async function pairScenario(browserType) {
+  const dir = await fixtureDir(PAIR);
+  const server = await serve(dir);
+  const browser = await browserType.launch();
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`);
+    await page.waitForFunction(() => document.querySelectorAll('.tally').length === 2, null, { timeout: 20_000 });
+    await page.evaluate(() => { window.__marker = 'still here'; for (const el of document.querySelectorAll('.tally')) el.click(); });
+    const tallies = () => page.evaluate(() => [...document.querySelectorAll('.tally')].map((el) => el.textContent));
+    await save(server, join(dir, 'Tally.jsx'), tallySource('v2', "if (label === 'B') throw new Error('boom for B');"));
+    await page.waitForFunction(() => document.querySelector('vite-error-overlay') !== null, null, { timeout: 20_000 });
+    assert.deepEqual(await tallies(), ['v1 A 1', 'v1 B 1'], 'neither instance takes the new code');
+    await save(server, join(dir, 'Tally.jsx'), tallySource('v3'));
+    await page.waitForFunction(() => [...document.querySelectorAll('.tally')].every((el) => el.textContent.startsWith('v3')), null, { timeout: 20_000 });
+    assert.deepEqual(await tallies(), ['v3 A 1', 'v3 B 1'], 'the fix applies to both, with their state');
+    assert.equal(await page.evaluate(() => window.__marker), 'still here');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -588,7 +645,7 @@ export default function App() { return <main><Counter /><Panel /></main>; }
 let failed = false;
 for (const name of browsers) {
   const type = playwright[name];
-  for (const [label, scenario] of [['app', appScenario], ['file router', routedScenario], ['server render and hydration', renderedScenario], ['mixed mode', mixedScenario], ...(name === 'chromium' ? [['what_events (MCP)', mcpScenario]] : [])]) {
+  for (const [label, scenario] of [['app', appScenario], ['file router', routedScenario], ['an edit one instance throws for', pairScenario], ['server render and hydration', renderedScenario], ['mixed mode', mixedScenario], ...(name === 'chromium' ? [['what_events (MCP)', mcpScenario]] : [])]) {
     const started = performance.now();
     try {
       await scenario(type);

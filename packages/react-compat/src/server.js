@@ -21,6 +21,9 @@
  *   <!--$-->…<!--/$-->    around a <Suspense>'s fallback: the browser renders
  *                         that boundary afresh, as React does
  *
+ * An <Activity mode="hidden"> writes nothing, as with React: the browser
+ * builds its content, hidden (hydrate.js).
+ *
  * A plain renderToString writes none of them.
  */
 
@@ -28,7 +31,7 @@ import { h, getOwner } from 'what-core';
 import { isVNode, _provide, _currentOwnerPath, getServerContext } from 'what-core/internal';
 import { Suspense } from './index.js';
 import { _islandIds } from './hooks.js';
-import { HOST, _serverInstance, _renderOnServer, _hostInstance, _childPlaces } from './runtime.js';
+import { HOST, _serverInstance, _renderOnServer, _hostInstance, _childPlaces, nativeType } from './runtime.js';
 import { attrOf, styleText } from './markup.js';
 import { resourceKey, resourceProps } from './host-resources.js';
 import { collectResource, withResources, imagePreload } from './resources.js';
@@ -98,7 +101,7 @@ export function serverIsland(view) {
  * A vnode's tag as the compat runtime marks it: a compat component's bridge
  * carries the React function (runtime.js), a native wrapper its What
  * component (mixed.js).
- * @typedef {Function & { _compatType?: CompatTag, _whatNative?: unknown, _getNative?: () => unknown }} CompatTag
+ * @typedef {Function & { _compatType?: CompatTag, _whatNative?: unknown, _getNative?: () => unknown, _activity?: boolean }} CompatTag
  */
 
 function expand(v, parent, svg) {
@@ -121,7 +124,9 @@ function expand(v, parent, svg) {
   // A native vnode: what-server renders it, bracketed.
   if (renderFn === undefined && !/** @type {{ _compat?: boolean }} */ (v)._compat) return h(Native, { children: v });
   const component = renderFn || compatTag;
-  if (component._whatNative !== undefined) return nativeComponent(component, v.props || {}, parent, svg);
+  const nativeTag = nativeType(component);
+  if (nativeTag !== undefined) return nativeComponent(nativeTag, v.props || {}, parent, svg);
+  if (component._activity === true) return v.props?.mode === 'hidden' ? null : expand(v.props?.children, parent, svg);
   return reactComponent(component, v.props || {}, parent, svg);
 }
 

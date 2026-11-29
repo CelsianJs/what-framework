@@ -158,7 +158,58 @@ export function Fuse({ lit }) {
 }
 `;
 
+// An effect and a memo whose code an edit changes: React's Fast Refresh runs
+// the effect again (the last run's cleanup first) and makes the memo again.
+const effects = ({ v = 1 } = {}) => `import { useState, useMemo, useEffect } from 'react';
+
+export function Effects() {
+  const [n, setN] = useState(0);
+  const memo = useMemo(() => 'memo-${v}', []);
+  useEffect(() => {
+    window.effects.push('effect-${v}');
+    return () => window.effects.push('cleanup-${v}');
+  }, []);
+  return <button id="effects" onClick={() => setN(n + 1)}>{memo + ' ' + n}</button>;
+}
+`;
+
+// A component with no name, which React keeps no state for: an edit mounts
+// it fresh, and nothing else. Its file is not a refresh boundary.
+const anon = ({ label = 'anon' } = {}) => `import { useState } from 'react';
+
+export default () => {
+  const [n, setN] = useState(0);
+  return <button id="anon" onClick={() => setN(n + 1)}>{'${label} ' + n}</button>;
+};
+`;
+
+// The default export a higher-order component made: it keeps its state.
+const hoc = ({ label = 'hoc' } = {}) => `import { useState } from 'react';
+
+const withFrame = (C) => (props) => <span className="frame"><C {...props} /></span>;
+function Framed() {
+  const [n, setN] = useState(0);
+  return <button id="hoc" onClick={() => setN(n + 1)}>{'${label} ' + n}</button>;
+}
+export default withFrame(Framed);
+`;
+
+// A React file the native page imports a component of, which also exports
+// a value: not a refresh boundary, so the page takes its update, and the
+// component it renders keeps its state.
+const tag = ({ label = 'tag' } = {}) => `import { useState } from 'react';
+
+export const TAG_KIND = '${label}';
+export function Tag() {
+  const [n, setN] = useState(0);
+  return <button id="tag" onClick={() => setN(n + 1)}>{TAG_KIND + ' ' + n}</button>;
+}
+`;
+
 const SHARED = {
+  'src/Effects.jsx': effects(),
+  'src/Anon.jsx': anon(),
+  'src/Hoc.jsx': hoc(),
   'src/Bomb.jsx': bomb(),
   'src/Fuse.jsx': fuse(),
   'src/Counter.jsx': counter(),
@@ -190,13 +241,17 @@ export function Panel() {
 const MIXED = {
   'index.html': html,
   ...SHARED,
-  'src/main.jsx': "import { mount } from 'what-framework';\nimport { Page } from './Page.jsx';\n\nmount(<Page />, '#main');\nwindow.ready = true;\n",
+  'src/main.jsx': "import { mount } from 'what-framework';\nimport { Page } from './Page.jsx';\n\nwindow.effects = [];\nmount(<Page />, '#main');\nwindow.ready = true;\n",
   // A native page: its own state, and React islands.
   'src/Page.jsx': `import { signal } from 'what-framework';
 import { Counter } from './Counter.jsx';
 import { Panel } from './Panel.jsx';
 import { Shelf } from './Shelf.jsx';
 import { Bomb } from './Bomb.jsx';
+import { Effects } from './Effects.jsx';
+import Anon from './Anon.jsx';
+import Hoc from './Hoc.jsx';
+import { Tag } from './Tag.jsx';
 
 export function Page() {
   const n = signal(0);
@@ -207,10 +262,15 @@ export function Page() {
       <Panel />
       <Shelf />
       <Bomb />
+      <Effects />
+      <Anon />
+      <Hoc />
+      <Tag />
     </main>
   );
 }
 `,
+  'src/Tag.jsx': tag(),
   'src/NativeTally.jsx': "import { signal } from 'what-framework';\n\nexport function NativeTally() {\n  const t = signal(0);\n  return <button id=\"tally\" onClick={() => t(t() + 1)}>tally {t()}</button>;\n}\n",
   'src/Panel.jsx': panel(),
 };
@@ -219,6 +279,9 @@ const app = ({ label = 'app', hook = '' } = {}) => `import { useState, useId } f
 import { Counter } from './Counter.jsx';
 import { Shelf } from './Shelf.jsx';
 import { Bomb } from './Bomb.jsx';
+import { Effects } from './Effects.jsx';
+import Anon from './Anon.jsx';
+import Hoc from './Hoc.jsx';
 
 export function App() {
   ${hook}
@@ -229,6 +292,9 @@ export function App() {
       <Counter />
       <Shelf />
       <Bomb />
+      <Effects />
+      <Anon />
+      <Hoc />
     </main>
   );
 }
@@ -237,7 +303,7 @@ export function App() {
 const COMPAT = {
   'index.html': html,
   ...SHARED,
-  'src/main.jsx': "import { createRoot } from 'react-dom/client';\nimport { App } from './App.jsx';\n\ncreateRoot(document.getElementById('main')).render(<App />);\nwindow.ready = true;\n",
+  'src/main.jsx': "import { createRoot } from 'react-dom/client';\nimport { App } from './App.jsx';\n\nwindow.effects = [];\ncreateRoot(document.getElementById('main')).render(<App />);\nwindow.ready = true;\n",
   'src/App.jsx': app(),
 };
 
@@ -257,6 +323,13 @@ const shows = (expected) => Object.entries(expected).map(([id, value]) => `${tex
 
 /** @returns {Step} The first edit: Counter's label, its hooks the same. `top`: what stays as it is around it. */
 const sameHooks = (top) => ({ name: 'the same hooks: Counter keeps its useState, useReducer and useRef state', file: 'src/Counter.jsx', source: counter({ label: 'clicks' }), until: shows({ counter: 'clicks 2 4', ...top }) });
+
+/** @returns {Step[]} Edits React's Fast Refresh renders by its own rules, with `kept`: what stays as it is around them. */
+const reactRules = (kept) => [
+  { name: 'an edited effect runs, after the last run\'s cleanup, and an edited memo is made again: their deps count as changed', file: 'src/Effects.jsx', source: effects({ v: 2 }), until: `${shows({ effects: 'memo-2 1', ...kept })} && window.effects.join() === 'effect-1,cleanup-1,effect-2'` },
+  { name: 'a component with no name mounts fresh, and the components beside it keep their state', file: 'src/Anon.jsx', source: anon({ label: 'nameless' }), until: shows({ anon: 'nameless 0', hoc: 'hoc 1', effects: 'memo-2 1', ...kept }) },
+  { name: 'the default export of a higher-order component keeps its state', file: 'src/Hoc.jsx', source: hoc({ label: 'framed' }), until: shows({ hoc: 'framed 1', anon: 'nameless 0', effects: 'memo-2 1', ...kept }) },
+];
 
 /** @returns {Step[]} The edits both apps make after it. `counted`: what Counter shows before them. */
 const laterSteps = (top, counted) => [
@@ -283,10 +356,13 @@ const APPS = {
   mixed: {
     files: MIXED,
     plugins: () => [what(), reactCompat()],
-    clicks: ['counter', 'counter', 'native-page', 'tally', 'panel-btn', 'ticker', 'fancy', 'field', 'fragile'],
-    ready: shows({ counter: 'count 2 4', 'native-page': 'page 1', tally: 'tally 1', 'panel-btn': 'panel 1', ticker: 'tick 1', fancy: 'fancy 1', fragile: 'fragile 1' }),
+    clicks: ['counter', 'counter', 'native-page', 'tally', 'panel-btn', 'ticker', 'fancy', 'field', 'fragile', 'effects', 'anon', 'hoc', 'tag'],
+    ready: shows({ counter: 'count 2 4', 'native-page': 'page 1', tally: 'tally 1', 'panel-btn': 'panel 1', ticker: 'tick 1', fancy: 'fancy 1', fragile: 'fragile 1', effects: 'memo-1 1', anon: 'anon 1', hoc: 'hoc 1', tag: 'tag 1' }),
     steps: [
       sameHooks({ 'native-page': 'page 1', tally: 'tally 1' }),
+      // Each React tag of the native page is an island of its own.
+      ...reactRules({ counter: 'clicks 2 4', 'native-page': 'page 1', tally: 'tally 1', tag: 'tag 1' }),
+      { name: 'the native page takes the update of a React file it renders a component of, and every island keeps its state', file: 'src/Tag.jsx', source: tag({ label: 'label' }), until: shows({ tag: 'label 1', counter: 'clicks 2 4', hoc: 'framed 1', effects: 'memo-2 1', 'native-page': 'page 1', tally: 'tally 1' }) },
       { name: 'a native child inside the edited React tree keeps its state and works', file: 'src/Panel.jsx', source: panel({ label: 'drawer' }), until: shows({ 'panel-btn': 'drawer 1', tally: 'tally 1' }), clicksAfter: ['tally'], then: shows({ tally: 'tally 2' }) },
       { name: 'the React islands inside the native page keep working', clicks: ['native-page', 'counter'], until: shows({ 'native-page': 'page 2', counter: 'clicks 3 6' }) },
       ...laterSteps({ 'native-page': 'page 2', tally: 'tally 2' }, 'clicks 3 6'),
@@ -295,11 +371,12 @@ const APPS = {
   compat: {
     files: COMPAT,
     plugins: () => [reactCompat()],
-    clicks: ['app', 'counter', 'counter', 'ticker', 'fancy', 'field', 'fragile'],
-    ready: shows({ app: 'app 1', counter: 'count 2 4', ticker: 'tick 1', fancy: 'fancy 1', fragile: 'fragile 1' }),
+    clicks: ['app', 'counter', 'counter', 'ticker', 'fancy', 'field', 'fragile', 'effects', 'anon', 'hoc'],
+    ready: shows({ app: 'app 1', counter: 'count 2 4', ticker: 'tick 1', fancy: 'fancy 1', fragile: 'fragile 1', effects: 'memo-1 1', anon: 'anon 1', hoc: 'hoc 1' }),
     steps: [
       { name: 'the component at the top of the root keeps its state', file: 'src/App.jsx', source: app({ label: 'top' }), until: shows({ app: 'top 1', counter: 'count 2 4' }) },
       sameHooks({ app: 'top 1' }),
+      ...reactRules({ counter: 'clicks 2 4', app: 'top 1' }),
       ...laterSteps({ app: 'top 1' }, 'clicks 2 4'),
       { name: 'the component at the top of the root mounts fresh when its hooks change', file: 'src/App.jsx', source: app({ label: 'fresh', hook: 'useId();' }), until: shows({ app: 'fresh 0', counter: 'ran 0 0', ticker: 'tock 0' }) },
     ],

@@ -11,7 +11,7 @@ import {
   isVoidHtmlElement, normalizeJsxText, parseEventModifiers, propKey,
   addImports, helper, helperLocals, readSwitch, uniqueName,
   checkElementName, checkIslandProp, checkStaticAttribute, checkStaticRawText, directiveValue,
-  islandOptions, renderFunctionChild, diagnosticRecord,
+  islandOptions, renderFunctionChild, diagnosticRecord, hostSpreadArgument,
 } from './common.js';
 import {
   buildEachValue, buildWhenCondition, isPotentiallyReactive, isSignalIdentifier, isUncertainReactive,
@@ -818,7 +818,7 @@ function applyDynamicAttrs(statements, elId, attributes, state, tagName, ns) {
     const last = attributes.findLastIndex((a) => t.isJSXSpreadAttribute(a));
     for (const [attrIndex, attr] of attributes.entries()) {
       if (t.isJSXSpreadAttribute(attr)) {
-        parts.push(attr.argument);
+        parts.push(hostSpreadArgument(attr));
         literal = null;
         continue;
       }
@@ -868,8 +868,8 @@ function applyDynamicAttrs(statements, elId, attributes, state, tagName, ns) {
           // (liveSpread, what-core _$spreads).
           liveSpread(attr.argument, state)
             ? t.callExpression(helper(state, '_$spreads'), [FIELD_TAGS.has(tagName) ? t.callExpression(helper(state, '_$controlled'), [t.identifier(elId)]) : t.identifier(elId),
-              t.arrowFunctionExpression([], t.arrayExpression([attr.argument])), ...writtenAfter(attributes, attrIndex)])
-            : t.callExpression(helper(state, '_$spread'), [FIELD_TAGS.has(tagName) ? t.callExpression(helper(state, '_$controlled'), [t.identifier(elId)]) : t.identifier(elId), attr.argument, ...writtenAfter(attributes, attrIndex)])
+              t.arrowFunctionExpression([], t.arrayExpression([hostSpreadArgument(attr)])), ...writtenAfter(attributes, attrIndex)])
+            : t.callExpression(helper(state, '_$spread'), [FIELD_TAGS.has(tagName) ? t.callExpression(helper(state, '_$controlled'), [t.identifier(elId)]) : t.identifier(elId), hostSpreadArgument(attr), ...writtenAfter(attributes, attrIndex)])
         )
       );
       continue;

@@ -160,7 +160,36 @@ process.on('exit', () => {
   for (const file of jsxTemps) { try { rmSync(file, { force: true }); } catch {} }
 });
 
+// A runtime entry that starts with `#!` is a program (a package's bin):
+// importing what-devtools-mcp or what-mcp starts an MCP server on stdio. Its
+// names are read from its export statements instead.
+async function programExports(runtime) {
+  const { parseSync } = await import('@babel/core');
+  const ast = parseSync(readFileSync(runtime, 'utf8'), {
+    filename: runtime,
+    sourceType: 'module',
+    configFile: false,
+    babelrc: false,
+  });
+  const names = {};
+  for (const node of ast.program.body) {
+    if (node.type === 'ExportAllDeclaration') throw new Error('a program entry re-exports with `export *`, which is checkable only by running it');
+    if (node.type === 'ExportDefaultDeclaration') names.default = true;
+    if (node.type !== 'ExportNamedDeclaration') continue;
+    for (const spec of node.specifiers) names[spec.exported.name ?? spec.exported.value] = true;
+    const declaration = node.declaration;
+    if (!declaration) continue;
+    if (declaration.id) names[declaration.id.name] = true;
+    for (const declarator of declaration.declarations ?? []) {
+      if (declarator.id.type !== 'Identifier') throw new Error('a program entry exports a destructured binding, which is checkable only by running it');
+      names[declarator.id.name] = true;
+    }
+  }
+  return names;
+}
+
 async function importRuntime(runtime) {
+  if (readFileSync(runtime, 'utf8').startsWith('#!')) return programExports(runtime);
   if (!runtime.endsWith('.jsx')) return import(pathToFileURL(runtime).href);
 
   const [{ transformSync }, { default: babelPlugin }] = await Promise.all([
@@ -290,7 +319,7 @@ export async function checkParity() {
 //
 // Each probe is real usage compiled the way a consumer's own tsc would compile
 // it. A diagnostic in one is a declaration the package cannot be used with.
-const CONSUMER_PROBES = ['scripts/types/fixtures/what-server-consumer.ts', 'scripts/types/fixtures/what-router-consumer.ts'];
+const CONSUMER_PROBES = ['scripts/types/fixtures/what-server-consumer.ts', 'scripts/types/fixtures/what-router-consumer.ts', 'scripts/types/fixtures/program-roots-consumer.ts'];
 
 export async function checkConsumerProbes() {
   const failures = [];

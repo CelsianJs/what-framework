@@ -30,3 +30,19 @@ export function resourceScene(R, hints) {
     h('link', { rel: 'stylesheet', href: '/theme.css', precedence: 'component' }),
     h('script', { async: true, src: '/widget.js' }), h('img', { src: '/image.png', alt: 'photo' }));
 }
+
+// React 19.2's <Activity>: a server render leaves hidden content out (the
+// browser renders it, hidden) and a hydratable one marks the shown content.
+export function activityScene(R) {
+  const h = R.createElement;
+  function Tab({ name }) {
+    return h('b', { id: R.useId() }, name);
+  }
+  return h('div', null, 'x', h(R.Activity, { mode: 'hidden' }, h(Tab, { name: 'secret' })), 'y',
+    h(R.Activity, { mode: 'visible' }, h(Tab, { name: 'shown' }), 'text'), h(Tab, { name: 'after' }));
+}
+
+// A whole document: only a stream writes its doctype.
+export function documentScene(R) {
+  return R.createElement('html', null, R.createElement('body', null, 'hi'));
+}

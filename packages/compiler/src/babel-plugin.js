@@ -48,7 +48,7 @@
  */
 
 import { t, setTypes } from './babel/types.js';
-import { deferPlacedProps, keepCleanupValues, liveHelperArgs, lowerLiveReturns, memoBranchValues, markPropFieldReads, readPropFields, warnDerivedPropOnce, warnLiveCleanup, warnStateReadOnce, initFileState, isComponentElement, isWhatModuleSource, recordName, spreadChildren } from './babel/common.js';
+import { deferPlacedProps, keepCleanupValues, liveHelperArgs, lowerLiveReturns, memoBranchValues, memoLiveLets, markPropFieldReads, readPropFields, warnDerivedPropOnce, warnLiveCleanup, warnStateReadOnce, initFileState, isComponentElement, isWhatModuleSource, recordName, spreadChildren, unwrapHostSpreads } from './babel/common.js';
 import { initDomState, finishDomProgram, transformJsxRoot, mayBuildTag } from './babel/dom.js';
 import { initSsrState, finishSsrProgram, transformSsrRoot } from './babel/ssr.js';
 import { SERVER_ACTION_SOURCES, normalizeActionFilename, transformServerAction } from './babel/server-actions.js';
@@ -125,6 +125,9 @@ export default function whatBabelPlugin({ types }) {
           // control flow apart from a third party's by provenance instead.
           state.whatImports = new Set();
           state.foreignImports = new Set();
+          // what-react translate mode's spread through React's host rules
+          // (common.js unwrapHostSpreads), by its local names.
+          const hostProps = new Set();
           for (const node of path.node.body) {
             if (t.isImportDeclaration(node)) {
               const source = node.source.value;
@@ -144,6 +147,7 @@ export default function whatBabelPlugin({ types }) {
                   localName = spec.local.name;
                 }
 
+                if (localName && source === 'what-react/mixed' && t.isImportSpecifier(spec) && (spec.imported.name ?? spec.imported.value) === '_$hostProps') hostProps.add(localName);
                 if (localName) {
                   // Mark as reactive if from a reactive source, or if the name
                   // matches use*/create* conventions (hooks/signal creators)
@@ -170,6 +174,8 @@ export default function whatBabelPlugin({ types }) {
               }
             }
           }
+
+          unwrapHostSpreads(path, hostProps);
 
           // Every name the file already spells, so a generated name never
           // collides with one.
@@ -215,6 +221,7 @@ export default function whatBabelPlugin({ types }) {
               // Before deferPlacedProps rewrites destructured props as
               // `props.<key>` reads, so it names them as they are written.
               warnLiveCleanup(fnPath, state);
+              memoLiveLets(fnPath, state);
               memoBranchValues(fnPath, state);
               warnDerivedPropOnce(fnPath, state);
               lowerLiveReturns(fnPath, state);

@@ -1828,6 +1828,9 @@ function mountElement(v, parentDom, before, svg, owner, into) {
   // Controlled props after children (e.g. <select> options must exist)
   if (hasValue) setProperty(el, 'value', value, undefined, isSvgEl);
   if (hasChecked) setProperty(el, 'checked', checked, undefined, isSvgEl);
+  // React's initInput: a box's default (what form.reset() goes back to) is
+  // the state it mounted with.
+  if (hasChecked && checked != null && tag === 'input' && ns === null) el.defaultChecked = !!checked;
   if (ns === null) {
     if (tag === 'input') trackField(el);
     else if (tag === 'textarea') {
@@ -1854,8 +1857,10 @@ function mountElement(v, parentDom, before, svg, owner, into) {
 
 // React reads a textarea's children once, as its default value, and writes
 // its value, so the user's text is the field's own from then on: children
-// that change later are not rendered (patchTextarea).
+// that change later are not rendered (patchTextarea). A controlled one's
+// default is its value (React's initTextarea).
 function mountTextarea(rn, el, value) {
+  if (value != null && el.defaultValue !== String(value)) el.defaultValue = String(value);
   if (rn.children !== NO_RNODES) return; // element children: not React's textarea
   rn.text = null;
   rn.children = TEXTAREA_KIDS;
@@ -1863,11 +1868,12 @@ function mountTextarea(rn, el, value) {
 }
 
 // A textarea that renders again: React's updateTextarea. Its children are
-// left alone, and an uncontrolled one without `defaultValue` gets the
-// default value '' (what form.reset() goes back to), as in React 19; what it
-// shows does not change.
+// left alone, and its default value (what form.reset() goes back to) is its
+// `defaultValue`, else its value, else '', as in React 19; what it shows
+// does not change.
 function patchTextarea(el, props) {
-  if (props.value == null && props.defaultValue == null && el.defaultValue !== '') el.defaultValue = '';
+  const def = String(props.defaultValue ?? props.value ?? '');
+  if (el.defaultValue !== def) el.defaultValue = def;
 }
 
 // A component has no nodes of its own: what it renders stands where the
@@ -2599,6 +2605,18 @@ function removeRangeContents(start, end) {
   }
 }
 
+/**
+ * How a boundary shows content that resolved behind its fallback: React's
+ * fallback throttle, which <Suspense> installs (index.js).
+ * @type {((reveal: () => void) => void) | null}
+ */
+let throttle = null;
+
+/** @internal index.js Suspense */
+export function _installThrottle(fn) {
+  throttle = fn;
+}
+
 export function handleRenderError(inst, err, fromChildren) {
   // Suspense: thrown thenable (lazy components, use(promise)).
   if (err !== null && typeof err === 'object' && typeof err.then === 'function') {
@@ -2626,7 +2644,12 @@ export function handleRenderError(inst, err, fromChildren) {
         scheduleUpdate(boundary);
         if (waiting) for (const suspended of waiting) scheduleUpdate(suspended);
       };
-      err.then(wake, wake);
+      // The boundary stays suspended until the throttle lets it show; a
+      // custom renderer's legacy root shows it at once (React's legacy mode
+      // retries synchronously).
+      const reveal = throttle;
+      const settled = reveal === null || boundary._hostRoot?.tag === 0 ? wake : () => reveal(wake);
+      err.then(settled, settled);
       return;
     }
     err = new Error('[what-react] A component suspended but no <Suspense> boundary was found above it.');
@@ -3056,6 +3079,19 @@ export let _nativeBuilder = null;
 /** @internal hydrate.js */
 export function _setNativeBuilder(fn) {
   _nativeBuilder = fn;
+}
+
+/**
+ * The native What component (mixed.js native(), nativeRef(), a translated
+ * component) the compat component `type` renders as itself: `type`, or what
+ * a memo() or forwardRef() of it wraps, at any depth (react-window's
+ * `memo(rowComponent)`); undefined for any other component.
+ */
+export function nativeType(type) {
+  for (let t = type; typeof t === 'function'; t = t._memoType ?? (t._forwardRef === true ? t.render : undefined)) {
+    if (t._whatNative !== undefined) return t;
+  }
+  return undefined;
 }
 
 /**
@@ -3621,7 +3657,17 @@ function setValueProp(el, value, oldValue) {
     }
     controlField(el);
     if (tag === 'SELECT') setSelectValue(el, value, false);
-    else writeValue(el, value);
+    else {
+      writeValue(el, value);
+      // React keeps an input's value attribute, its default (what
+      // form.reset() goes back to), in step with the prop: for a number
+      // field that shows the prop in its own way ("1.0" for 1), what it
+      // shows (React's updateInput).
+      if (tag === 'INPUT') {
+        const str = el.type === 'number' && el.value == value ? el.value : String(value);
+        if (el.defaultValue !== str) el.defaultValue = str;
+      }
+    }
     return;
   }
   // Any other element (an option, a button, a progress bar, a list item):
@@ -3691,12 +3737,14 @@ export function setProperty(el, name, value, oldValue, svg) {
   }
   // An option's own `selected`: its select reads it once the options are in (resetSelect).
   if (name === 'selected' && el.tagName === 'OPTION') el._compatSelected = value === true;
+  // A controlled input's default is its value's, and a controlled box's its
+  // first state's (React's updateInput).
   if (name === 'defaultValue') {
-    if ('defaultValue' in el) el.defaultValue = value == null ? '' : value;
+    if ('defaultValue' in el && !(el.tagName === 'INPUT' && el._compatValue != null)) el.defaultValue = value == null ? '' : value;
     return;
   }
   if (name === 'defaultChecked') {
-    el.defaultChecked = !!value;
+    if (el._compatChecked == null) el.defaultChecked = !!value;
     return;
   }
   if (name.startsWith('data-') || name.startsWith('aria-')) {

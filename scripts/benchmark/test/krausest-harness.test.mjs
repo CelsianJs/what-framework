@@ -30,6 +30,13 @@ test('component-per-row variants run only when named, each after the app it is a
   assert.throws(() => parseArgs(['react-rows']), /Unknown framework react-rows/);
 });
 
+test('the React app on what-react and in translate mode run only when named, after React', () => {
+  assert.deepEqual(parseArgs(['react-translate', 'vanilla', 'react-compat', 'react', 'what']).frameworks,
+    ['vanilla', 'what', 'react', 'react-compat', 'react-translate']);
+  assert.deepEqual(parseArgs(['react-translate']).frameworks, ['react-translate']);
+  assert.ok(!parseArgs([]).frameworks.includes('react-translate'));
+});
+
 const pkg = (name, version) => ({ name, version });
 
 test('bundle labels accept exactly the required major or minor versions', () => {
@@ -47,6 +54,14 @@ test('a component-per-row variant must bundle the Solid major its label names', 
   verifyBundledPackages('solid-rows', [pkg('solid-js', '1.9.20')]);
   assert.throws(() => verifyBundledPackages('solid-rows', [pkg('solid-js', '2.0.3')]), /solid-js@1.9/);
   assert.throws(() => verifyBundledPackages('solid2-rows', [pkg('solid-js', '1.9.20')]), /solid-js@2.0/);
+});
+
+test('the React app built for What must bundle what-react and not React', () => {
+  for (const fw of ['react-compat', 'react-translate']) {
+    verifyBundledPackages(fw, [pkg('what-core', '0.15.0'), pkg('what-react', '0.15.0')]);
+    assert.throws(() => verifyBundledPackages(fw, [pkg('what-react', '0.15.0'), pkg('react', '19.2.4'), pkg('react-dom', '19.2.4')]), /must not bundle react/);
+    assert.throws(() => verifyBundledPackages(fw, [pkg('react', '19.2.4'), pkg('react-dom', '19.2.4')]), /what-react@0/);
+  }
 });
 
 test('bundle labels reject missing manifests, incorrect versions and duplicate versions', () => {

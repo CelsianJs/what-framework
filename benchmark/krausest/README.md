@@ -34,6 +34,21 @@ framework. They are built with the rest and run only when named:
 node bench.mjs --throttle 1 what what-rows solid solid-rows solid2 solid2-rows
 ```
 
+### The React app on What
+
+`react-compat` and `react-translate` are the `react` app, the same file,
+built as a React file of a What app is: what-react's Vite plugin beside
+what-compiler (`plugins: [what(), reactCompat()]`), so it runs on
+what-react, and with `reactCompat({ translate: true })`, where its
+components compile to native What components (packages/react-compat/MIXED.md,
+"Translate mode"). Both resolve what and what-react to the repo's sources,
+and `bench.mjs` refuses either build if it bundles React. They are built
+with the rest and run only when named:
+
+```bash
+node bench.mjs --throttle 1 vanilla what what-rows react react-compat react-translate
+```
+
 Results land in [`RESULTS.md`](RESULTS.md) (tables + machine info + caveats)
 and `results.json` (raw samples, bundled package versions, bundle sizes). The
 driver uses the repo root's `playwright` devDependency (headless Chromium);
@@ -47,7 +62,7 @@ everything else is installed here.
 | `frameworks/solid2/package.json` | npm workspace holding `solid-js@2` and its `@solidjs/*` peers, so Solid 2.0 installs beside the root's Solid 1.9 |
 | `frameworks/what-rows/`, `frameworks/solid-rows/`, `frameworks/solid2/rows/` | The component-per-row variants (Solid 2.0's inside its workspace, where `solid-js` resolves to 2.0) |
 | `shared/main.css` | Identical styling for all implementations |
-| `build-all.mjs` | Vite production builds (`what` is aliased to the repo's `packages/*` sources); writes `dist/<fw>/packages.json` |
+| `build-all.mjs` | Vite production builds (`what` and what-react are aliased to the repo's `packages/*` sources); writes `dist/<fw>/packages.json` |
 | `bench.mjs` | Playwright driver — methodology documented at the top of the file |
 | `submission/` | Ready-to-PR `frameworks/keyed/what` entry for the upstream js-framework-benchmark repo |
 

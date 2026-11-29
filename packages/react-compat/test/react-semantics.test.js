@@ -2078,3 +2078,51 @@ test('<math> and what it holds are MathML elements, through a mount and an updat
   assert.deepEqual([...container.querySelectorAll('math, mi, mn')].map((n) => `${n.localName} ${n.namespaceURI}`), [`math ${MATHML}`, `mi ${MATHML}`, `mn ${MATHML}`]);
   assert.equal(container.querySelector('div').namespaceURI, 'http://www.w3.org/1999/xhtml', 'the HTML around it stays HTML');
 });
+
+test("a controlled field's default follows its prop, so form.reset() keeps what React keeps (react-dom 19.3.1)", () => {
+  let set;
+  function App() {
+    const [v, s] = useState('first');
+    set = s;
+    return h('form', null,
+      h('input', { id: 'i', value: v, onChange: () => {} }),
+      h('input', { id: 'n', type: 'number', value: v === 'first' ? 1 : 2, onChange: () => {} }),
+      h('input', { id: 'c', type: 'checkbox', checked: v === 'first', onChange: () => {} }),
+      h('textarea', { id: 't', value: v, onChange: () => {} }),
+      h('input', { id: 'dv', value: v, defaultValue: 'own', onChange: () => {} }),
+      h('input', { id: 'u', defaultValue: v }));
+  }
+  const { container } = mount(h(App));
+  const q = (id) => container.querySelector('#' + id);
+  const state = () => [q('i').getAttribute('value'), q('n').getAttribute('value'), q('c').defaultChecked, q('t').defaultValue, q('dv').getAttribute('value'), q('u').getAttribute('value')];
+  // React 19.3.1, the same program: the value attribute (an input's
+  // defaultValue) and a textarea's default are the value, mounted and
+  // updated; a box's default is the state it mounted with.
+  assert.deepEqual(state(), ['first', '1', true, 'first', 'first', 'first']);
+  act(() => set('second'));
+  assert.deepEqual(state(), ['second', '2', true, 'second', 'second', 'second']);
+  q('i').value = 'typed';
+  container.querySelector('form').reset();
+  assert.deepEqual([q('i').value, q('n').value, q('c').checked, q('t').value, q('dv').value, q('u').value], ['second', '2', true, 'second', 'second', 'second']);
+});
+
+test("a number field that shows its prop in its own way keeps that text as its value attribute, as React's does", () => {
+  let set, rerender;
+  function App() {
+    const [v, s] = useState(1);
+    const [, r] = useState(0);
+    set = s;
+    rerender = r;
+    return h('input', { type: 'number', value: v, onChange: (e) => s(Number(e.target.value)) });
+  }
+  const { container } = mount(h(App));
+  const input = container.querySelector('input');
+  act(() => set(5));
+  assert.deepEqual([input.value, input.getAttribute('value')], ['5', '5']);
+  typed(input, '5.0');
+  act(() => rerender(1));
+  // react-dom 19.3.1, the same steps: the text it shows.
+  assert.deepEqual([input.value, input.getAttribute('value')], ['5.0', '5.0']);
+  act(() => set(0));
+  assert.deepEqual([input.value, input.getAttribute('value')], ['0', '0']);
+});

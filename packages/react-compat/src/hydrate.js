@@ -34,6 +34,9 @@
  *   when the client's differs), a portal renders in the browser.
  * - A <Suspense> whose fallback the server wrote renders afresh in the
  *   browser, as React does.
+ * - The server leaves out an <Activity mode="hidden">'s content, which the
+ *   browser builds, hidden; a standalone server render marks a shown one's
+ *   content (<!--&-->…<!--/&-->), as React does.
  *
  * What native What renders inside an island (a native component, a What
  * vnode, an accessor) is built again in place of the server's bracketed
@@ -46,7 +49,6 @@
 import { reportDiagnostic, _currentOwnerPath, __DEV__ } from 'what-core/internal';
 import * as coreRender from 'what-core/render';
 import { _$createComponent, _$hcreateComponent, _hydrateRange, _takeOwnerStep } from 'what-core/render';
-import { Suspense } from './index.js';
 import { _islandIds } from './hooks.js';
 import { tree, idRoot, withTree, treeId, afterComponent, recordList, listPath } from './tree-id.js';
 import { resourceKey, resourceProps, matchesResource } from './host-resources.js';
@@ -55,9 +57,14 @@ import {
   KIND_TEXT, KIND_ELEMENT, KIND_COMPONENT, KIND_OPAQUE, KIND_PORTAL, NO_RNODES, TEXTAREA_KIDS, SVG_NS, MATH_NS, MATH, nsIn, _inert,
   claim, _setClaim, _setAdopter, _setNativeBuilder, mountRNode, mountComponent, mountPortal, mountChildren, patchChildren, isResourceTag, mountResource, flatten, flatIds, flatLists,
   onlyText, setText, setProperty, trackField, controlField, insertionQueue, layoutQueue, passiveQueue, formActionRunner,
-  runInCommit, renderInstance, unmountRNode,
+  runInCommit, renderInstance, unmountRNode, nativeType,
 } from './runtime.js';
 import { registerEventHost } from './events.js';
+
+// <Suspense> and <Activity>, known by their marks (index.js), so that a page
+// that hydrates does not carry them where it renders neither.
+const SUSPENSE = Symbol.for('react.suspense');
+const isSuspense = (type) => type != null && type.$$typeof === SUSPENSE;
 
 // The onHydrationError hook of the hydrate() walking now (what-core
 // render.js): what a hydration that runs after the walk reports to. Not in
@@ -242,7 +249,7 @@ function recoverable(options, error) {
 
 function atChild(kids, i, owner, into, mount) {
   const path = into !== owner ? tree : afterComponent(tree, owner);
-  return withTree(into === owner && owner?.type === Suspense ? path : listPath(path, kids, i), mount);
+  return withTree(into === owner && isSuspense(owner?.type) ? path : listPath(path, kids, i), mount);
 }
 
 const orderedClaim = /* @__PURE__ */ Object.assign((...args) => claimNode(...args), { list: recordList, at: atChild });
@@ -416,7 +423,7 @@ function claimAt(c, v, kind, svg, owner, into) {
     // The <Suspense> being hydrated around it: its first child names it, and
     // once something in it suspended, the rest of it is built off the page
     // and let go (it hydrates later).
-    if (r.inst === null && owner != null && owner.type === Suspense) r.inst = owner;
+    if (r.inst === null && owner != null && isSuspense(owner.type)) r.inst = owner;
     if (r.dead && kind !== KIND_COMPONENT) return built(() => mountRNode(v, kind, null, null, svg, owner, into));
   }
   switch (kind) {
@@ -426,8 +433,9 @@ function claimAt(c, v, kind, svg, owner, into) {
       return claimElement(c, v, svg, owner, into);
     case KIND_COMPONENT: {
       const type = /** @type {any} */ (v.tag)._compatType || v.tag;
-      if (type === Suspense) return claimSuspense(c, v, svg, owner, into);
-      if (type._whatNative !== undefined) return claimNative(c, v, svg, owner, into);
+      if (isSuspense(type)) return claimSuspense(c, v, svg, owner, into);
+      if (type._activity === true) return claimActivity(c, v, svg, owner, into);
+      if (nativeType(type) !== undefined) return claimNative(c, v, svg, owner, into);
       return null;
     }
     case KIND_OPAQUE:
@@ -592,7 +600,7 @@ function bracketEnd(open, limit) {
 }
 
 // The closing marker of each opening one a hydratable render writes.
-const CLOSE = { '$': '/$', '$!': '/$', '$?': '/$', '[]': '/[]', 'b': '/b', 'b!': '/b' };
+const CLOSE = { '$': '/$', '$!': '/$', '$?': '/$', '[]': '/[]', 'b': '/b', 'b!': '/b', '&': '/&' };
 
 // The marked region at the cursor ([open, close], markers included), or null.
 function regionAt(c) {
@@ -1059,6 +1067,34 @@ function claimSuspense(c, v, svg, owner, into) {
       finish(inner, '', owner);
       differed = inner.d;
     }
+  } finally {
+    leave();
+    c.n = close.nextSibling;
+  }
+  if (differed) renderAgain(rn.inst, open, close, marks);
+  return rn;
+}
+
+// An <Activity>: hidden, the server wrote nothing for it (dom-server.js,
+// server.js), so its content is new; shown, a standalone render wrote its
+// content between React's markers, where it hydrates (an island's HTML has
+// none: its content is claimed where it stands).
+function claimActivity(c, v, svg, owner, into) {
+  if (v.props?.mode === 'hidden') return built(() => mountComponent(v, c.p, c.n, svg, owner, into));
+  if (!session?.full) return null;
+  at(c);
+  const region = regionAt(c);
+  if (region === null || region[0].data !== '&') return null;
+  const [open, close] = region;
+  const marks = queued();
+  enter(c.p, open.nextSibling, close, c.s, c.r);
+  let rn;
+  let differed = false;
+  try {
+    rn = mountComponent(v, c.p, close, svg, owner, into);
+    const inner = /** @type {NonNullable<typeof cur>} */ (cur);
+    if (inner.r === undefined || !inner.r.dead) finish(inner, '', owner);
+    differed = inner.d;
   } finally {
     leave();
     c.n = close.nextSibling;

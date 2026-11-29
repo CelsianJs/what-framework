@@ -28,6 +28,7 @@ const corePath = path.join(repo, 'packages/core/src/index.js');
 const coreRenderPath = path.join(repo, 'packages/core/src/render.js');
 
 const { default: what } = await import('what-compiler/vite');     // repo workspace
+const { reactCompat } = await import('what-react/vite');          // repo workspace
 const { default: solid } = await import('vite-plugin-solid');     // local install
 
 function solid2() {
@@ -99,9 +100,24 @@ const whatTarget = () => ({
   },
 });
 
+// The React app as a React file of a What app runs it: what-react's plugin
+// beside what-compiler, on what-react or in translate mode (bench.mjs
+// VARIANTS). what-react imports what-core's other entries too (internal,
+// hot), so each entry of what-core, and of what-framework, is its source.
+const coreExports = JSON.parse(readFileSync(path.join(repo, 'packages/core/package.json'), 'utf8')).exports;
+const coreEntries = Object.entries(coreExports).flatMap(([sub, entry]) => ['what-core', 'what-framework'].map((name) => ({
+  find: new RegExp(`^${name}${sub.slice(1)}$`),
+  replacement: path.join(repo, 'packages/core', entry.development),
+})));
+const reactOnWhat = (options) => ({
+  root: 'react',
+  plugins: [what(), reactCompat(options)],
+  resolve: { alias: coreEntries },
+});
+
 // `root` is the implementation's directory under frameworks/ when it is not
 // the target's name. The `-rows` targets are the same apps with one component
-// per row (bench.mjs ROW_FRAMEWORKS); Solid 2.0's lives inside the solid2
+// per row (bench.mjs VARIANTS); Solid 2.0's lives inside the solid2
 // workspace, where solid-js resolves to 2.0.
 const targets = {
   vanilla: {},
@@ -116,6 +132,8 @@ const targets = {
     plugins: [solid2()],
   },
   'what-rows': whatTarget(),
+  'react-compat': reactOnWhat(),
+  'react-translate': reactOnWhat({ translate: true }),
   'solid-rows': {
     plugins: [solid({ solid: { omitNestedClosingTags: true } })],
   },

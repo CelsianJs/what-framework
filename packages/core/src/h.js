@@ -76,9 +76,11 @@ export const h = /* @__PURE__ */ vnodeProducer(function h(tag, props) {
     flat = out;
   }
 
-  // A function that is not a signal is not a row's key but a prop:
+  // A function is the vnode's key when it is a signal or a getter, which
+  // takes nothing (`() => doc().id`), both read where the vnode is placed
+  // (render.js _signalKeyed); one that takes an argument is a prop:
   // <For key={(item) => item.id}>.
-  const keyed = props.key !== undefined && (typeof props.key !== 'function' || props.key._signal === true);
+  const keyed = props.key !== undefined && (typeof props.key !== 'function' || props.key._signal === true || props.key.length === 0);
   const key = keyed ? props.key ?? null : null;
 
   // Strip key from the props passed to the component/element. A rest copy

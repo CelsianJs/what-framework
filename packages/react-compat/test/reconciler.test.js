@@ -223,6 +223,26 @@ test('Suspense: content that was shown is hidden with the fallback after it, and
   void show;
 });
 
+test("a concurrent root keeps a fallback it just showed for 300 ms, as React does; a legacy root shows the content at once", async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const tag of [ConcurrentRoot, LegacyRoot]) {
+    const { render, html } = setup({ tag });
+    const data = deferred();
+    function Data() { return h('data', null, use(data.promise)); }
+    render(h(Suspense, { fallback: h('spinner') }, h(Data)));
+    assert.equal(html(), '<spinner></spinner>');
+    data.resolve('loaded');
+    await sleep(30);
+    if (tag === LegacyRoot) {
+      assert.equal(html(), '<data>loaded</data>', 'legacy: at once');
+      continue;
+    }
+    assert.equal(html(), '<spinner></spinner>', 'concurrent: the fallback it just showed stays');
+    await sleep(320);
+    assert.equal(html(), '<data>loaded</data>');
+  }
+});
+
 test('a text Suspense hides is emptied with hideTextInstance and given its text back', async () => {
   const { log, render, html } = setup();
   const data = deferred();
@@ -518,6 +538,18 @@ test('a native What component in a custom renderer\'s tree (mixed mode) is refus
   render(h('scene', null, h(Score)));
   assert.equal(built, false);
   assert.match(errors[0][1], /cannot render a native What component/);
+});
+
+test('a memo() or forwardRef() of a native What component is refused as the component is (react-window memoizes the row it is handed)', () => {
+  for (const wrap of [React.memo, React.forwardRef, (C) => React.memo(React.forwardRef(C))]) {
+    const { render, errors } = setup();
+    let built = false;
+    function Score() { built = true; return null; }
+    Score._whatNative = true;
+    render(h('scene', null, h(wrap(Score))));
+    assert.equal(built, false);
+    assert.match(errors[0][1], /cannot render a native What component/);
+  }
 });
 
 test('a reconciler\'s root rendered from a layout effect of another root mounts at once (react-three-fiber mounts its scene so)', () => {

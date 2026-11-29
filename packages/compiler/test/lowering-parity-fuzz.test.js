@@ -1335,6 +1335,24 @@ function semJSX(spec) {
   }
 }
 
+// Raw text written side by side in JSX is one text child (`<Match> b c</Match>`
+// for the texts ' ' and 'b c'), so in the h() tree the JSX stands for, the
+// text specs that stand side by side in a list of children are one text.
+function mergeSemText(spec) {
+  const out = { ...spec };
+  for (const key of ['children', 'a', 'b']) {
+    if (!Array.isArray(spec[key])) continue;
+    const merged = [];
+    for (const child of spec[key].map(mergeSemText)) {
+      const last = merged[merged.length - 1];
+      if (child.kind === 'text' && last !== undefined && last.kind === 'text') merged[merged.length - 1] = { kind: 'text', text: last.text + child.text };
+      else merged.push(child);
+    }
+    out[key] = merged;
+  }
+  return out;
+}
+
 function semH(spec) {
   const kids = (list) => list.map(semH).join(', ');
   const content = (list) => (list.length === 1 ? semH(list[0]) : `[${kids(list)}]`);
@@ -1397,7 +1415,7 @@ async function loadSemantics(spec) {
   const jsxSource = `${fixture}import { For, Show, Switch, Match, Suspense, ErrorBoundary, Portal, useContext } from 'what-framework';\n`
     + `export function build(s, V, A) { ${SEM_PRELUDE_JSX}return ${semJSX(spec)}; }`;
   const hSource = `import { h, Fragment, Suspense, ErrorBoundary, Portal, useContext } from ${q(CORE_INDEX)};\n${fixture}`
-    + `export function build(s, V, A) { ${SEM_PRELUDE_H}return ${semH(spec)}; }`;
+    + `export function build(s, V, A) { ${SEM_PRELUDE_H}return ${semH(mergeSemText(spec))}; }`;
   return [await loadModule(localize(compileSSR(jsxSource))), await loadModule(hSource)];
 }
 
@@ -1445,6 +1463,48 @@ function semShapes(spec, found = new Set()) {
   return found;
 }
 
+// How the compiled JSX of `spec` and its h() tree render differently in each
+// server renderer, one detail per renderer that differs.
+async function semanticsDivergence(fixture, spec, V, A) {
+  let jsxMod;
+  let hMod;
+  try {
+    [jsxMod, hMod] = await loadSemantics(spec);
+  } catch (err) {
+    return [`load: ${err.code || err.constructor.name}: ${err.message.split('\n')[0]}`];
+  }
+  const details = [];
+  const first = [true, false, 'x', SEMANTIC_LIST[0]];
+  const expectedRaw = rawTexts(spec, V, first);
+  for (const [mode, render] of SERVER_RENDERERS) {
+    const results = [];
+    for (const mod of [jsxMod, hMod]) {
+      fixture.resetSemantics();
+      const signals = first.map((v, i) => signal(v, `sem${i}`));
+      let html;
+      try {
+        html = await render(mod.build(signals, V, A));
+      } catch (err) {
+        html = `THREW ${err instanceof Error ? err.message.split('\n')[0] : typeof err.then === 'function' ? 'a thenable' : String(err)}`;
+      }
+      results.push({ html, log: fixture.L.join(' ') });
+    }
+    const [compiled, expected] = results;
+    // A compiled keyed <For> writes its rows' keys (what-server rowKeys);
+    // the h() program it stands for hands its rows over as plain values,
+    // which carry none. Everything else is compared as written.
+    if (compiled.html.replace(/<!--k(?::[^>]*|!)-->/g, '') !== expected.html) {
+      details.push(`${mode}\n  compiled: ${compiled.html}\n  h()     : ${expected.html}`);
+    } else if (compiled.log !== expected.log) {
+      details.push(`${mode}: evaluation order\n  compiled: ${compiled.log}\n  h()     : ${expected.log}`);
+    } else if (!compiled.html.startsWith('THREW')) {
+      const problems = checkPage(compiled.html, expectedRaw);
+      if (problems.length) details.push(`${mode}: ${problems.join('; ')}\n  output: ${compiled.html}`);
+    }
+  }
+  return details;
+}
+
 async function runSemantics({ cases, seed }) {
   const gen = makeGenerator(seed);
   const fixture = await import(pathToFileURL(SEMANTICS_FIXTURE).href);
@@ -1455,42 +1515,7 @@ async function runSemantics({ cases, seed }) {
     const V = Array.from({ length: 4 }, () => gen.pick(HOSTILE));
     const A = ['x', '<img src=x onerror=alert(6)>'];
     specs.push(spec);
-    let jsxMod;
-    let hMod;
-    try {
-      [jsxMod, hMod] = await loadSemantics(spec);
-    } catch (err) {
-      divergent.push({ caseIndex, spec, detail: `load: ${err.code || err.constructor.name}: ${err.message.split('\n')[0]}` });
-      continue;
-    }
-    const first = [true, false, 'x', SEMANTIC_LIST[0]];
-    const expectedRaw = rawTexts(spec, V, first);
-    for (const [mode, render] of SERVER_RENDERERS) {
-      const results = [];
-      for (const mod of [jsxMod, hMod]) {
-        fixture.resetSemantics();
-        const signals = first.map((v, i) => signal(v, `sem${i}`));
-        let html;
-        try {
-          html = await render(mod.build(signals, V, A));
-        } catch (err) {
-          html = `THREW ${err instanceof Error ? err.message.split('\n')[0] : typeof err.then === 'function' ? 'a thenable' : String(err)}`;
-        }
-        results.push({ html, log: fixture.L.join(' ') });
-      }
-      const [compiled, expected] = results;
-      // A compiled keyed <For> writes its rows' keys (what-server rowKeys);
-      // the h() program it stands for hands its rows over as plain values,
-      // which carry none. Everything else is compared as written.
-      if (compiled.html.replace(/<!--k(?::[^>]*|!)-->/g, '') !== expected.html) {
-        divergent.push({ caseIndex, spec, detail: `${mode}\n  compiled: ${compiled.html}\n  h()     : ${expected.html}` });
-      } else if (compiled.log !== expected.log) {
-        divergent.push({ caseIndex, spec, detail: `${mode}: evaluation order\n  compiled: ${compiled.log}\n  h()     : ${expected.log}` });
-      } else if (!compiled.html.startsWith('THREW')) {
-        const problems = checkPage(compiled.html, expectedRaw);
-        if (problems.length) divergent.push({ caseIndex, spec, detail: `${mode}: ${problems.join('; ')}\n  output: ${compiled.html}` });
-      }
-    }
+    for (const detail of await semanticsDivergence(fixture, spec, V, A)) divergent.push({ caseIndex, spec, detail });
   }
   return { divergent, specs };
 }
@@ -1509,7 +1534,21 @@ describe('server target semantics (fuzz)', () => {
     assert.deepEqual(required.filter((shape) => !found.has(shape)), [], 'the generated corpus never produced these shapes');
     if (divergent.length) {
       const first = divergent[0];
-      assert.fail(`${divergent.length} renders diverged over ${SEMANTICS_CASES} trees.\nfirst: case ${first.caseIndex}\n  jsx src: ${semJSX(first.spec)}\n  h   src: ${semH(first.spec)}\n  ${first.detail}`);
+      assert.fail(`${divergent.length} renders diverged over ${SEMANTICS_CASES} trees.\nfirst: case ${first.caseIndex}\n  jsx src: ${semJSX(first.spec)}\n  h   src: ${semH(mergeSemText(first.spec))}\n  ${first.detail}`);
+    }
+  });
+
+  // WHAT_FUZZ_SEED=20261128, case 442: a <Match> whose texts ' ' and 'b c'
+  // stand side by side holds one text, ' b c', as the compiled JSX does.
+  it('text written side by side in JSX is one child of the h() tree it stands for', async () => {
+    const fixture = await import(pathToFileURL(SEMANTICS_FIXTURE).href);
+    const texts = [{ kind: 'text', text: ' ' }, { kind: 'text', text: 'b c' }, { kind: 'text', text: 'A' }];
+    for (const spec of [
+      { kind: 'element', tag: 'div', attrs: [], children: [{ kind: 'switch', a: texts.slice(0, 2), b: [{ kind: 'value', v: 0 }] }] },
+      { kind: 'element', tag: 'div', attrs: [], children: [{ kind: 'switch', a: [texts[2], texts[2]], b: [texts[0], texts[1]] }] },
+      { kind: 'element', tag: 'section', attrs: [], children: [{ kind: 'fragment', children: texts }, ...texts] },
+    ]) {
+      assert.deepEqual(await semanticsDivergence(fixture, spec, HOSTILE.slice(0, 4), ['x']), [], semJSX(spec));
     }
   });
 

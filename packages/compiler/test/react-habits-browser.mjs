@@ -8,6 +8,10 @@
 //     (`<use xlinkHref=#icon>`), which draws nothing in any of them.
 //   - A component's early return follows its prop, a JSX helper handed props
 //     follows them, and a useEffect cleanup leaves the old room.
+//   - So do the shapes round 13 added: a return decided by a module's signal
+//     or a context's value, a `let` the body computes from a prop, a
+//     component that returns text, a helper called as a method and one handed
+//     the props.
 //
 //   node packages/compiler/test/react-habits-browser.mjs
 import assert from 'node:assert/strict';
@@ -24,13 +28,23 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 
 const HELPER = `
   export function mk({ value }) { return <i class="mk">{value}</i>; }
+  export function tag({ value }) { return <u class="tag">{value}</u>; }
 `;
 
 const APP = `
-  import { signal, useEffect, mount, hydrate } from 'what-framework';
-  import { mk } from './helper.jsx';
+  import { signal, useEffect, useContext, createContext, mount, hydrate } from 'what-framework';
+  import { mk, tag } from './helper.jsx';
   export const value = signal('a');
+  export const session = signal(null);
   export const log = [];
+  const Auth = createContext({ user: null });
+  const ui = { row({ value }) { return <s class="row">{value}</s>; } };
+  function Gate() { if (!session()) return <p class="gate">sign in</p>; return <p class="gate">hello</p>; }
+  function Button({ value }) { let cls = 'btn'; if (value) cls += ' on'; return <button class={cls}>{cls}</button>; }
+  function Count({ value }) { if (!value) return 'none'; return value + '!'; }
+  function Account() { const { user } = useContext(Auth); if (!user) return <p class="account">anon</p>; return <p class="account">{user}</p>; }
+  function Row({ value }) { return ui.row({ value }); }
+  function Spread(props) { return tag({ ...props }); }
   function Icon() {
     return <svg class="icon" width="24" height="24"><use class="static" xlinkHref="#icon" /></svg>;
   }
@@ -44,7 +58,11 @@ const APP = `
     return <p class="room">{roomId}</p>;
   }
   export function App() {
-    return <main><Icon /><Badge value={value()} /><Helper value={value()} /><Room roomId={value()} /></main>;
+    return <main>
+      <Icon /><Badge value={value()} /><Helper value={value()} /><Room roomId={value()} />
+      <Gate /><Button value={value()} /><span class="count"><Count value={value()} /></span>
+      <Auth value={{ user: value() }}><Account /></Auth><Row value={value()} /><Spread value={value()} />
+    </main>;
   }
   export const render = (el) => mount(<App />, el);
   export const adopt = (el) => hydrate(<App />, el, { onHydrationError: (e) => { throw e; } });
@@ -146,17 +164,23 @@ for (const name of ['chromium', 'webkit', 'firefox']) {
       assert.equal(seen.controlHref, null, 'control: what 4c10ba18 compiled is not in the namespace');
       assert.equal(seen.controlHit, 'svg', 'control: and draws nothing there');
       const text = (sel) => page.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel);
+      const shapes = async () => [await text('.gate'), await text('button'), await text('.count'), await text('.account'), await text('.row'), await text('.tag')];
       assert.equal(await text('.badge'), 'a');
-      await page.evaluate(() => { window.App.value('b'); });
+      assert.deepEqual(await shapes(), ['sign in', 'btn on', 'a!', 'a', 'a', 'a']);
+      const button = await page.evaluateHandle(() => document.querySelector('button'));
+      await page.evaluate(() => { window.App.value('b'); window.App.session({}); });
       await page.waitForTimeout(30);
       assert.equal(await text('.badge'), 'b');
       assert.equal(await text('.mk'), 'b', 'the imported helper follows the prop');
+      assert.deepEqual(await shapes(), ['hello', 'btn on', 'b!', 'b', 'b', 'b'], 'the module signal, context, let, text, method and spread shapes follow');
       await page.evaluate(() => { window.App.value(''); });
       await page.waitForTimeout(30);
       assert.equal(await text('.badge'), null, 'the early return follows the prop');
+      assert.deepEqual(await shapes(), ['hello', 'btn', 'none', 'anon', '', '']);
+      assert.ok(await page.evaluate((b) => b === document.querySelector('button') && b.className === 'btn', button), 'the let updates the same <button>');
       assert.deepEqual(await page.evaluate(() => window.App.log), ['join a', 'leave a', 'join b', 'leave b', 'join '], 'the cleanup leaves the old room');
       assert.deepEqual(errors, []);
-      console.log(`ok   ${name} ${mode}: <use xlinkHref> ${seen.href}, the icon's middle hits <${seen.hit}> (control: <${seen.controlHit}>); branch, helper and cleanup follow`);
+      console.log(`ok   ${name} ${mode}: <use xlinkHref> ${seen.href}, the icon's middle hits <${seen.hit}> (control: <${seen.controlHit}>); branch, helper, cleanup and the round-13 shapes follow`);
     } catch (error) {
       failed++;
       console.log(`FAIL ${name} ${mode}: ${error.message}`);

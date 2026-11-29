@@ -30,3 +30,6 @@ export function _hotUpdated(record: {
   ms: number;
   failed?: Array<{ component: string; message: string }>;
 }): void;
+
+/** @internal what-react's Fast Refresh: what a React component is known by across its versions, so a native component that renders one is not built again for its new version. */
+export function _hotIdentity(of: (fn: Function) => unknown): void;

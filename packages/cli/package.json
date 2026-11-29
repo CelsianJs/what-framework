@@ -7,8 +7,12 @@
     "what": "./src/cli.js"
   },
   "main": "src/cli.js",
+  "types": "src/cli.d.ts",
   "exports": {
-    ".": "./src/cli.js"
+    ".": {
+      "types": "./src/cli.d.ts",
+      "default": "./src/cli.js"
+    }
   },
   "files": [
     "src"

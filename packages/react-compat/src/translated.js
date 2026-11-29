@@ -7,7 +7,8 @@
 
 import { signal, computed, effect, untrack, useEffect, onCleanup } from 'what-core';
 import { _contextOf } from 'what-core/internal';
-import { _hostInstance, _effectError } from './runtime.js';
+import { _$merge } from 'what-core/render';
+import { _hostInstance, _effectError, SVG_ATTR_MAP } from './runtime.js';
 import { unitless } from './markup.js';
 
 // React's comparison of two deps arrays: the same length, each `Object.is`.
@@ -217,7 +218,10 @@ export function _$handler(fn, type) {
  */
 export function _$ref(ref) {
   if (ref == null || (typeof ref !== 'function' && typeof ref !== 'object')) return ref;
-  return (/** @type {Element} */ el) => {
+  return (/** @type {Element | null} */ el) => {
+    // A spread's ref is handed null when its writer goes (render.js
+    // _$spreads): the cleanup below is what lets go of the element.
+    if (el === null) return;
     const cleanup = typeof ref === 'function' ? ref(el) : (ref.current = el, undefined);
     onCleanup(() => {
       if (typeof cleanup === 'function') cleanup();
@@ -225,6 +229,66 @@ export function _$ref(ref) {
       else if (ref.current === el) ref.current = null;
     });
   };
+}
+
+// React's focus props, as the DOM's events that bubble, with React's type
+// (translate.js FOCUS_EVENTS, which test/translate.test.js checks against).
+export const FOCUS_PROPS = {
+  onFocus: ['onFocusIn', 'focus'],
+  onBlur: ['onFocusOut', 'blur'],
+  onFocusCapture: ['onFocusInCapture', 'focus'],
+  onBlurCapture: ['onFocusOutCapture', 'blur'],
+};
+
+// The name and the value a host element of a translated component is given
+// for the prop `key` by React's rules, as translate.js writes a prop on the
+// tag: null for a prop written as it is.
+/** @returns {[string, ((value: any) => any) | null] | null} */
+function hostRule(/** @type {string} */ key, /** @type {boolean | undefined} */ svg) {
+  if (key === 'style') return ['style', _$style];
+  if (key === 'ref') return ['ref', _$ref];
+  if (/^on[A-Z]/.test(key)) {
+    const focus = Object.hasOwn(FOCUS_PROPS, key) ? FOCUS_PROPS[/** @type {keyof typeof FOCUS_PROPS} */ (key)] : undefined;
+    return focus === undefined ? [key, _$handler] : [focus[0], (fn) => _$handler(fn, focus[1])];
+  }
+  if (svg === true && Object.hasOwn(SVG_ATTR_MAP, key)) return [/** @type {any} */ (SVG_ATTR_MAP)[key], null];
+  return null;
+}
+
+/**
+ * The props a spread hands a translated component's host element
+ * (`<div {...rest} />`), by the rules translate mode writes a prop on the tag
+ * with: a style's numbers are pixels, onFocus and onBlur bubble with React's
+ * types, a handler gets React's event methods, a ref is kept as React 19
+ * keeps it, and on an SVG element (`svg`) a camelCase SVG prop is its
+ * attribute. The spread's own props are what a spread of `props` holds
+ * (render.js _$merge): a live prop stays a getter, read where the element
+ * reads it. what-compiler compiles `{..._$hostProps(x)}` as `{...x}`, and
+ * hands the element this call's result.
+ * @param {any} props
+ * @param {boolean} [svg]
+ */
+export function _$hostProps(props, svg) {
+  const src = _$merge(props);
+  const keys = Reflect.ownKeys(src);
+  if (!keys.some((key) => typeof key === 'string' && hostRule(key, svg) !== null)) return src;
+  // In the order the props hold them, as the element reads them (the last of
+  // two names for one event is its handler).
+  const out = {};
+  for (const key of keys) {
+    const d = /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDescriptor(src, key));
+    const rule = typeof key === 'string' ? hostRule(key, svg) : null;
+    if (rule === null) {
+      Object.defineProperty(out, key, d);
+      continue;
+    }
+    const [name, map] = rule;
+    const get = d.get;
+    Object.defineProperty(out, name, get !== undefined
+      ? { get: map === null ? get : () => map(get.call(src)), enumerable: true, configurable: true }
+      : { value: map === null ? d.value : map(d.value), writable: true, enumerable: true, configurable: true });
+  }
+  return out;
 }
 
 /**

@@ -54,7 +54,9 @@ describe('the hydration key scan', () => {
 // one content attribute (what-server's _field: a bare `checked`, a
 // <textarea>'s value as its text, a `checked` of '' not checked); and
 // `contenteditable` is enumerated, so true and false are written out
-// (what-core markup-rules.js isEnumeratedAttr).
+// (what-core markup-rules.js isEnumeratedAttr). In round 13, a `key` that is
+// a function taking nothing is a getter key, bracketed as a key that can
+// change is (what-core h.js), where it was a prop the element dropped.
 describe('string output is unchanged', () => {
   it('renderToString matches the previous release, renderToHydratableString the protocol, on 300 seeded random trees', () => {
     const expected = JSON.parse(readFileSync(new URL('./fixtures/string-render-hashes.json', import.meta.url), 'utf8'));

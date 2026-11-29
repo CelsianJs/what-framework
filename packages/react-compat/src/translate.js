@@ -1143,6 +1143,13 @@ function translateFunction(t, fn, kind, env) {
   // --- On host elements: React's style numbers (`height: 240` is 240px),
   // and React's event methods for a handler that hands its event on.
   fn.traverse({
+    // The props a spread hands the element get the same rules, when it runs
+    // (translated.js _$hostProps).
+    JSXSpreadAttribute(p) {
+      const el = p.parentPath;
+      if (!t.isJSXIdentifier(el.node.name) || !/^[a-z]/.test(el.node.name.name)) return;
+      p.node.argument = t.callExpression(use('_$hostProps', 'what-react/mixed'), inSvg(t, el) ? [p.node.argument, t.booleanLiteral(true)] : [p.node.argument]);
+    },
     JSXAttribute(p) {
       const el = p.parentPath;
       if (!t.isJSXIdentifier(el.node.name) || !/^[a-z]/.test(el.node.name.name)) return;
@@ -1194,8 +1201,9 @@ function inSvg(t, el) {
   return false;
 }
 
-// React's focus events, as the DOM's events that bubble, with React's type.
-const FOCUS_EVENTS = {
+// React's focus events, as the DOM's events that bubble, with React's type
+// (translated.js FOCUS_PROPS gives a spread's the same).
+export const FOCUS_EVENTS = {
   onFocus: ['onFocusIn', 'focus'],
   onBlur: ['onFocusOut', 'blur'],
   onFocusCapture: ['onFocusInCapture', 'focus'],

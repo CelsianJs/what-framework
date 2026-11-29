@@ -44,7 +44,7 @@ import {
   renderTracked, newInstance, mountComponent, patchComponent, stays, handleRenderError, dropPending, rendersTwice,
   teardown, detachRef, flatten, flatIds, flatLists, kindOf, idOf, slotOf, canPatch,
   dirtyQueue, mutations, insertionQueue, layoutQueue, passiveQueue, concurrent, commitDepth, RE_RENDER_LIMIT, tooManyReRenders,
-  KIND_HOLE, KIND_TEXT, KIND_ELEMENT, KIND_COMPONENT, NO_RNODES,
+  KIND_HOLE, KIND_TEXT, KIND_ELEMENT, KIND_COMPONENT, NO_RNODES, nativeType,
 } from './runtime.js';
 import { _fiberOf, _classInstance, _installFibers, Offscreen, HOST_COMPONENT } from './fibers.js';
 import { ConcurrentRoot, NoEventPriority, DiscreteEventPriority } from './reconciler-constants.js';
@@ -570,7 +570,7 @@ function mountHost(v, kind, parent, place, before, ctx, owner, into) {
       return v.tag === PORTAL ? mountPortal(v, parent.root, owner, into) : mountElement(v, parent, place, before, ctx, owner, into);
     case KIND_COMPONENT:
       // A native What component builds DOM (mixed.js): not in this host.
-      if ((v.tag._compatType ?? v.tag)._whatNative !== undefined) return foreign(v);
+      if (nativeType(v.tag._compatType ?? v.tag) !== undefined) return foreign(v);
       // runtime.js makes the instance; renderOutput hands it to renderHosted.
       return mountComponent(v, place ? parent : null, before, ctx, owner, into);
     case KIND_HOLE:
@@ -637,7 +637,7 @@ function foreign(v) {
   if (typeof v !== 'function') {
     const what = typeof v.nodeType === 'number' ? 'a DOM node'
       : v.tag === '__portal' ? 'a react-dom portal'
-      : typeof v.tag === 'function' && (v.tag._compatType ?? v.tag)._whatNative !== undefined ? 'a native What component'
+      : typeof v.tag === 'function' && nativeType(v.tag._compatType ?? v.tag) !== undefined ? 'a native What component'
       : 'a native What element';
     throw Object.assign(
       new Error(`[what-react] A custom renderer's tree cannot render ${what}.` + (__DEV__ ? ' Its host (react-reconciler) holds only its own elements, texts and React components. Render DOM content outside it (beside a react-three-fiber <Canvas>, not in it), or with the renderer\'s own way into the page (drei\'s <Html>).' : '')),

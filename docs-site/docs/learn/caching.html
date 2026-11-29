@@ -127,7 +127,7 @@
 
           <div class="callout callout-warning">
             <p class="callout-title">An early return follows the query; the code above it runs once</p>
-            <p>Components run once. Written the React way in the component body, <code>if (isLoading()) return &lt;p&gt;Loading...&lt;/p&gt;;</code> follows the query all the same: the compiler lowers the returns that depend on a query's accessors (or on a prop, or on the component's state) to the branch they mean, built when it is shown. The code above the first such return runs once, and the code between two returns runs each time its branch is shown. The thunk above is the same branch written where it renders. With <code>h()</code>, which the compiler does not build, branch inside a <code>() =&gt; ...</code> thunk or a <code>&lt;Show&gt;</code>.</p>
+            <p>Components run once. Written the React way in the component body, <code>if (isLoading()) return &lt;p&gt;Loading...&lt;/p&gt;;</code> follows the query all the same: the compiler lowers the returns that depend on a query's accessors (or on a prop, or on other state: the component's own, a module's signal, what a hook returns, a context's value) to the branch they mean, built when it is shown. The code above the first such return runs once, and the code between two returns runs each time its branch is shown. The thunk above is the same branch written where it renders. With <code>h()</code>, which the compiler does not build, branch inside a <code>() =&gt; ...</code> thunk or a <code>&lt;Show&gt;</code>.</p>
           </div>
 
           <h2 id="shared-cache">Shared Cache</h2>

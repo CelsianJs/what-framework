@@ -265,6 +265,8 @@ export function _$outside<T>(build: () => T): T;
 export function _valuesToNodes(value: unknown, parent: Node | null, out: Node[], isSvg?: boolean): Node[];
 /** @internal The children of `parent` changed: a select among them, or the one it is, writes its value again (what-react's keyed rows). */
 export function _$childrenChanged(parent: Node): void;
+/** @internal what-react's mixed mode: the delegated handlers a React root's listener on `container` runs for `e`, a part at a time between React's own (`walk(node)` runs those before `node`, `walk(null)` the rest up to the container; true once one stopped the event); `change` takes React's change event's. Null where no root above delegates the event. */
+export function _delegatedWalk(e: Event, container: EventTarget, change: boolean): ((node: EventTarget | null) => boolean) | null;
 /** @internal what-react's mixed mode: `wrap(toFunction)` answers, from now on, which function runs a component native code renders (what-react's own components run as islands; any other is `toFunction`'s answer). */
 export function _setForeignComponent(wrap: (toFunction: (component: any) => any) => (component: any) => any): void;
 /** @internal what-react's mixed mode: `wrap(keyedRows)` is the rows a region renders its value through, around the vnode rows (null when none are installed), with an `adopt(value, scope, open, close)` for a hydrating region. */

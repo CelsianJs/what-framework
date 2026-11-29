@@ -88,6 +88,8 @@ import {
   isVNode,
   _signalKeyed,
   _thrownMessage,
+  _errorSource,
+  _errorFromRecord,
   __DEV__,
 } from 'what-core/internal';
 import { childNamespace, stripAndCollapse } from 'what-core/internal/markup-rules';
@@ -706,8 +708,12 @@ function stepFunction(seg, fn, owner, attempts) {
   } catch (error) {
     if (isThenable(error)) return suspend(seg, fn, owner, attempts, [children, resources], error);
     _claimThrow(error);
-    // A throwing child renders an empty region, as in renderToString: one bad
-    // binding must not take its component down with it.
+    // A value that failed is the error of what reads it, as in the browser:
+    // the <ErrorBoundary> around it shows its fallback (handleError).
+    if (_errorSource(error) !== null && inErrorBoundary(seg)) throw error;
+    // Any other throwing child renders an empty region, as in renderToString:
+    // one bad binding must not take its component down with it. So does a
+    // failed value with no boundary to show, as the browser shows it.
     report(seg.r, error, 'render', seg.id);
     put(seg, REGION_OPEN + REGION_CLOSE);
     return null;
@@ -874,6 +880,22 @@ function cancel(seg) {
   for (const entry of seg.detached) cancel(entry.segment);
 }
 
+function inErrorBoundary(seg) {
+  return !!seg.inheritedBoundary || seg.scopes.some((scope) => !scope.suspense);
+}
+
+// What the <ErrorBoundary> rendered by `frame` shows its fallback for. The
+// client adopts a value that failed as failed, so for one the boundary's
+// record goes to the hydration channel under its owner path (`caught`), and
+// its fallback shows the error the client makes of that record: the client
+// keeps the fallback, which then reads the same on both sides.
+function caughtError(r, frame, error) {
+  if (_errorSource(error) === null || !frame || typeof frame._ownerPath !== 'string') return error;
+  const record = errorRecord(error);
+  r.ctx.caught.set(frame._ownerPath, record);
+  return _errorFromRecord(record);
+}
+
 // The innermost <ErrorBoundary> around scope `index` of `seg`, or the one the
 // segment inherited from the segment it was detached from.
 function enclosingErrorBoundary(seg, index) {
@@ -964,9 +986,10 @@ function handleError(seg, error, node) {
   for (let i = seg.scopes.length - 1; i >= 0; i--) {
     const scope = seg.scopes[i];
     if (scope.suspense) continue;
+    const caught = caughtError(r, scope.owner, error);
     unwindTo(seg, scope, i);
     report(r, error, 'boundary', seg.id);
-    renderFallback(seg, scope, error);
+    renderFallback(seg, scope, caught);
     return;
   }
 
@@ -984,7 +1007,7 @@ function handleError(seg, error, node) {
     cancelDetachedFrom(seg, 0);
     _leaveRow(errorBoundary.owner || null, r.ctx, errorBoundary.row);
     report(r, error, 'boundary', seg.id);
-    push(seg, _boundaryFallback(errorBoundary.vnode, error, (e) => report(r, e, 'boundary', seg.id)), errorBoundary.owner);
+    push(seg, _boundaryFallback(errorBoundary.vnode, caughtError(r, errorBoundary.owner, error), (e) => report(r, e, 'boundary', seg.id)), errorBoundary.owner);
     return;
   }
 
