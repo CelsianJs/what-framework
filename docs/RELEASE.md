@@ -84,6 +84,9 @@ Run full release gates locally:
 
 ```bash
 npm ci
+npm ci --prefix packages/react-compat/test/fixtures/mixed --ignore-scripts
+npm ci --prefix benchmark/krausest --workspaces --include-workspace-root
+npx playwright install chromium
 npm run release:verify
 ```
 
