@@ -155,8 +155,10 @@ function compareDomSet(currentPath) {
     const now = current.get(benchName);
     const maxAllowed = domThreshold(base, domTolerance, domNoiseFloorMs);
     if (now.ms > maxAllowed) {
-      const delta = (((now.ms - base.ms) / base.ms) * 100).toFixed(1);
-      failures.push(`dom: ${benchName} regressed +${delta}% (${now.ms} ms > ${maxAllowed.toFixed(3)} ms threshold)`);
+      const increase = base.ms === 0
+        ? `${now.ms} ms from 0 ms`
+        : `${(((now.ms - base.ms) / base.ms) * 100).toFixed(1)}%`;
+      failures.push(`dom: ${benchName} regressed +${increase} (${now.ms} ms > ${maxAllowed.toFixed(3)} ms threshold)`);
     }
   }
   return failures;
