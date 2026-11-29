@@ -97,6 +97,60 @@ if (!RECORD && (!existsSync(CORE_BASELINE) || !existsSync(DX_BASELINE) || (!skip
   process.exit(1);
 }
 
+function loadJson(path) {
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+function loadReport(path, guardOps, metric = 'opsPerSec') {
+  const report = loadJson(path);
+  if (!Array.isArray(report?.results)) {
+    throw new Error(`Invalid benchmark report ${path}: expected a results array.`);
+  }
+
+  const seen = new Set();
+  for (const row of report.results) {
+    if (!guardOps.has(row?.name)) continue;
+    if (seen.has(row.name)) {
+      throw new Error(`Invalid benchmark report ${path}: duplicate benchmark "${row.name}".`);
+    }
+    const value = row[metric];
+    // The DOM producer rounds milliseconds to two decimals, which can yield 0.
+    if (!Number.isFinite(value) || (metric === 'ms' ? value < 0 : value <= 0)) {
+      throw new Error(`Invalid benchmark report ${path}: "${row.name}" has invalid ${metric} (${JSON.stringify(value)}).`);
+    }
+    seen.add(row.name);
+  }
+  const missing = [...guardOps].filter((name) => !seen.has(name));
+  if (missing.length) {
+    throw new Error(`Invalid benchmark report ${path}: missing guarded benchmarks (${missing.join('; ')}).`);
+  }
+  return report;
+}
+
+function toMap(report) {
+  const map = new Map();
+  for (const row of report?.results || []) {
+    if (row?.name !== undefined) map.set(row.name, row);
+  }
+  return map;
+}
+
+const coreBaseline = RECORD ? null : toMap(loadReport(CORE_BASELINE, CORE_GUARD_OPS));
+const dxBaseline = RECORD ? null : toMap(loadReport(DX_BASELINE, DX_GUARD_OPS));
+const domReport = (skipDom || RECORD) ? null : loadReport(DOM_BASELINE, DOM_GUARD_OPS, 'ms');
+const domBaseline = toMap(domReport);
+
+// The double-rAF timing floor makes a small absolute delta indistinguishable
+// from browser noise, so a DOM op is only failed on absolute movement as well
+// as percentage. The baseline records the floor it was measured with.
+const domNoiseFloorMs = domReport ? Number(domReport.noiseFloorMs) : 0;
+if (!Number.isFinite(domNoiseFloorMs)) {
+  console.error(`Invalid noiseFloorMs in ${DOM_BASELINE}: ${JSON.stringify(domReport.noiseFloorMs)}.`);
+  console.error('  Fix: re-record the baseline so it carries the floor it was measured with.');
+  console.error('  Example: npm run bench:dom');
+  process.exit(1);
+}
+
 const tmp = mkdtempSync(join(tmpdir(), 'what-bench-'));
 const coreOut = join(tmp, 'core.json');
 const dxOut = join(tmp, 'dx.json');
@@ -105,46 +159,15 @@ const coreOutRetry = join(tmp, 'core-retry.json');
 const dxOutRetry = join(tmp, 'dx-retry.json');
 const domOutRetry = join(tmp, 'dom-retry.json');
 
-function loadJson(path) {
-  return JSON.parse(readFileSync(path, 'utf8'));
-}
-
-function toMap(report) {
-  const map = new Map();
-  for (const row of report.results || []) map.set(row.name, row);
-  return map;
-}
-
-// The double-rAF timing floor makes a small absolute delta indistinguishable
-// from browser noise, so a DOM op is only failed on absolute movement as well
-// as percentage. The baseline records the floor it was measured with.
-const domNoiseFloorMs = (skipDom || RECORD) ? 0 : Number(loadJson(DOM_BASELINE).noiseFloorMs);
-if (!RECORD && !Number.isFinite(domNoiseFloorMs)) {
-  console.error(`Invalid noiseFloorMs in ${DOM_BASELINE}: ${JSON.stringify(loadJson(DOM_BASELINE).noiseFloorMs)}.`);
-  console.error('  Fix: re-record the baseline so it carries the floor it was measured with.');
-  console.error('  Example: npm run bench:dom');
-  process.exit(1);
-}
-
-function compareSet(name, baselinePath, currentPath, tolerance, guardOps, metric = 'opsPerSec') {
-  const baseline = toMap(loadJson(baselinePath));
-  const current = toMap(loadJson(currentPath));
+function compareSet(name, baseline, currentPath, tolerance, guardOps, metric = 'opsPerSec') {
+  const current = toMap(loadReport(currentPath, guardOps, metric));
   const failures = [];
 
-  for (const [benchName, base] of baseline.entries()) {
-    if (guardOps && !guardOps.has(benchName)) continue;
-
+  for (const benchName of guardOps) {
+    const base = baseline.get(benchName);
     const now = current.get(benchName);
-    if (!now) {
-      failures.push(`${name}: missing benchmark "${benchName}" in current run`);
-      continue;
-    }
 
     if (metric === 'ms') {
-      if (!Number.isFinite(now.ms)) {
-        failures.push(`${name}: ${benchName} produced no measurement (${JSON.stringify(now.ms)} ms)`);
-        continue;
-      }
       const maxAllowed = base.ms * (1 + tolerance);
       if (now.ms > maxAllowed && now.ms - base.ms > domNoiseFloorMs) {
         const delta = (((now.ms - base.ms) / base.ms) * 100).toFixed(1);
@@ -170,19 +193,19 @@ function compareSet(name, baselinePath, currentPath, tolerance, guardOps, metric
 // compared against a best-of-N draw is not comparing like with like. Whichever
 // estimator is used, both sides must use the same one, or the tolerance means
 // something different from what it says.
-function runBestOf(script, outPath, runs) {
+function runBestOf(script, outPath, runs, guardOps) {
   const reports = [];
   for (let i = 0; i < runs; i++) {
     const partPath = `${outPath}.${i}`;
     execFileSync('node', [script, '--json', partPath], { stdio: 'inherit' });
-    reports.push(loadJson(partPath));
+    reports.push(loadReport(partPath, guardOps));
   }
 
   const best = reports[0];
   const rest = reports.slice(1).map(toMap);
-  for (const row of best.results || []) {
+  for (const row of best.results) {
     for (const other of rest) {
-      const alt = other.get(row.name);
+      const alt = other.get(row?.name);
       if (alt && alt.opsPerSec > row.opsPerSec) row.opsPerSec = alt.opsPerSec;
     }
   }
@@ -190,14 +213,14 @@ function runBestOf(script, outPath, runs) {
   writeFileSync(outPath, JSON.stringify(best, null, 2) + '\n');
 }
 
-const runCoreBestOf = (outPath) => runBestOf('benchmark/run.js', outPath, CORE_RUNS);
-const runDxBestOf = (outPath) => runBestOf('benchmark/dx-microbench.js', outPath, DX_RUNS);
+const runCoreBestOf = (outPath) => runBestOf('benchmark/run.js', outPath, CORE_RUNS, CORE_GUARD_OPS);
+const runDxBestOf = (outPath) => runBestOf('benchmark/dx-microbench.js', outPath, DX_RUNS, DX_GUARD_OPS);
 
 function compareRun(corePath, dxPath, domPath) {
   return [
-    ...compareSet('core', CORE_BASELINE, corePath, coreTolerance, CORE_GUARD_OPS),
-    ...compareSet('dx', DX_BASELINE, dxPath, dxTolerance, DX_GUARD_OPS),
-    ...(skipDom ? [] : compareSet('dom', DOM_BASELINE, domPath, domTolerance, DOM_GUARD_OPS, 'ms')),
+    ...compareSet('core', coreBaseline, corePath, coreTolerance, CORE_GUARD_OPS),
+    ...compareSet('dx', dxBaseline, dxPath, dxTolerance, DX_GUARD_OPS),
+    ...(skipDom ? [] : compareSet('dom', domBaseline, domPath, domTolerance, DOM_GUARD_OPS, 'ms')),
   ];
 }
 
@@ -220,7 +243,7 @@ if (RECORD) {
       [coreOut, CORE_BASELINE, 'core', CORE_GUARD_OPS],
       [dxOut, DX_BASELINE, 'dx', DX_GUARD_OPS],
     ]) {
-      const report = loadJson(from);
+      const report = loadReport(from, guard);
       report.recordedWith = { estimator: 'best-of-N', runs: label === 'core' ? CORE_RUNS : DX_RUNS };
 
       // Print every guarded threshold's movement before overwriting. A recorder
@@ -228,8 +251,8 @@ if (RECORD) {
       // regression disappear without anyone reading a diff.
       const previous = existsSync(to) ? toMap(loadJson(to)) : new Map();
       console.log(`\n  ${label} guarded ops:`);
-      for (const row of report.results || []) {
-        if (!guard.has(row.name)) continue;
+      for (const row of report.results) {
+        if (!guard.has(row?.name)) continue;
         const was = previous.get(row.name);
         const delta = was ? ((row.opsPerSec - was.opsPerSec) / was.opsPerSec) * 100 : null;
         const arrow = delta === null ? '(new)' : `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%`;
