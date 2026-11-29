@@ -368,6 +368,12 @@ function watch(at, promise) {
   });
 }
 
+// The pending transport keeps this continuation until it answers. Read both
+// the entry and the sharing function through the link that kill() clears.
+function shareResult(at, result) {
+  return result.then((next) => at.f === null ? next : at.f.conf.share(valueOf(at.e), next));
+}
+
 function callFetcher(e, f) {
   const conf = f.conf;
   if (e.kind === PLAIN) {
@@ -377,7 +383,7 @@ function callFetcher(e, f) {
     // Structural sharing: what the fetch answers keeps every part of the
     // cached value it equals, compared when it lands.
     return result != null && typeof result.then === 'function'
-      ? result.then((next) => share(valueOf(e), next))
+      ? shareResult(f.at, result)
       : share(valueOf(e), result);
   }
   const base = valueOf(e) ?? { pages: [], pageParams: [] };
@@ -435,6 +441,7 @@ function landed(e, f, result, failed) {
   if (f.dead) return;
   if (e.flight === f) e.flight = null;
   record(e, f, result, failed);
+  if (f.keep) armGc(e);
   e.tick((n) => n + 1);
 }
 
@@ -550,29 +557,30 @@ function flightValue(at, promise) {
 }
 
 // Fetch an entry now, superseding what is in flight. `by` is the observer
-// whose callbacks hear the result. Returns the flight, or null when the run
-// answered at once.
+// whose callbacks hear the result. Returns the node's refresh promise.
 function fetchEntry(e, by, op) {
   e.by = by;
   e.op = op || null;
   e.next = FETCH;
   if (e.dir !== null) e.dir(op ? op.dir : 'next');
-  refreshNode(e);
+  const refreshed = refreshNode(e);
   e.next = 0;
   e.by = null;
   e.op = null;
-  return e.flight;
+  return refreshed;
 }
 
-// Run an entry's node now. A failed run's error is the entry's, which its
-// readers see; the promise refresh() returns adds nothing to that.
+// Automatic refreshes expose failures through the node. Handle the rejection
+// even when the caller only needs to start the fetch.
 function refreshNode(e) {
-  _refresh(e.node).then(noop, noop);
+  const refreshed = _refresh(e.node);
+  refreshed.then(noop, noop);
+  return refreshed;
 }
 
 function refetchOf(e, by, op) {
-  const f = fetchEntry(e, by, op);
-  return f !== null ? outcome(e, f) : Promise.resolve(valueOf(e));
+  fetchEntry(e, by, op);
+  return e.flight !== null ? outcome(e, e.flight) : Promise.resolve(valueOf(e));
 }
 
 // Make `value` the entry's value now, dropping what is in flight. It lands as
@@ -685,7 +693,7 @@ function release(e, o) {
 function armGc(e) {
   if (getServerContext() !== null || e.observers.size > 0 || e.dropped) return;
   if (e.timer !== null) clearTimeout(e.timer);
-  e.timer = Number.isFinite(e.gcTime)
+  e.timer = !e.flight?.keep && Number.isFinite(e.gcTime)
     ? unrefTimer(setTimeout(() => {
       e.timer = null;
       if (e.observers.size === 0) dropEntry(e);
@@ -1478,7 +1486,12 @@ export function prefetchQuery(key, fetcher, options = {}) {
     e.flight.keep = true;
     done = outcome(e, e.flight);
   } else if (v !== undefined && e.error === undefined && Date.now() - e.updatedAt <= (options.staleTime ?? 0)) done = Promise.resolve(v);
-  else done = refetchOf(e, own);
+  else {
+    const refreshed = fetchEntry(e, own);
+    // A synchronous throw already ended the flight. The node's refresh
+    // promise carries its error even when the cache still has an older value.
+    done = e.flight !== null ? outcome(e, e.flight) : refreshed;
+  }
   armGc(e);
   return done;
 }

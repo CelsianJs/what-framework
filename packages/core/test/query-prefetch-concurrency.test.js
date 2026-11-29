@@ -18,7 +18,7 @@ import { installDOM } from '../../../test-utils/dom.js';
 installDOM('<!DOCTYPE html><html><body></body></html>');
 
 const { createRoot, signal } = await import('../src/reactive.js');
-const { useQuery, prefetchQuery, invalidateQueries, getQueryData, clearCache } = await import('../src/data.js');
+const { useQuery, prefetchQuery, invalidateQueries, setQueryData, getQueryData, clearCache } = await import('../src/data.js');
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
@@ -66,15 +66,32 @@ describe('overlapping fetches', () => {
   it('a prefetch that joined a reader\'s fetch keeps it alive when the reader unmounts', async () => {
     const log = [];
     const r = controlled('reader', log);
-    const a = reader('join:key', r.run, 'a', log);
+    const a = reader('join:key', r.run, 'a', log, { gcTime: 5 });
     await tick();
     const done = prefetchQuery(['join', 'key'], () => { throw new Error('not called: it joins'); });
     a.dispose();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(r.calls[0].signal.aborted, false);
     r.calls[0].resolve('joined');
     assert.equal(await done, 'joined');
     assert.equal(r.calls[0].signal.aborted, false);
     assert.equal(getQueryData('join:key'), 'joined');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(getQueryData('join:key'), undefined);
   });
+
+  for (const state of ['cold', 'stale']) {
+    it(`rejects a ${state} prefetch with the fetcher's synchronous error`, async () => {
+      if (state === 'stale') {
+        setQueryData(state, 'previous');
+        await invalidateQueries(state);
+      }
+      const error = new Error('fetch failed');
+      const done = prefetchQuery(state, () => { throw error; });
+      await assert.rejects(done, (reason) => reason === error);
+      assert.equal(getQueryData(state), state === 'stale' ? 'previous' : undefined);
+    });
+  }
 
   it('a reader\'s own fetch is still cancelled when the last reader unmounts', async () => {
     const log = [];
