@@ -12,9 +12,10 @@
 // slow for both sides.
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { loadGuardedReport } from './report.mjs';
 
 const COMMIT = /^[0-9a-f]{7,40}$/;
 
@@ -41,6 +42,7 @@ const MEASURES = [
   ['95th-percentile call', (now, then) => then.p95 / now.p95, 'p95'],
   ['99th-percentile call', (now, then) => then.p99 / now.p99, 'p99'],
 ];
+export const OPS_METRICS = MEASURES.map(([, , field]) => field);
 
 /**
  * Each guarded operation of `current` against `reference`, two lists of
@@ -185,5 +187,9 @@ export function runInterleaved({ script, pairs, ops, referenceDir, currentDir, o
 /** The rows of one run of `script` in `dir` that measures the operation `op` alone. */
 export function runOnly(dir, script, out, op) {
   execFileSync(process.execPath, [join(dir, script), '--json', out, '--only', op], { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'] });
-  return JSON.parse(readFileSync(out, 'utf8')).results || [];
+  const { results } = loadGuardedReport(out, new Set([op]), OPS_METRICS);
+  if (results.length !== 1) {
+    throw new Error(`Invalid benchmark report ${out}: expected only "${op}" from --only.`);
+  }
+  return results;
 }
