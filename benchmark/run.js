@@ -10,8 +10,14 @@ const results = [];
 const args = process.argv.slice(2);
 const jsonIndex = args.indexOf('--json');
 const jsonPath = jsonIndex >= 0 ? args[jsonIndex + 1] : null;
+// `--only <name>`: measure that operation alone, as the gate does, so the heap
+// and the GC cycles the other operations leave are not in its measurement
+// (benchmark/ab.mjs runInterleaved).
+const onlyIndex = args.indexOf('--only');
+const only = onlyIndex >= 0 ? args[onlyIndex + 1] : null;
 
 function bench(name, fn, iterations = 10000) {
+  if (only !== null && name !== only) return;
   // 100 calls left the batching case in a cold JIT tier: the same unchanged
   // code measured ~650k ops/s there and ~990k after 1,000 calls. Warm each
   // operation before measuring steady state; keep thresholds/baselines intact.
@@ -280,7 +286,7 @@ for (const [shape, build] of [['wide graph of 1000', wideGraph], ['chain of 1000
   bench(`engine computed, ${shape}`, build(computed), 2000);
   bench(`computed(), ${shape}`, build(rootComputed), 2000);
   const [engine, root] = results.slice(-2);
-  console.log(`  ${''.padEnd(40)} computed() takes ${(root.avg / engine.avg).toFixed(2)}x the engine computed's time`);
+  if (only === null) console.log(`  ${''.padEnd(40)} computed() takes ${(root.avg / engine.avg).toFixed(2)}x the engine computed's time`);
 }
 
 // --- Summary ---
@@ -291,11 +297,15 @@ const total = results.reduce((sum, r) => sum + r.avg * r.iterations, 0);
 console.log(`  Total benchmark time: ${(total / 1000).toFixed(2)}s`);
 console.log(`  Tests: ${results.length}`);
 
-const fastest = results.reduce((best, r) => r.opsPerSec > best.opsPerSec ? r : best);
-const slowest = results.reduce((worst, r) => r.opsPerSec < worst.opsPerSec ? r : worst);
+// `--only` with a name no operation has measures nothing: the report has no
+// row for it, which the gate reports as a missing benchmark.
+if (results.length > 0) {
+  const fastest = results.reduce((best, r) => r.opsPerSec > best.opsPerSec ? r : best);
+  const slowest = results.reduce((worst, r) => r.opsPerSec < worst.opsPerSec ? r : worst);
 
-console.log(`  Fastest: ${fastest.name} (${fastest.opsPerSec.toLocaleString()} ops/s)`);
-console.log(`  Slowest: ${slowest.name} (${slowest.opsPerSec.toLocaleString()} ops/s)`);
+  console.log(`  Fastest: ${fastest.name} (${fastest.opsPerSec.toLocaleString()} ops/s)`);
+  console.log(`  Slowest: ${slowest.name} (${slowest.opsPerSec.toLocaleString()} ops/s)`);
+}
 console.log('');
 
 if (jsonPath) {

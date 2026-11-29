@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DOM_TIMING, domThreshold, loadAverage } from './dom-gate.mjs';
-import { compareInterleaved, persistentFailures, referenceTree, runInterleaved } from './ab.mjs';
+import { compareInterleaved, persistentFailures, referenceTree, runInterleaved, runOnly } from './ab.mjs';
 
 const ROOT = process.cwd();
 const BASELINE_DIR = join(ROOT, 'benchmark', 'baseline');
@@ -171,14 +171,11 @@ function compareDomSet(currentPath) {
   return failures;
 }
 
-// Run an ops/sec suite `runs` times and keep each op's best result.
-//
-// Both the gate and `--record` go through this, which is the point: a baseline
-// recorded as a single draw from a one-sided noisy distribution and then
-// compared against a best-of-N draw is not comparing like with like. Whichever
-// estimator is used, both sides must use the same one, or the tolerance means
-// something different from what it says.
-function runBestOf(script, outPath, runs) {
+// Run an ops/sec suite `runs` times and keep each op's best result: a
+// descheduled run can only read slower, so the best of N estimates the code.
+// A guarded operation is recorded as the gate measures it, in a process of
+// its own (benchmark/ab.mjs runInterleaved): its row is its best such run.
+function runBestOf(script, outPath, runs, guard) {
   const reports = [];
   for (let i = 0; i < runs; i++) {
     const partPath = `${outPath}.${i}`;
@@ -188,18 +185,27 @@ function runBestOf(script, outPath, runs) {
 
   const best = reports[0];
   const rest = reports.slice(1).map(toMap);
-  for (const row of best.results || []) {
+  best.results = (best.results || []).map((row) => {
+    if (guard.has(row.name)) {
+      let top = null;
+      for (let i = 0; i < runs; i++) {
+        const alone = runOnly(ROOT, script, `${outPath}.only`, row.name).find((r) => r.name === row.name);
+        if (alone && (top === null || alone.opsPerSec > top.opsPerSec)) top = alone;
+      }
+      return top ?? row;
+    }
     for (const other of rest) {
       const alt = other.get(row.name);
       if (alt && alt.opsPerSec > row.opsPerSec) row.opsPerSec = alt.opsPerSec;
     }
-  }
+    return row;
+  });
 
   writeFileSync(outPath, JSON.stringify(best, null, 2) + '\n');
 }
 
-const runCoreBestOf = (outPath) => runBestOf('benchmark/run.js', outPath, CORE_RUNS);
-const runDxBestOf = (outPath) => runBestOf('benchmark/dx-microbench.js', outPath, DX_RUNS);
+const runCoreBestOf = (outPath) => runBestOf('benchmark/run.js', outPath, CORE_RUNS, CORE_GUARD_OPS);
+const runDxBestOf = (outPath) => runBestOf('benchmark/dx-microbench.js', outPath, DX_RUNS, DX_GUARD_OPS);
 
 // The core and DX suites against the reference build, `PAIRS` interleaved
 // pairs each; prints each guarded operation's median ratio and range.
@@ -212,7 +218,7 @@ function runAB(referenceDir, tag) {
     console.log(`Running ${name} benchmark: ${PAIRS} pairs against the reference build...`);
     const outDir = join(tmp, `${name}-${tag}`);
     mkdirSync(outDir);
-    const { reference, current } = runInterleaved({ script, pairs: PAIRS, referenceDir, currentDir: ROOT, outDir });
+    const { reference, current } = runInterleaved({ script, pairs: PAIRS, ops: [...guard], referenceDir, currentDir: ROOT, outDir });
     const result = compareInterleaved(name, reference, current, tolerance, guard, tailTolerance, farTolerance);
     for (const row of result.rows) {
       console.log(row.note
@@ -256,7 +262,7 @@ if (RECORD) {
       [dxOut, DX_BASELINE, 'dx', DX_GUARD_OPS],
     ]) {
       const report = loadJson(from);
-      report.recordedWith = { estimator: 'best-of-N', runs: label === 'core' ? CORE_RUNS : DX_RUNS, load };
+      report.recordedWith = { estimator: 'best-of-N', runs: label === 'core' ? CORE_RUNS : DX_RUNS, guardedAlone: true, load };
 
       // Print every guarded threshold's movement before overwriting. A recorder
       // that silently replaces the numbers a gate depends on is a way to make a

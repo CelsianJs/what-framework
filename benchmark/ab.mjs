@@ -5,10 +5,11 @@
 // same load (round 4: 2f76ba44 and 5c64f0d5 both missed four core thresholds at
 // load 3.98, where a run hours earlier passed). So the gate measures the code
 // against a reference build of a recorded commit in the same session instead:
-// the reference's packages run the current benchmark scripts, the two sides
-// alternate (A B, then B A, so a trend in machine state falls on both), and
-// each guarded operation is judged by the median of its per-pair ratios. A
-// machine that is slow now is slow for both sides.
+// the reference's packages run the current benchmark scripts, each guarded
+// operation in a process of its own, the two sides alternate (A B, then B A,
+// so a trend in machine state falls on both), and each guarded operation is
+// judged by the median of its per-pair ratios. A machine that is slow now is
+// slow for both sides.
 
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, symlinkSync } from 'node:fs';
@@ -146,23 +147,43 @@ export function referenceTree(root, commit, scripts) {
 }
 
 /**
- * `pairs` runs of `script` in each tree, alternating which runs first.
- * Returns the reports' results: { reference: rows[][], current: rows[][] }.
+ * `pairs` rounds of the operations `ops` of `script` in each tree, each
+ * operation measured in a process of its own (`--only`, runOnly), the two
+ * sides one after the other, alternating which runs first.
+ *
+ * One process for every operation keeps each from measuring the heap the
+ * operations before it left: V8 starts a major GC when the old generation
+ * reaches its limit, and while it marks, every pointer store an operation
+ * makes takes the marking write barrier. `batch() 100 writes, 1 effect`
+ * measures 3,000 calls, about 6 ms, so a marking cycle covers all of it:
+ * the same code read 700k ops/s with the GC done before it and 390k with
+ * marking running through it. Where the cycle fell moved with everything that
+ * grew the heap before the operation (larger modules, other operations'
+ * garbage), so a reference and a current build of the same reactive core
+ * read 55% apart (round 13, lane pb).
+ *
+ * Returns the reports' results, a pair's rows from all its processes:
+ * { reference: rows[][], current: rows[][] }.
  */
-export function runInterleaved({ script, pairs, referenceDir, currentDir, outDir, run = runScript }) {
+export function runInterleaved({ script, pairs, ops, referenceDir, currentDir, outDir, run = runOnly }) {
   const reference = [];
   const current = [];
   for (let i = 0; i < pairs; i++) {
     const order = i % 2 === 0 ? ['reference', 'current'] : ['current', 'reference'];
-    for (const side of order) {
-      const rows = run(side === 'reference' ? referenceDir : currentDir, script, join(outDir, `${side}-${i}.json`));
-      (side === 'reference' ? reference : current).push(rows);
-    }
+    const rows = { reference: [], current: [] };
+    ops.forEach((op, k) => {
+      for (const side of order) {
+        rows[side].push(...run(side === 'reference' ? referenceDir : currentDir, script, join(outDir, `${side}-${i}-${k}.json`), op));
+      }
+    });
+    reference.push(rows.reference);
+    current.push(rows.current);
   }
   return { reference, current };
 }
 
-function runScript(dir, script, out) {
-  execFileSync(process.execPath, [join(dir, script), '--json', out], { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'] });
+/** The rows of one run of `script` in `dir` that measures the operation `op` alone. */
+export function runOnly(dir, script, out, op) {
+  execFileSync(process.execPath, [join(dir, script), '--json', out, '--only', op], { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'] });
   return JSON.parse(readFileSync(out, 'utf8')).results || [];
 }
