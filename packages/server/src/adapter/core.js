@@ -224,7 +224,12 @@ function watchedHeaders(all, own, read) {
 // reads a Request's internal state, which no wrapper can watch. That state is
 // made of what the cache key is made of: the URL, the method and the keyed
 // headers. Every other read goes through `headers`, which is watched.
-class SharedRenderRequest extends Request {
+// The class is made on first use: reading the global `Request` loads Node's
+// fetch implementation (undici and about 80 built-in modules, over 2 MB of
+// heap), which a script that only renders to a string should not pay for.
+/** @type {any} */
+let SharedRenderRequest;
+const sharedRenderRequestClass = () => SharedRenderRequest ??= class SharedRenderRequest extends Request {
   #all;
   #read;
   #headers;
@@ -243,7 +248,7 @@ class SharedRenderRequest extends Request {
   clone() {
     return new SharedRenderRequest(super.clone(), undefined, new Headers(this.#all), this.#read);
   }
-}
+};
 
 // The request a shareable render sees, with the cache's signal, and a record
 // of what it read that the cache key does not vary on. The Cookie header holds
@@ -266,7 +271,8 @@ function sharedRenderRequest(request, signal, varied) {
     }
   };
   const init = { headers: keyedHeaders(request.headers, varied), signal };
-  return { request: new SharedRenderRequest(request, init, request.headers, read), unvaried };
+  const Shared = sharedRenderRequestClass();
+  return { request: new Shared(request, init, request.headers, read), unvaried };
 }
 
 /**
