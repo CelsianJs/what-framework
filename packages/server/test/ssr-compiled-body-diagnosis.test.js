@@ -153,9 +153,6 @@ describe('what-server: the diagnosis cannot be swallowed by a degrading path', (
   });
 
   it('an <ErrorBoundary> whose FALLBACK is compiled is diagnosed, not emptied', async () => {
-    // _boundaryFallback catches a throwing fallback and returns null, so a
-    // compiled fallback rendered the boundary as nothing at all while the
-    // developer was told only in dev, and only in a warning.
     const { ErrorBoundary } = await import('what-core');
     assertDiagnosed(capture(() => renderToString(
       h(
@@ -168,10 +165,11 @@ describe('what-server: the diagnosis cannot be swallowed by a degrading path', (
 
   // --- negative controls: pass on BOTH arms, and must -----------------------
 
-  it('an ordinary runtime error in a thunk STILL degrades, and does not 500 the page', () => {
-    // The degrading behaviour is deliberate and must survive. Only the
-    // unrenderable-configuration code is exempt from it.
-    assert.equal(renderToString(h('main', null, () => { throw new Error('boom'); })), '<main></main>');
+  it('an ordinary runtime error in an unbounded thunk surfaces unchanged', () => {
+    const error = new Error('boom');
+    for (const render of [renderToString, renderToHydratableString]) {
+      assert.throws(() => render(h('main', null, () => { throw error; })), (thrown) => thrown === error);
+    }
   });
 
   it('an ordinary runtime error still reaches an <ErrorBoundary> fallback', async () => {
@@ -189,15 +187,19 @@ describe('what-server: compiled-body diagnosis, negative controls', () => {
     // Widening the DOM-node branch far enough to swallow this would trade one
     // wrong diagnosis for another, and lose a security-relevant guard: tag names
     // are emitted verbatim into the HTML.
-    const err = capture(() => renderToString({ tag: 'div onload=alert(1) x', props: {}, children: [] }));
+    const err = capture(() => renderToString(h('div onload=alert(1) x', {})));
     assert.ok(err);
     assert.equal(err.code, 'ERR_INVALID_SSR_TAG');
   });
 
-  it('a component returning a plain object still reports ERR_INVALID_SSR_TAG', () => {
-    const err = capture(() => renderToString(h(() => ({ name: 'a' }), {})));
-    assert.ok(err);
-    assert.equal(err.code, 'ERR_INVALID_SSR_TAG');
+  // An object is an element only when it is a vnode (what-core's brand): one
+  // shaped like a vnode, from data, is text.
+  it('an object shaped like a vnode with a bad tag is text, never markup', () => {
+    assert.equal(renderToString({ tag: 'div onload=alert(1) x', props: {}, children: [] }), '[object Object]');
+  });
+
+  it('a component returning a plain object renders it as text', () => {
+    assert.equal(renderToString(h(() => ({ name: 'a' }), {})), '[object Object]');
   });
 
   it('an h()-authored equivalent still renders', () => {

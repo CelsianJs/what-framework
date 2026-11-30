@@ -6,6 +6,7 @@ import path from 'path';
 const compatPath = path.resolve(import.meta.dirname, '../../packages/react-compat/src');
 const corePath = path.resolve(import.meta.dirname, '../../packages/core/src/index.js');
 const coreRenderPath = path.resolve(import.meta.dirname, '../../packages/core/src/render.js');
+const coreInternalPath = path.resolve(import.meta.dirname, '../../packages/core/src/entries/internal.js');
 
 export default defineConfig({
   plugins: [tailwindcss()],
@@ -19,6 +20,11 @@ export default defineConfig({
       'react/jsx-runtime': path.join(compatPath, 'jsx-runtime.js'),
       'react/jsx-dev-runtime': path.join(compatPath, 'jsx-dev-runtime.js'),
       'react-dom/client': path.join(compatPath, 'dom.js'),
+      'react-dom/server': path.join(compatPath, 'dom-server.js'),
+      'react-dom/server.browser': path.join(compatPath, 'dom-server.js'),
+      'react-dom/server.node': path.join(compatPath, 'dom-server.js'),
+      'react-dom/server.edge': path.join(compatPath, 'dom-server.js'),
+      'react-dom/static': path.join(compatPath, 'dom-static.js'),
       'react-dom': path.join(compatPath, 'dom.js'),
       'react': path.join(compatPath, 'index.js'),
       'use-sync-external-store/with-selector.js': path.join(compatPath, 'use-sync-external-store-with-selector.js'),
@@ -30,6 +36,9 @@ export default defineConfig({
       'what-framework/render': coreRenderPath,
       'what-framework': corePath,
       'what-core/render': coreRenderPath,
+      // what-react recognises vnodes with what-core/internal's isVNode; without
+      // this entry the 'what-core' prefix would map it to index.js/internal.
+      'what-core/internal': coreInternalPath,
       'what-core': corePath,
     },
     dedupe: ['what-core'],

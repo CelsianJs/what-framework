@@ -14,7 +14,7 @@
 <body>
   <nav>
     <div class="nav-left">
-      <a href="../" class="logo">What <span class="logo-badge">v0.14.0</span></a>
+      <a href="../" class="logo">What <span class="logo-badge">v0.15.0</span></a>
       <div class="nav-links">
         <a href="./" class="active">Learn</a>
         <a href="../reference/">Reference</a>
@@ -140,7 +140,7 @@
 
           <div class="callout callout-warning">
             <p class="callout-title">Read store properties inside a thunk</p>
-            <p>Because they are getters rather than accessors, the read happens exactly where you write it. Put it inside a <code>() =&gt; ...</code> (or an <code>effect</code>, or a <code>computed</code>) so it lands in a reactive position, otherwise you get a snapshot that never updates.</p>
+            <p>Because they are getters rather than accessors, the read happens exactly where you write it. With <code>h()</code>, put it inside a <code>() =&gt; ...</code> (or an <code>effect</code>, or a <code>computed</code>) so it lands in a reactive position, otherwise you get a snapshot that never updates. Compiled JSX does that for you: <code>{store.count}</code> and <code>class={store.done ? 'done' : ''}</code> update as written, with the store in any module.</p>
 <pre><code><span class="keyword">const</span> store = <span class="function">useCounter</span>();
 
 <span class="comment">// LIVE - the read happens inside a reactive thunk</span>

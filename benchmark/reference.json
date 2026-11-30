@@ -1,0 +1,4 @@
+{
+  "commit": "76b23d3c9f5453744538767de29108d56c8393f8",
+  "note": "The commit bench:gate measures the core and DX suites against, interleaved in the same session (benchmark/ab.mjs). Move it forward with `npm run bench:record` once a change in performance is intended."
+}

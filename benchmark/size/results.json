@@ -1,0 +1,5307 @@
+{
+  "machine": {
+    "platform": "linux",
+    "release": "7.2.8-9-omarchy",
+    "arch": "x64",
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
+  },
+  "toolchain": {
+    "node": "v24.22.3",
+    "npm": "11.19.1",
+    "zlib": "1.3.2.1-motley-285e94b",
+    "brotli": "1.2.1",
+    "solid1": "1.9.20",
+    "solid-js": "2.0.3",
+    "@solidjs/web": "2.0.3",
+    "@solidjs/signals": "2.0.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "7.3.8",
+    "esbuild": "0.28.2",
+    "rollup": "4.68.7",
+    "@babel/core": "7.29.0",
+    "babel-preset-solid": "1.9.19",
+    "@solidjs/babel-plugin": "2.0.2",
+    "playwright": "1.64.0",
+    "what-compiler": "0.15.0",
+    "chromium": "156.0.8078.4"
+  },
+  "whatRevision": "fc5dd5c6b0cda70fecf79e3972729abf07c2e523",
+  "whatSourceChanges": "",
+  "results": [
+    {
+      "app": "hello",
+      "framework": "what",
+      "raw": 14413,
+      "gzip": 5625,
+      "brotli": 5119,
+      "frameworkBytes": 13540,
+      "unmappedBytes": 711,
+      "assets": [
+        {
+          "file": "assets/index-wuXrFWOg.js",
+          "sha256": "da86a6046e7ab6966e4d38756156fcfcc41debf742e0d43b3cddbf36f20d9f27",
+          "raw": 14413,
+          "gzip": 5625,
+          "brotli": 5119
+        }
+      ],
+      "modules": [
+        {
+          "source": "packages/core/src/reactive.js",
+          "minifiedBytes": 7304,
+          "renderedLength": 36157,
+          "renderedExports": [
+            "HANDLED",
+            "_adoptOwner",
+            "_componentOwner",
+            "_disposeOwner",
+            "_engine",
+            "_handleError",
+            "_holdUser",
+            "_isDisposed",
+            "_releaseUser",
+            "_runOwned",
+            "_serverStoreKey",
+            "_setOwnerFallback",
+            "createRoot",
+            "effect",
+            "getOwner",
+            "signal"
+          ]
+        },
+        {
+          "source": "packages/core/src/render.js",
+          "minifiedBytes": 5321,
+          "renderedLength": 29743,
+          "renderedExports": [
+            "_$childrenChanged",
+            "_$createFn",
+            "_$own",
+            "_$reactive",
+            "_$template",
+            "_adoptDetached",
+            "_isDomNode",
+            "_region",
+            "_renderComponent",
+            "_valuesToNodes",
+            "delegateEvents",
+            "effect"
+          ]
+        },
+        {
+          "source": "packages/core/src/dom.js",
+          "minifiedBytes": 892,
+          "renderedLength": 6191,
+          "renderedExports": [
+            "_handleNavigationSignal",
+            "_liveRegionNodes",
+            "_mountTarget",
+            "_trackRoot",
+            "mount"
+          ]
+        },
+        {
+          "source": "benchmark/size/apps/what/hello.jsx",
+          "minifiedBytes": 162,
+          "renderedLength": 543,
+          "renderedExports": []
+        },
+        {
+          "source": "packages/core/src/vnode-renderer.js",
+          "minifiedBytes": 12,
+          "renderedLength": 1371,
+          "renderedExports": [
+            "vnodeRows"
+          ]
+        },
+        {
+          "source": "packages/core/src/env.js",
+          "minifiedBytes": 11,
+          "renderedLength": 23,
+          "renderedExports": [
+            "__DEV__"
+          ]
+        },
+        {
+          "source": "benchmark/size/index.html",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "packages/core/src/diagnostics.js",
+          "minifiedBytes": 0,
+          "renderedLength": 5412,
+          "renderedExports": [
+            "VERSION",
+            "report"
+          ]
+        },
+        {
+          "source": "packages/core/src/errors.js",
+          "minifiedBytes": 0,
+          "renderedLength": 94111,
+          "renderedExports": [
+            "ERROR_CODES",
+            "getErrorDefinition"
+          ]
+        },
+        {
+          "source": "vite/modulepreload-polyfill.js",
+          "minifiedBytes": 0,
+          "renderedLength": 1168,
+          "renderedExports": []
+        }
+      ],
+      "markers": {
+        "Runtime development override": {
+          "needle": "__WHAT_DEV__",
+          "source": "reactive.js:23",
+          "present": false
+        },
+        "WeakRef devtools preinstall buffer": {
+          "needle": "__isPreinstallBuffer",
+          "source": "reactive.js:934",
+          "present": false
+        },
+        "Signal update hook": {
+          "needle": "onSignalUpdate",
+          "source": "reactive.js:106",
+          "present": false
+        },
+        "Effect run hook": {
+          "needle": "onEffectRun",
+          "source": "reactive.js:353",
+          "present": false
+        },
+        "Component mount/unmount hooks": {
+          "needle": "onComponentUnmount",
+          "source": "dom.js:142",
+          "present": false
+        },
+        "Invalid template nesting diagnostic": {
+          "needle": "ERR_INVALID_HTML_NESTING",
+          "source": "render.js:157",
+          "present": false
+        },
+        "Invalid insertion parent warning": {
+          "needle": "reconcileInsert called with invalid parent",
+          "source": "render.js:495",
+          "present": false
+        },
+        "Potential XSS warning for raw HTML": {
+          "needle": "dangerouslySetInnerHTML contains potential XSS",
+          "source": "dom.js:1127",
+          "present": false
+        },
+        "Effect loop developer guidance": {
+          "needle": "ERR_INFINITE_EFFECT",
+          "source": "reactive.js:1346",
+          "present": false
+        },
+        "Unsafe URL warning and block": {
+          "needle": "Blocked unsafe URL",
+          "source": "dom.js:1089",
+          "present": false
+        },
+        "Uncaught reactive-update error reporting": {
+          "needle": "Uncaught error in effect during update",
+          "source": "reactive.js:610",
+          "present": false
+        },
+        "Production effect-loop warning": {
+          "needle": "Possible infinite effect loop detected",
+          "source": "reactive.js:1083",
+          "present": true
+        },
+        "Hydration diagnostic": {
+          "needle": "hydrate() was given DOM",
+          "source": "render.js:1955",
+          "present": false
+        }
+      },
+      "runtimeExports": [
+        {
+          "name": "__devtools",
+          "local": "__devtools",
+          "source": "packages/core/src/reactive.js",
+          "line": 71,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__setDevToolsHooks",
+          "local": "__setDevToolsHooks",
+          "source": "packages/core/src/reactive.js",
+          "line": 84,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "signal",
+          "local": "signal",
+          "source": "packages/core/src/reactive.js",
+          "line": 725,
+          "minifiedBytes": 196,
+          "rollupRendered": true,
+          "reason": "App counter state. Also used within the reached DOM runtime."
+        },
+        {
+          "name": "_rowItem",
+          "local": "_rowItem",
+          "source": "packages/core/src/reactive.js",
+          "line": 757,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_readRowItem",
+          "local": "_readRowItem",
+          "source": "packages/core/src/reactive.js",
+          "line": 779,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_propField",
+          "local": "_propField",
+          "source": "packages/core/src/reactive.js",
+          "line": 817,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_readKey",
+          "local": "_readKey",
+          "source": "packages/core/src/reactive.js",
+          "line": 863,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setRowItem",
+          "local": "_setRowItem",
+          "source": "packages/core/src/reactive.js",
+          "line": 893,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_livesWithRow",
+          "local": "_livesWithRow",
+          "source": "packages/core/src/reactive.js",
+          "line": 918,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_readAlone",
+          "local": "_readAlone",
+          "source": "packages/core/src/reactive.js",
+          "line": 939,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "computed",
+          "local": "computed",
+          "source": "packages/core/src/reactive.js",
+          "line": 1018,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "memo",
+          "local": "memo",
+          "source": "packages/core/src/reactive.js",
+          "line": 1030,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_createSelector",
+          "local": "_createSelector",
+          "source": "packages/core/src/reactive.js",
+          "line": 1067,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isNotReady",
+          "local": "_isNotReady",
+          "source": "packages/core/src/reactive.js",
+          "line": 1221,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isPending",
+          "local": "_isPending",
+          "source": "packages/core/src/reactive.js",
+          "line": 1811,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_asyncComputed",
+          "local": "_asyncComputed",
+          "source": "packages/core/src/reactive.js",
+          "line": 1908,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installSeedOps",
+          "local": "_installSeedOps",
+          "source": "packages/core/src/reactive.js",
+          "line": 1931,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installStoreSeedOps",
+          "local": "_installStoreSeedOps",
+          "source": "packages/core/src/reactive.js",
+          "line": 1936,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_refresh",
+          "local": "_refresh",
+          "source": "packages/core/src/reactive.js",
+          "line": 2036,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_asyncStatus",
+          "local": "_asyncStatus",
+          "source": "packages/core/src/reactive.js",
+          "line": 2066,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_asyncError",
+          "local": "_asyncError",
+          "source": "packages/core/src/reactive.js",
+          "line": 2079,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setAsyncValue",
+          "local": "_setAsyncValue",
+          "source": "packages/core/src/reactive.js",
+          "line": 2090,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_errorSource",
+          "local": "_errorSource",
+          "source": "packages/core/src/reactive.js",
+          "line": 2108,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_retryErrors",
+          "local": "_retryErrors",
+          "source": "packages/core/src/reactive.js",
+          "line": 2116,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_beginWork",
+          "local": "_beginWork",
+          "source": "packages/core/src/reactive.js",
+          "line": 2133,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_trackWork",
+          "local": "_trackWork",
+          "source": "packages/core/src/reactive.js",
+          "line": 2149,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_onQuiet",
+          "local": "_onQuiet",
+          "source": "packages/core/src/reactive.js",
+          "line": 2155,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_busy",
+          "local": "_busy",
+          "source": "packages/core/src/reactive.js",
+          "line": 2169,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_latestComputed",
+          "local": "_latestComputed",
+          "source": "packages/core/src/reactive.js",
+          "line": 2182,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_startTransition",
+          "local": "_startTransition",
+          "source": "packages/core/src/reactive.js",
+          "line": 2567,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_currentTransition",
+          "local": "_currentTransition",
+          "source": "packages/core/src/reactive.js",
+          "line": 2663,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_onCommit",
+          "local": "_onCommit",
+          "source": "packages/core/src/reactive.js",
+          "line": 2668,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_urgent",
+          "local": "_urgent",
+          "source": "packages/core/src/reactive.js",
+          "line": 2673,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_runHeldReaders",
+          "local": "_runHeldReaders",
+          "source": "packages/core/src/reactive.js",
+          "line": 2695,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_committingTransition",
+          "local": "_committingTransition",
+          "source": "packages/core/src/reactive.js",
+          "line": 2723,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "effect",
+          "local": "effect",
+          "source": "packages/core/src/reactive.js",
+          "line": 2733,
+          "minifiedBytes": 463,
+          "rollupRendered": true,
+          "reason": "Compiler insertion and general DOM binders use tracked effects."
+        },
+        {
+          "name": "_effectWhenNeeded",
+          "local": "_effectWhenNeeded",
+          "source": "packages/core/src/reactive.js",
+          "line": 2831,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_userEffect",
+          "local": "_userEffect",
+          "source": "packages/core/src/reactive.js",
+          "line": 2856,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_holdUser",
+          "local": "_holdUser",
+          "source": "packages/core/src/reactive.js",
+          "line": 2905,
+          "minifiedBytes": 31,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_releaseUser",
+          "local": "_releaseUser",
+          "source": "packages/core/src/reactive.js",
+          "line": 2911,
+          "minifiedBytes": 41,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_setUserEffectGate",
+          "local": "_setUserEffectGate",
+          "source": "packages/core/src/reactive.js",
+          "line": 3030,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_releaseUserEffect",
+          "local": "_releaseUserEffect",
+          "source": "packages/core/src/reactive.js",
+          "line": 3035,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "HANDLED",
+          "local": "HANDLED",
+          "source": "packages/core/src/reactive.js",
+          "line": 3189,
+          "minifiedBytes": 20,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_handleError",
+          "local": "_handleError",
+          "source": "packages/core/src/reactive.js",
+          "line": 3198,
+          "minifiedBytes": 146,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "batch",
+          "local": "batch",
+          "source": "packages/core/src/reactive.js",
+          "line": 3311,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "flushSync",
+          "local": "flushSync",
+          "source": "packages/core/src/reactive.js",
+          "line": 3326,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "untrack",
+          "local": "untrack",
+          "source": "packages/core/src/reactive.js",
+          "line": 3336,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setOwnerFallback",
+          "local": "_setOwnerFallback",
+          "source": "packages/core/src/reactive.js",
+          "line": 3395,
+          "minifiedBytes": 25,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_engine",
+          "local": "_engine",
+          "source": "packages/core/src/reactive.js",
+          "line": 3401,
+          "minifiedBytes": 41,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_serverStoreKey",
+          "local": "_serverStoreKey",
+          "source": "packages/core/src/reactive.js",
+          "line": 3425,
+          "minifiedBytes": 39,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_detached",
+          "local": "_detached",
+          "source": "packages/core/src/reactive.js",
+          "line": 3428,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_handlePending",
+          "local": "_handlePending",
+          "source": "packages/core/src/reactive.js",
+          "line": 3462,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "getOwner",
+          "local": "getOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3472,
+          "minifiedBytes": 52,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_ownerRecord",
+          "local": "_ownerRecord",
+          "source": "packages/core/src/reactive.js",
+          "line": 3482,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "runWithOwner",
+          "local": "runWithOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3486,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "createRoot",
+          "local": "createRoot",
+          "source": "packages/core/src/reactive.js",
+          "line": 3522,
+          "minifiedBytes": 110,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_createItemScope",
+          "local": "_createItemScope",
+          "source": "packages/core/src/reactive.js",
+          "line": 3535,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_itemScope",
+          "local": "_itemScope",
+          "source": "packages/core/src/reactive.js",
+          "line": 3545,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_runScope",
+          "local": "_runScope",
+          "source": "packages/core/src/reactive.js",
+          "line": 3563,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_componentOwner",
+          "local": "_componentOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3621,
+          "minifiedBytes": 277,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_serverComponentOwner",
+          "local": "_serverComponentOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3657,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_enterFrame",
+          "local": "_enterFrame",
+          "source": "packages/core/src/reactive.js",
+          "line": 3685,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_exitFrame",
+          "local": "_exitFrame",
+          "source": "packages/core/src/reactive.js",
+          "line": 3693,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_runOwned",
+          "local": "_runOwned",
+          "source": "packages/core/src/reactive.js",
+          "line": 3704,
+          "minifiedBytes": 97,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_adoptOwner",
+          "local": "_adoptOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3725,
+          "minifiedBytes": 119,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_disposeOwner",
+          "local": "_disposeOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3735,
+          "minifiedBytes": 20,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_enterOwner",
+          "local": "_enterOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3743,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_exitOwner",
+          "local": "_exitOwner",
+          "source": "packages/core/src/reactive.js",
+          "line": 3751,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_tracking",
+          "local": "_tracking",
+          "source": "packages/core/src/reactive.js",
+          "line": 3760,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isDisposed",
+          "local": "_isDisposed",
+          "source": "packages/core/src/reactive.js",
+          "line": 3765,
+          "minifiedBytes": 37,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_contextOf",
+          "local": "_contextOf",
+          "source": "packages/core/src/reactive.js",
+          "line": 3773,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_provide",
+          "local": "_provide",
+          "source": "packages/core/src/reactive.js",
+          "line": 3786,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_currentComponent",
+          "local": "_currentComponent",
+          "source": "packages/core/src/reactive.js",
+          "line": 3792,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_symbolChild",
+          "local": "_symbolChild",
+          "source": "packages/core/src/reactive.js",
+          "line": 3804,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "onCleanup",
+          "local": "onCleanup",
+          "source": "packages/core/src/reactive.js",
+          "line": 3812,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devMounted",
+          "local": "_devMounted",
+          "source": "packages/core/src/reactive.js",
+          "line": 3913,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devError",
+          "local": "_devError",
+          "source": "packages/core/src/reactive.js",
+          "line": 3945,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devAction",
+          "local": "_devAction",
+          "source": "packages/core/src/reactive.js",
+          "line": 4008,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devCallSite",
+          "local": "_devCallSite",
+          "source": "packages/core/src/reactive.js",
+          "line": 4019,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devStackLoc",
+          "local": "_devStackLoc",
+          "source": "packages/core/src/reactive.js",
+          "line": 4032,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__depsOf",
+          "local": "__depsOf",
+          "source": "packages/core/src/reactive.js",
+          "line": 4221,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__subsOf",
+          "local": "__subsOf",
+          "source": "packages/core/src/reactive.js",
+          "line": 4238,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__currentEffect",
+          "local": "__currentEffect",
+          "source": "packages/core/src/reactive.js",
+          "line": 4254,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__ownerOf",
+          "local": "__ownerOf",
+          "source": "packages/core/src/reactive.js",
+          "line": 4263,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__ownerPath",
+          "local": "__ownerPath",
+          "source": "packages/core/src/reactive.js",
+          "line": 4280,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devAnchor",
+          "local": "_devAnchor",
+          "source": "packages/core/src/reactive.js",
+          "line": 4316,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devAsyncWork",
+          "local": "_devAsyncWork",
+          "source": "packages/core/src/reactive.js",
+          "line": 4363,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devHoldsState",
+          "local": "_devHoldsState",
+          "source": "packages/core/src/reactive.js",
+          "line": 4398,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devHot",
+          "local": "_devHot",
+          "source": "packages/core/src/reactive.js",
+          "line": 4413,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devNewContent",
+          "local": "_devNewContent",
+          "source": "packages/core/src/reactive.js",
+          "line": 4436,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_devDropped",
+          "local": "_devDropped",
+          "source": "packages/core/src/reactive.js",
+          "line": 4445,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__drainPreinstallBuffer",
+          "local": "__drainPreinstallBuffer",
+          "source": "packages/core/src/reactive.js",
+          "line": 4505,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$buildDiagnostics",
+          "local": "_$buildDiagnostics",
+          "source": "packages/core/src/render.js",
+          "line": 55,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setTextInsertHook",
+          "local": "_setTextInsertHook",
+          "source": "packages/core/src/render.js",
+          "line": 75,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$componentVNode",
+          "local": "_$componentVNode",
+          "source": "packages/core/src/render.js",
+          "line": 138,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hcomponentVNode",
+          "local": "_$hcomponentVNode",
+          "source": "packages/core/src/render.js",
+          "line": 150,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$keyed",
+          "local": "_$keyed",
+          "source": "packages/core/src/render.js",
+          "line": 197,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_signalKeyed",
+          "local": "_signalKeyed",
+          "source": "packages/core/src/render.js",
+          "line": 219,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$slots",
+          "local": "_$slots",
+          "source": "packages/core/src/render.js",
+          "line": 232,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$createComponent",
+          "local": "_$createComponent",
+          "source": "packages/core/src/render.js",
+          "line": 247,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$createLazyFn",
+          "local": "_$createLazyFn",
+          "source": "packages/core/src/render.js",
+          "line": 259,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$createLeaf",
+          "local": "_$createLeaf",
+          "source": "packages/core/src/render.js",
+          "line": 271,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$createFn",
+          "local": "_$createFn",
+          "source": "packages/core/src/render.js",
+          "line": 276,
+          "minifiedBytes": 47,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_$inNs",
+          "local": "_$inNs",
+          "source": "packages/core/src/render.js",
+          "line": 329,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_placedNamespace",
+          "local": "_placedNamespace",
+          "source": "packages/core/src/render.js",
+          "line": 342,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$merge",
+          "local": "_$merge",
+          "source": "packages/core/src/render.js",
+          "line": 376,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_toFunctionComponent",
+          "local": "_toFunctionComponent",
+          "source": "packages/core/src/render.js",
+          "line": 402,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setForeignComponent",
+          "local": "_setForeignComponent",
+          "source": "packages/core/src/render.js",
+          "line": 413,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_renderComponent",
+          "local": "_renderComponent",
+          "source": "packages/core/src/render.js",
+          "line": 440,
+          "minifiedBytes": 412,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_adoptDetached",
+          "local": "_adoptDetached",
+          "source": "packages/core/src/render.js",
+          "line": 514,
+          "minifiedBytes": 56,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_enableSuspense",
+          "local": "_enableSuspense",
+          "source": "packages/core/src/render.js",
+          "line": 559,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installHot",
+          "local": "_installHot",
+          "source": "packages/core/src/render.js",
+          "line": 714,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_hotState",
+          "local": "_hotState",
+          "source": "packages/core/src/render.js",
+          "line": 789,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_hotKeep",
+          "local": "_hotKeep",
+          "source": "packages/core/src/render.js",
+          "line": 985,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_hotSwap",
+          "local": "_hotSwap",
+          "source": "packages/core/src/render.js",
+          "line": 1118,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$template",
+          "local": "_$template",
+          "source": "packages/core/src/render.js",
+          "line": 1358,
+          "minifiedBytes": 79,
+          "rollupRendered": true,
+          "reason": "Compiler-emitted template used for the main element and its children."
+        },
+        {
+          "name": "template",
+          "local": "template",
+          "source": "packages/core/src/render.js",
+          "line": 1379,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "svgTemplate",
+          "local": "svgTemplate",
+          "source": "packages/core/src/render.js",
+          "line": 1393,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installOptionsChanged",
+          "local": "_installOptionsChanged",
+          "source": "packages/core/src/render.js",
+          "line": 1429,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$childrenChanged",
+          "local": "optionsChanged",
+          "source": "packages/core/src/render.js",
+          "line": 1423,
+          "minifiedBytes": 63,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "insert",
+          "local": "insert",
+          "source": "packages/core/src/render.js",
+          "line": 1435,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$reactive",
+          "local": "insertReactive",
+          "source": "packages/core/src/render.js",
+          "line": 1473,
+          "minifiedBytes": 54,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_$plain",
+          "local": "_$plain",
+          "source": "packages/core/src/render.js",
+          "line": 1579,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$rowFields",
+          "local": "_$rowFields",
+          "source": "packages/core/src/render.js",
+          "line": 1624,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isDomNode",
+          "local": "_isDomNode",
+          "source": "packages/core/src/render.js",
+          "line": 1737,
+          "minifiedBytes": 142,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_isSvgParent",
+          "local": "_isSvgParent",
+          "source": "packages/core/src/render.js",
+          "line": 1745,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_region",
+          "local": "_region",
+          "source": "packages/core/src/render.js",
+          "line": 1756,
+          "minifiedBytes": 335,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_listFragment",
+          "local": "_listFragment",
+          "source": "packages/core/src/render.js",
+          "line": 1810,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_vnodeRows",
+          "local": "_vnodeRows",
+          "source": "packages/core/src/render.js",
+          "line": 1847,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_valuesToNodes",
+          "local": "valuesToNodes",
+          "source": "packages/core/src/render.js",
+          "line": 1977,
+          "minifiedBytes": 663,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "mapArray",
+          "local": "mapArray",
+          "source": "packages/core/src/render.js",
+          "line": 2172,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$mapKeyed",
+          "local": "_$mapKeyed",
+          "source": "packages/core/src/render.js",
+          "line": 2199,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_mapArrayToArray",
+          "local": "_mapArrayToArray",
+          "source": "packages/core/src/render.js",
+          "line": 2301,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$retype",
+          "local": "retype",
+          "source": "packages/core/src/render.js",
+          "line": 2997,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$spreads",
+          "local": "_$spreads",
+          "source": "packages/core/src/render.js",
+          "line": 3019,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$xlink",
+          "local": "_$xlink",
+          "source": "packages/core/src/render.js",
+          "line": 3155,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "className",
+          "local": "className",
+          "source": "packages/core/src/render.js",
+          "line": 3282,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setClass",
+          "local": "setClass",
+          "source": "packages/core/src/render.js",
+          "line": 3287,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_writeClass",
+          "local": "_writeClass",
+          "source": "packages/core/src/render.js",
+          "line": 3315,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setClassList",
+          "local": "setClassList",
+          "source": "packages/core/src/render.js",
+          "line": 3345,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "applyRef",
+          "local": "applyRef",
+          "source": "packages/core/src/render.js",
+          "line": 3413,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setStyle",
+          "local": "setStyle",
+          "source": "packages/core/src/render.js",
+          "line": 3428,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setAttr",
+          "local": "setAttr",
+          "source": "packages/core/src/render.js",
+          "line": 3456,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setChecked",
+          "local": "setChecked",
+          "source": "packages/core/src/render.js",
+          "line": 3478,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "spread",
+          "local": "handSpread",
+          "source": "packages/core/src/render.js",
+          "line": 3489,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setProp",
+          "local": "handSetProp",
+          "source": "packages/core/src/render.js",
+          "line": 3494,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setValue",
+          "local": "handSetValue",
+          "source": "packages/core/src/render.js",
+          "line": 3499,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$spread",
+          "local": "spread",
+          "source": "packages/core/src/render.js",
+          "line": 2932,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$setProp",
+          "local": "setProp",
+          "source": "packages/core/src/render.js",
+          "line": 3174,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$setValue",
+          "local": "setValue",
+          "source": "packages/core/src/render.js",
+          "line": 3472,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$controlled",
+          "local": "_$controlled",
+          "source": "packages/core/src/render.js",
+          "line": 3514,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "delegateEvents",
+          "local": "delegateEvents",
+          "source": "packages/core/src/render.js",
+          "line": 3566,
+          "minifiedBytes": 184,
+          "rollupRendered": true,
+          "reason": "Compiler-emitted click event registration executes at module load."
+        },
+        {
+          "name": "_$changes",
+          "local": "_$changes",
+          "source": "packages/core/src/render.js",
+          "line": 3606,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_delegatedWalk",
+          "local": "_delegatedWalk",
+          "source": "packages/core/src/render.js",
+          "line": 3701,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$own",
+          "local": "_$own",
+          "source": "packages/core/src/render.js",
+          "line": 3749,
+          "minifiedBytes": 151,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "on",
+          "local": "on",
+          "source": "packages/core/src/render.js",
+          "line": 3758,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "classList",
+          "local": "classList",
+          "source": "packages/core/src/render.js",
+          "line": 3766,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_rowKeyDigest",
+          "local": "_rowKeyDigest",
+          "source": "packages/core/src/render.js",
+          "line": 3852,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_rowKeysInOrder",
+          "local": "_rowKeysInOrder",
+          "source": "packages/core/src/render.js",
+          "line": 3916,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_rowKeySalt",
+          "local": "_rowKeySalt",
+          "source": "packages/core/src/render.js",
+          "line": 3953,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$control",
+          "local": "_$control",
+          "source": "packages/core/src/render.js",
+          "line": 4057,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$claimControl",
+          "local": "_$claimControl",
+          "source": "packages/core/src/render.js",
+          "line": 4068,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "isHydrating",
+          "local": "isHydrating",
+          "source": "packages/core/src/render.js",
+          "line": 4080,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_afterWalk",
+          "local": "_afterWalk",
+          "source": "packages/core/src/render.js",
+          "line": 4090,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_claimRegion",
+          "local": "_claimRegion",
+          "source": "packages/core/src/render.js",
+          "line": 4107,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_takeOwnerStep",
+          "local": "_takeOwnerStep",
+          "source": "packages/core/src/render.js",
+          "line": 4135,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_hydrateRange",
+          "local": "_hydrateRange",
+          "source": "packages/core/src/render.js",
+          "line": 4151,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_hydrationErrorHook",
+          "local": "_hydrationErrorHook",
+          "source": "packages/core/src/render.js",
+          "line": 4179,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_withCursor",
+          "local": "_withCursor",
+          "source": "packages/core/src/render.js",
+          "line": 4189,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "hydrate",
+          "local": "hydrate",
+          "source": "packages/core/src/render.js",
+          "line": 4229,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installRowEntry",
+          "local": "_installRowEntry",
+          "source": "packages/core/src/render.js",
+          "line": 4970,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_carryFields",
+          "local": "_carryFields",
+          "source": "packages/core/src/render.js",
+          "line": 5055,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_adoptVNodeKinds",
+          "local": "_adoptVNodeKinds",
+          "source": "packages/core/src/render.js",
+          "line": 5143,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_adoptVNodeRows",
+          "local": "_adoptVNodeRows",
+          "source": "packages/core/src/render.js",
+          "line": 5541,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_resumeBoundary",
+          "local": "_resumeBoundary",
+          "source": "packages/core/src/render.js",
+          "line": 6333,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$htemplate",
+          "local": "_$htemplate",
+          "source": "packages/core/src/render.js",
+          "line": 6374,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$claim",
+          "local": "_$claim",
+          "source": "packages/core/src/render.js",
+          "line": 6419,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$skip",
+          "local": "_$skip",
+          "source": "packages/core/src/render.js",
+          "line": 6494,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$next",
+          "local": "_$next",
+          "source": "packages/core/src/render.js",
+          "line": 6506,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hole",
+          "local": "_$hole",
+          "source": "packages/core/src/render.js",
+          "line": 6529,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$field",
+          "local": "_$field",
+          "source": "packages/core/src/render.js",
+          "line": 6604,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hfield",
+          "local": "_$hfield",
+          "source": "packages/core/src/render.js",
+          "line": 6618,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hplain",
+          "local": "_$hplain",
+          "source": "packages/core/src/render.js",
+          "line": 6640,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$exit",
+          "local": "_$exit",
+          "source": "packages/core/src/render.js",
+          "line": 6734,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hcreateComponent",
+          "local": "_$hcreateComponent",
+          "source": "packages/core/src/render.js",
+          "line": 6745,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$hcreateFn",
+          "local": "_$hcreateFn",
+          "source": "packages/core/src/render.js",
+          "line": 6775,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$members",
+          "local": "_$members",
+          "source": "packages/core/src/render.js",
+          "line": 6804,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$member",
+          "local": "_$member",
+          "source": "packages/core/src/render.js",
+          "line": 6818,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_headChildren",
+          "local": "_headChildren",
+          "source": "packages/core/src/render.js",
+          "line": 6833,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_$outside",
+          "local": "_$outside",
+          "source": "packages/core/src/render.js",
+          "line": 6847,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isEventProp",
+          "local": "_isEventProp",
+          "source": "packages/core/src/dom.js",
+          "line": 19,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isUnsafeAttr",
+          "local": "_isUnsafeAttr",
+          "source": "packages/core/src/dom.js",
+          "line": 29,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_liveRegionNodes",
+          "local": "_liveRegionNodes",
+          "source": "packages/core/src/dom.js",
+          "line": 91,
+          "minifiedBytes": 210,
+          "rollupRendered": true,
+          "reason": "Called by reactive and generic replacement to walk live ranges between paired markers."
+        },
+        {
+          "name": "mount",
+          "local": "mount",
+          "source": "packages/core/src/dom.js",
+          "line": 123,
+          "minifiedBytes": 165,
+          "rollupRendered": true,
+          "reason": "Direct app entry. Disposes the previous tree and dispatches the input through createDOM."
+        },
+        {
+          "name": "_mountTarget",
+          "local": "_mountTarget",
+          "source": "packages/core/src/dom.js",
+          "line": 138,
+          "minifiedBytes": 228,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_trackRoot",
+          "local": "_trackRoot",
+          "source": "packages/core/src/dom.js",
+          "line": 156,
+          "minifiedBytes": 130,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "createDOM",
+          "local": "createDOM",
+          "source": "packages/core/src/dom.js",
+          "line": 174,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "getCurrentComponent",
+          "local": "getCurrentComponent",
+          "source": "packages/core/src/dom.js",
+          "line": 237,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_beginComponentSSR",
+          "local": "_beginComponentSSR",
+          "source": "packages/core/src/dom.js",
+          "line": 263,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_endComponentSSR",
+          "local": "_endComponentSSR",
+          "source": "packages/core/src/dom.js",
+          "line": 278,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_runInComponentSSR",
+          "local": "_runInComponentSSR",
+          "source": "packages/core/src/dom.js",
+          "line": 283,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setOutsideRead",
+          "local": "_setOutsideRead",
+          "source": "packages/core/src/dom.js",
+          "line": 341,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_place",
+          "local": "_place",
+          "source": "packages/core/src/dom.js",
+          "line": 357,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "PROPS",
+          "local": "PROPS",
+          "source": "packages/core/src/dom.js",
+          "line": 421,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_markProps",
+          "local": "_markProps",
+          "source": "packages/core/src/dom.js",
+          "line": 426,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_ownProps",
+          "local": "_ownProps",
+          "source": "packages/core/src/dom.js",
+          "line": 431,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isOwnProps",
+          "local": "_isOwnProps",
+          "source": "packages/core/src/dom.js",
+          "line": 438,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_isLiveProp",
+          "local": "_isLiveProp",
+          "source": "packages/core/src/dom.js",
+          "line": 450,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_copyProps",
+          "local": "_copyProps",
+          "source": "packages/core/src/dom.js",
+          "line": 463,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_copyProp",
+          "local": "_copyProp",
+          "source": "packages/core/src/dom.js",
+          "line": 478,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setOwnProp",
+          "local": "_setOwnProp",
+          "source": "packages/core/src/dom.js",
+          "line": 494,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_placeFlat",
+          "local": "_placeFlat",
+          "source": "packages/core/src/dom.js",
+          "line": 500,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_takeFlat",
+          "local": "_takeFlat",
+          "source": "packages/core/src/dom.js",
+          "line": 511,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installLazyChildren",
+          "local": "_installLazyChildren",
+          "source": "packages/core/src/dom.js",
+          "line": 517,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_handleNavigationSignal",
+          "local": "_handleNavigationSignal",
+          "source": "packages/core/src/dom.js",
+          "line": 616,
+          "minifiedBytes": 90,
+          "rollupRendered": true,
+          "reason": "General component error handling checks for router navigation before sending errors to a boundary."
+        },
+        {
+          "name": "_installVNodeLazyProps",
+          "local": "_installVNodeLazyProps",
+          "source": "packages/core/src/dom.js",
+          "line": 632,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "createPortalDOM",
+          "local": "createPortalDOM",
+          "source": "packages/core/src/dom.js",
+          "line": 653,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setFieldProp",
+          "local": "_setFieldProp",
+          "source": "packages/core/src/dom.js",
+          "line": 759,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installSelects",
+          "local": "_installSelects",
+          "source": "packages/core/src/dom.js",
+          "line": 823,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_selectsFor",
+          "local": "_selectsFor",
+          "source": "packages/core/src/dom.js",
+          "line": 828,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_controlFields",
+          "local": "_controlFields",
+          "source": "packages/core/src/dom.js",
+          "line": 901,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_onChange",
+          "local": "_onChange",
+          "source": "packages/core/src/dom.js",
+          "line": 955,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_showControlled",
+          "local": "showControlled",
+          "source": "packages/core/src/dom.js",
+          "line": 1003,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_selectionKeeper",
+          "local": "_selectionKeeper",
+          "source": "packages/core/src/dom.js",
+          "line": 1136,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_changedFields",
+          "local": "_changedFields",
+          "source": "packages/core/src/dom.js",
+          "line": 1186,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_restoreFields",
+          "local": "_restoreFields",
+          "source": "packages/core/src/dom.js",
+          "line": 1268,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_writableProp",
+          "local": "_writableProp",
+          "source": "packages/core/src/dom.js",
+          "line": 1286,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_setVNodeProp",
+          "local": "setProp",
+          "source": "packages/core/src/dom.js",
+          "line": 1309,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_formMember",
+          "local": "_formMember",
+          "source": "packages/core/src/dom.js",
+          "line": 1477,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_resetForm",
+          "local": "_resetForm",
+          "source": "packages/core/src/dom.js",
+          "line": 1488,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "VNode",
+          "local": "VNode",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 32,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "isVNode",
+          "local": "isVNode",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 66,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "vnodeRenderer",
+          "local": "vnodeRenderer",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 71,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "SVG_TAG",
+          "local": "SVG_TAG",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 77,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "vnodeRows",
+          "local": "vnodeRows",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 86,
+          "minifiedBytes": 8,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "vnodeProp",
+          "local": "vnodeProp",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 88,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "vnodeRefuses",
+          "local": "vnodeRefuses",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 90,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installVNodeRuntime",
+          "local": "_installVNodeRuntime",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 92,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_installForeignRows",
+          "local": "_installForeignRows",
+          "source": "packages/core/src/vnode-renderer.js",
+          "line": 112,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "__DEV__",
+          "local": "__DEV__",
+          "source": "packages/core/src/env.js",
+          "line": 29,
+          "minifiedBytes": 5,
+          "rollupRendered": true,
+          "reason": "Runtime global override keeps the development condition live in framework modules."
+        },
+        {
+          "name": "VERSION",
+          "local": "VERSION",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 32,
+          "minifiedBytes": 0,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "_setOwnerSource",
+          "local": "_setOwnerSource",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 56,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "_thrownMessage",
+          "local": "_thrownMessage",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 94,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "report",
+          "local": "report",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 105,
+          "minifiedBytes": 0,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "subscribe",
+          "local": "subscribe",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 182,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "capture",
+          "local": "capture",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 193,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "getDiagnostics",
+          "local": "getDiagnostics",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 229,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "clearDiagnostics",
+          "local": "clearDiagnostics",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 236,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "nextBinding",
+          "local": "nextBinding",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 245,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "setNextBinding",
+          "local": "setNextBinding",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 249,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "clearNextBinding",
+          "local": "clearNextBinding",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 253,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "recordObservation",
+          "local": "recordObservation",
+          "source": "packages/core/src/diagnostics.js",
+          "line": 257,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "ERROR_CODES",
+          "local": "ERROR_CODES",
+          "source": "packages/core/src/errors.js",
+          "line": 11,
+          "minifiedBytes": 0,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "getErrorDefinition",
+          "local": "getErrorDefinition",
+          "source": "packages/core/src/errors.js",
+          "line": 1496,
+          "minifiedBytes": 0,
+          "rollupRendered": true,
+          "reason": "Retained in this build. No reviewed call path is recorded for this helper."
+        },
+        {
+          "name": "WhatError",
+          "local": "WhatError",
+          "source": "packages/core/src/errors.js",
+          "line": 1506,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "createWhatError",
+          "local": "createWhatError",
+          "source": "packages/core/src/errors.js",
+          "line": 1564,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        },
+        {
+          "name": "classifyError",
+          "local": "classifyError",
+          "source": "packages/core/src/errors.js",
+          "line": 1603,
+          "minifiedBytes": 0,
+          "rollupRendered": false,
+          "reason": null
+        }
+      ],
+      "regions": [
+        {
+          "name": "Hydration entry, walker and boundaries",
+          "source": "packages/core/src/render.js",
+          "first": 1770,
+          "last": 2927,
+          "minifiedBytes": 2066
+        },
+        {
+          "name": "Generic insertion, conversion and reconciliation",
+          "source": "packages/core/src/render.js",
+          "first": 235,
+          "last": 592,
+          "minifiedBytes": 917
+        },
+        {
+          "name": "Disposal and live range tracking",
+          "source": "packages/core/src/dom.js",
+          "first": 108,
+          "last": 263,
+          "minifiedBytes": 556
+        },
+        {
+          "name": "Keyed and unkeyed list reconciliation",
+          "source": "packages/core/src/render.js",
+          "first": 601,
+          "last": 1450,
+          "minifiedBytes": 325
+        },
+        {
+          "name": "VNode class bridge, component context and lifecycle",
+          "source": "packages/core/src/dom.js",
+          "first": 616,
+          "last": 772,
+          "minifiedBytes": 90
+        },
+        {
+          "name": "Compiled templates and SVG/table fallback",
+          "source": "packages/core/src/render.js",
+          "first": 94,
+          "last": 219,
+          "minifiedBytes": 50
+        },
+        {
+          "name": "VNode error/suspense boundaries and portal",
+          "source": "packages/core/src/dom.js",
+          "first": 773,
+          "last": 976,
+          "minifiedBytes": 0
+        },
+        {
+          "name": "Fallback element creation and generic prop handling",
+          "source": "packages/core/src/dom.js",
+          "first": 977,
+          "last": 1300,
+          "minifiedBytes": 0
+        },
+        {
+          "name": "Generic VNode dispatcher",
+          "source": "packages/core/src/dom.js",
+          "first": 281,
+          "last": 456,
+          "minifiedBytes": 0
+        },
+        {
+          "name": "Development-only preinstall buffer",
+          "source": "packages/core/src/reactive.js",
+          "first": 934,
+          "last": 960,
+          "minifiedBytes": 0
+        }
+      ]
+    },
+    {
+      "app": "hello",
+      "framework": "solid1",
+      "raw": 8797,
+      "gzip": 3640,
+      "brotli": 3293,
+      "frameworkBytes": 7877,
+      "unmappedBytes": 711,
+      "assets": [
+        {
+          "file": "assets/index-ocfXk8FW.js",
+          "sha256": "2f24163c0d63fe5d61e4e61a20a0def79dac01cb3c284316e15e9bccc1a51565",
+          "raw": 8797,
+          "gzip": 3640,
+          "brotli": 3293
+        }
+      ],
+      "modules": [
+        {
+          "source": "benchmark/size/node_modules/solid1/dist/solid.js",
+          "minifiedBytes": 4016,
+          "renderedLength": 8983,
+          "renderedExports": [
+            "createComponent",
+            "createRenderEffect",
+            "createRoot",
+            "createSignal",
+            "equalFn",
+            "untrack"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/solid1/web/dist/web.js",
+          "minifiedBytes": 3861,
+          "renderedLength": 8616,
+          "renderedExports": [
+            "delegateEvents",
+            "insert",
+            "render",
+            "template"
+          ]
+        },
+        {
+          "source": "benchmark/size/apps/solid1/hello.jsx",
+          "minifiedBytes": 209,
+          "renderedLength": 472,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/index.html",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "vite/modulepreload-polyfill.js",
+          "minifiedBytes": 0,
+          "renderedLength": 1168,
+          "renderedExports": []
+        }
+      ],
+      "runtimeEvidence": [
+        "benchmark/size/node_modules/solid1/dist/solid.js",
+        "benchmark/size/node_modules/solid1/web/dist/web.js"
+      ]
+    },
+    {
+      "app": "hello",
+      "framework": "solid2",
+      "raw": 28382,
+      "gzip": 11785,
+      "brotli": 10787,
+      "frameworkBytes": 27488,
+      "unmappedBytes": 711,
+      "assets": [
+        {
+          "file": "assets/index-DMREQw9y.js",
+          "sha256": "5d157d01e92aa99e755cd9e45cfc32369e866436260b87e2e32631513307ff96",
+          "raw": 28382,
+          "gzip": 11785,
+          "brotli": 10787
+        }
+      ],
+      "modules": [
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/core.js",
+          "minifiedBytes": 6428,
+          "renderedLength": 38486,
+          "renderedExports": [
+            "bornInto",
+            "computed",
+            "context",
+            "createEffectNode",
+            "creatorPass",
+            "effectStatusNotify",
+            "ext",
+            "isEqual",
+            "isSame",
+            "joinPass",
+            "markLateLinker",
+            "markUnflushedStaged",
+            "notePromotedWrite",
+            "prepareComputed",
+            "pullComputed",
+            "read",
+            "readerSeesCommitted",
+            "recompute",
+            "resyncUnflushedCompanions",
+            "runWithOwner",
+            "serve",
+            "setEffectStatusNotify",
+            "setMemo",
+            "setSignal",
+            "signal",
+            "spectating",
+            "stagedRead",
+            "stashFlushed",
+            "statusNotifierOf",
+            "tracking",
+            "unflushedStaged",
+            "unflushedValue",
+            "untrack"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/web/dist/web.js",
+          "minifiedBytes": 5902,
+          "renderedLength": 13683,
+          "renderedExports": [
+            "delegateEvents",
+            "effect",
+            "insert",
+            "registerDelegatedContainer",
+            "registerDelegatedRoot",
+            "render",
+            "template",
+            "unregisterDelegatedContainer",
+            "unregisterDelegatedRoot"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/scheduler.js",
+          "minifiedBytes": 4940,
+          "renderedLength": 42618,
+          "renderedExports": [
+            "GlobalQueue",
+            "MAINLINE_QUESTION",
+            "ROOT_ERROR_HOOK",
+            "applyStaged",
+            "blocked",
+            "bumpNotifyEpoch",
+            "clock",
+            "commitPendingNode",
+            "deferZombie",
+            "dirtyQueue",
+            "externalUntrackHook",
+            "flush",
+            "flushTransaction",
+            "freshHook",
+            "globalQueue",
+            "guessing",
+            "haltReactivity",
+            "heldTrim",
+            "holdNode",
+            "holdWorkHook",
+            "insertSubs",
+            "joinFuture",
+            "joinPassTx",
+            "laneServedHook",
+            "laneStageHook",
+            "list",
+            "liveTx",
+            "merge",
+            "newTransaction",
+            "notifyEpoch",
+            "observeFlightHook",
+            "passLane",
+            "passTx",
+            "pendingNodes",
+            "queueEffectRun",
+            "queuePendingNode",
+            "releaseQueues",
+            "reruns",
+            "resolveTx",
+            "revertHook",
+            "schedule",
+            "staleReader",
+            "transactions",
+            "txOf"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/async.js",
+          "minifiedBytes": 4013,
+          "renderedLength": 19970,
+          "renderedExports": [
+            "addPendingSource",
+            "clearInFlight",
+            "clearStatus",
+            "forEachDependent",
+            "handleAsync",
+            "isThenable",
+            "notifyStatus",
+            "parkLoadingWindow",
+            "propagateStatus",
+            "releaseFlightTeardown",
+            "releaseIfSettledUnobserved",
+            "releaseSettledDependents",
+            "removePendingSource",
+            "retryReaches",
+            "setPendingError",
+            "settleErroredDependents",
+            "settlePendingSource",
+            "stageError"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/owner.js",
+          "minifiedBytes": 1564,
+          "renderedLength": 12419,
+          "renderedExports": [
+            "cleanup",
+            "createOwner",
+            "createRoot",
+            "disposeChildren",
+            "getNextChildId",
+            "getOwner",
+            "inheritId",
+            "linkChild",
+            "markDisposal",
+            "rethrowCleanupError",
+            "runCleanup"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/heap.js",
+          "minifiedBytes": 1248,
+          "renderedLength": 5015,
+          "renderedExports": [
+            "deleteFromHeap",
+            "enqueueSub",
+            "insertIntoHeap",
+            "insertIntoHeapHeight",
+            "liftOwned",
+            "markHeap",
+            "markNode",
+            "runHeap"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/graph.js",
+          "minifiedBytes": 857,
+          "renderedLength": 6296,
+          "renderedExports": [
+            "clearDeps",
+            "deferReleases",
+            "deferredReleases",
+            "dormantNodes",
+            "link",
+            "slotUnobservedHook",
+            "sweepDormant",
+            "trimStaleDeps",
+            "unlinkSubs",
+            "unobserved"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/effect.js",
+          "minifiedBytes": 831,
+          "renderedLength": 6096,
+          "renderedExports": [
+            "effect"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/flatten.js",
+          "minifiedBytes": 670,
+          "renderedLength": 2162,
+          "renderedExports": [
+            "flatten"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/constants.js",
+          "minifiedBytes": 411,
+          "renderedLength": 12519,
+          "renderedExports": [
+            "$REFRESH",
+            "CAUGHT_REARMED",
+            "CONFIG_ASYNC",
+            "CONFIG_AUTO_DISPOSE",
+            "CONFIG_CHILDREN_FORBIDDEN",
+            "CONFIG_FRAME",
+            "CONFIG_FRESH_READ",
+            "CONFIG_GUESS",
+            "CONFIG_HAS_SNAPSHOT",
+            "CONFIG_HELD",
+            "CONFIG_HELD_FRAME",
+            "CONFIG_INPUTS_PUBLISHED",
+            "CONFIG_IN_SNAPSHOT_SCOPE",
+            "CONFIG_LAGS",
+            "CONFIG_NO_SNAPSHOT",
+            "CONFIG_OVERRIDE",
+            "CONFIG_OWNED_WRITE",
+            "CONFIG_PROMOTED",
+            "CONFIG_REDERIVE",
+            "CONFIG_SLOT_NODE",
+            "CONFIG_STAGED",
+            "CONFIG_STAGED_ERROR",
+            "CONFIG_SYNC",
+            "CONFIG_TRANSPARENT",
+            "CONFIG_VERDICT",
+            "EFFECT_RENDER",
+            "EFFECT_TRACKED",
+            "EFFECT_USER",
+            "NOT_PENDING",
+            "NewSet",
+            "REACTIVE_CHECK",
+            "REACTIVE_DIRTY",
+            "REACTIVE_DISPOSED",
+            "REACTIVE_FRAME_READ",
+            "REACTIVE_IN_HEAP",
+            "REACTIVE_IN_HEAP_HEIGHT",
+            "REACTIVE_JOINED",
+            "REACTIVE_LANE_DIRTY",
+            "REACTIVE_LANE_READ",
+            "REACTIVE_LAZY",
+            "REACTIVE_MANUAL_WRITE",
+            "REACTIVE_MISSED_WAKE",
+            "REACTIVE_NONE",
+            "REACTIVE_OWNER_READS",
+            "REACTIVE_PROBE_UNANSWERED",
+            "REACTIVE_REASK",
+            "REACTIVE_RECOMPUTING_DEPS",
+            "REACTIVE_RELEASE_AFTER",
+            "REACTIVE_SCREEN_READ",
+            "REACTIVE_SNAPSHOT_STALE",
+            "REACTIVE_STAGED_READ",
+            "REACTIVE_ZOMBIE",
+            "STATUS_ERROR",
+            "STATUS_NONE",
+            "STATUS_NO_VALUE",
+            "STATUS_PENDING",
+            "STATUS_UNINITIALIZED",
+            "defaultContext"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/error.js",
+          "minifiedBytes": 322,
+          "renderedLength": 2098,
+          "renderedExports": [
+            "NotReadyError",
+            "StatusError",
+            "unwrapStatusError"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/signals.js",
+          "minifiedBytes": 235,
+          "renderedLength": 1653,
+          "renderedExports": [
+            "accessor",
+            "createRenderEffect",
+            "createSignal"
+          ]
+        },
+        {
+          "source": "benchmark/size/apps/solid2/hello.jsx",
+          "minifiedBytes": 183,
+          "renderedLength": 421,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/solid-js/dist/solid.js",
+          "minifiedBytes": 67,
+          "renderedLength": 209,
+          "renderedExports": [
+            "createComponent",
+            "createRenderEffect",
+            "createRoot",
+            "createSignal"
+          ]
+        },
+        {
+          "source": "benchmark/size/index.html",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "vite/modulepreload-polyfill.js",
+          "minifiedBytes": 0,
+          "renderedLength": 1168,
+          "renderedExports": []
+        }
+      ],
+      "runtimeEvidence": [
+        "benchmark/size/node_modules/solid-js/dist/solid.js",
+        "benchmark/size/node_modules/@solidjs/web/dist/web.js",
+        "benchmark/size/node_modules/@solidjs/signals/dist/prod/signals.js"
+      ]
+    },
+    {
+      "app": "hello",
+      "framework": "react",
+      "raw": 222667,
+      "gzip": 69203,
+      "brotli": 59694,
+      "frameworkBytes": 221611,
+      "unmappedBytes": 797,
+      "assets": [
+        {
+          "file": "assets/index-atqNazuL.js",
+          "sha256": "3d119c43db465c104dad3bf936fd3786353dc57f3402e699e0ccc8efa181926a",
+          "raw": 222667,
+          "gzip": 69203,
+          "brotli": 59694
+        }
+      ],
+      "modules": [
+        {
+          "source": "benchmark/size/node_modules/react-dom/cjs/react-dom-client.production.js",
+          "minifiedBytes": 205078,
+          "renderedLength": 644593,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/cjs/react.production.js",
+          "minifiedBytes": 7927,
+          "renderedLength": 19185,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/cjs/react-dom.production.js",
+          "minifiedBytes": 3689,
+          "renderedLength": 7918,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/scheduler/cjs/scheduler.production.js",
+          "minifiedBytes": 3672,
+          "renderedLength": 11134,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/cjs/react-jsx-runtime.production.js",
+          "minifiedBytes": 388,
+          "renderedLength": 1294,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/index.js",
+          "minifiedBytes": 277,
+          "renderedLength": 520,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/apps/react/hello.jsx",
+          "minifiedBytes": 259,
+          "renderedLength": 495,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/client.js",
+          "minifiedBytes": 247,
+          "renderedLength": 512,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/index.js",
+          "minifiedBytes": 135,
+          "renderedLength": 194,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/jsx-runtime.js",
+          "minifiedBytes": 102,
+          "renderedLength": 239,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/scheduler/index.js",
+          "minifiedBytes": 96,
+          "renderedLength": 226,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/index.html",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/cjs/react-dom-client.production.js?commonjs-exports",
+          "minifiedBytes": 0,
+          "renderedLength": 35,
+          "renderedExports": [
+            "__exports"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/cjs/react-dom.production.js?commonjs-exports",
+          "minifiedBytes": 0,
+          "renderedLength": 29,
+          "renderedExports": [
+            "__exports"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/client.js?commonjs-es-import",
+          "minifiedBytes": 0,
+          "renderedLength": 36,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/client.js?commonjs-module",
+          "minifiedBytes": 0,
+          "renderedLength": 27,
+          "renderedExports": [
+            "__module"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/index.js?commonjs-module",
+          "minifiedBytes": 0,
+          "renderedLength": 29,
+          "renderedExports": [
+            "__module"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/cjs/react-jsx-runtime.production.js?commonjs-exports",
+          "minifiedBytes": 0,
+          "renderedLength": 36,
+          "renderedExports": [
+            "__exports"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/cjs/react.production.js?commonjs-exports",
+          "minifiedBytes": 0,
+          "renderedLength": 26,
+          "renderedExports": [
+            "__exports"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/index.js?commonjs-es-import",
+          "minifiedBytes": 0,
+          "renderedLength": 34,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/react/index.js?commonjs-module",
+          "minifiedBytes": 0,
+          "renderedLength": 26,
+          "renderedExports": [
+            "__module"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/jsx-runtime.js?commonjs-es-import",
+          "minifiedBytes": 0,
+          "renderedLength": 44,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/react/jsx-runtime.js?commonjs-module",
+          "minifiedBytes": 0,
+          "renderedLength": 31,
+          "renderedExports": [
+            "__module"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/scheduler/cjs/scheduler.production.js?commonjs-exports",
+          "minifiedBytes": 0,
+          "renderedLength": 30,
+          "renderedExports": [
+            "__exports"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/scheduler/index.js?commonjs-module",
+          "minifiedBytes": 0,
+          "renderedLength": 30,
+          "renderedExports": [
+            "__module"
+          ]
+        },
+        {
+          "source": "vite/modulepreload-polyfill.js",
+          "minifiedBytes": 0,
+          "renderedLength": 1168,
+          "renderedExports": []
+        }
+      ]
+    },
+    {
+      "app": "todo",
+      "framework": "what",
+      "raw": 40326,
+      "gzip": 14914,
+      "brotli": 13503,
+      "frameworkBytes": 38664,
+      "unmappedBytes": 711,
+      "assets": [
+        {
+          "file": "assets/index-CsmO4Cgg.js",
+          "sha256": "5469cd5acff8d2bfd607305fe33914e6bf941b457262905b33cfc09442037c98",
+          "raw": 40326,
+          "gzip": 14914,
+          "brotli": 13503
+        }
+      ],
+      "modules": [
+        {
+          "source": "packages/core/src/reactive.js",
+          "minifiedBytes": 19585,
+          "renderedLength": 82861,
+          "renderedExports": [
+            "HANDLED",
+            "_adoptOwner",
+            "_asyncComputed",
+            "_componentOwner",
+            "_disposeOwner",
+            "_engine",
+            "_handleError",
+            "_handlePending",
+            "_holdUser",
+            "_isDisposed",
+            "_isNotReady",
+            "_itemScope",
+            "_readRowItem",
+            "_releaseUser",
+            "_rowItem",
+            "_runOwned",
+            "_runScope",
+            "_serverStoreKey",
+            "_setOwnerFallback",
+            "_setRowItem",
+            "_tracking",
+            "createRoot",
+            "effect",
+            "getOwner",
+            "onCleanup",
+            "runWithOwner",
+            "signal",
+            "untrack"
+          ]
+        },
+        {
+          "source": "packages/core/src/render.js",
+          "minifiedBytes": 14846,
+          "renderedLength": 68467,
+          "renderedExports": [
+            "_$changes",
+            "_$childrenChanged",
+            "_$createFn",
+            "_$field",
+            "_$item",
+            "_$mapKeyed",
+            "_$own",
+            "_$setProp",
+            "_$template",
+            "_adoptDetached",
+            "_enableSuspense",
+            "_isDomNode",
+            "_listFragment",
+            "_region",
+            "_renderComponent",
+            "_valuesToNodes",
+            "delegateEvents",
+            "effect",
+            "insert",
+            "setChecked",
+            "untrack"
+          ]
+        },
+        {
+          "source": "packages/core/src/dom.js",
+          "minifiedBytes": 3096,
+          "renderedLength": 21768,
+          "renderedExports": [
+            "_controlFields",
+            "_formMember",
+            "_handleNavigationSignal",
+            "_isAriaAttr",
+            "_isEventProp",
+            "_isUnsafeAttr",
+            "_liveRegionNodes",
+            "_mountTarget",
+            "_onChange",
+            "_setFieldProp",
+            "_showControlled",
+            "_trackRoot",
+            "_writableProp",
+            "mount"
+          ]
+        },
+        {
+          "source": "benchmark/size/apps/what/todo.jsx",
+          "minifiedBytes": 951,
+          "renderedLength": 2534,
+          "renderedExports": []
+        },
+        {
+          "source": "packages/core/src/markup-rules.js",
+          "minifiedBytes": 606,
+          "renderedLength": 3702,
+          "renderedExports": [
+            "ATTRIBUTE_VALUE_TYPES",
+            "REFUSED_ATTRS",
+            "URL_ATTRS",
+            "isAriaAttr",
+            "isEnumeratedAttr",
+            "isUnsafeUrl"
+          ]
+        },
+        {
+          "source": "packages/core/src/async.js",
+          "minifiedBytes": 451,
+          "renderedLength": 1356,
+          "renderedExports": [
+            "computed"
+          ]
+        },
+        {
+          "source": "packages/core/src/hydration-data.js",
+          "minifiedBytes": 56,
+          "renderedLength": 2770,
+          "renderedExports": [
+            "_seedFor"
+          ]
+        },
+        {
+          "source": "packages/core/src/env.js",
+          "minifiedBytes": 12,
+          "renderedLength": 23,
+          "renderedExports": [
+            "__DEV__"
+          ]
+        },
+        {
+          "source": "packages/core/src/vnode-renderer.js",
+          "minifiedBytes": 12,
+          "renderedLength": 1371,
+          "renderedExports": [
+            "vnodeRows"
+          ]
+        },
+        {
+          "source": "benchmark/size/index.html",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "packages/core/src/diagnostics.js",
+          "minifiedBytes": 0,
+          "renderedLength": 5412,
+          "renderedExports": [
+            "VERSION",
+            "report"
+          ]
+        },
+        {
+          "source": "packages/core/src/errors.js",
+          "minifiedBytes": 0,
+          "renderedLength": 94111,
+          "renderedExports": [
+            "ERROR_CODES",
+            "getErrorDefinition"
+          ]
+        },
+        {
+          "source": "vite/modulepreload-polyfill.js",
+          "minifiedBytes": 0,
+          "renderedLength": 1168,
+          "renderedExports": []
+        }
+      ],
+      "markers": {
+        "Runtime development override": {
+          "needle": "__WHAT_DEV__",
+          "source": "reactive.js:23",
+          "present": false
+        },
+        "WeakRef devtools preinstall buffer": {
+          "needle": "__isPreinstallBuffer",
+          "source": "reactive.js:934",
+          "present": false
+        },
+        "Signal update hook": {
+          "needle": "onSignalUpdate",
+          "source": "reactive.js:106",
+          "present": false
+        },
+        "Effect run hook": {
+          "needle": "onEffectRun",
+          "source": "reactive.js:353",
+          "present": false
+        },
+        "Component mount/unmount hooks": {
+          "needle": "onComponentUnmount",
+          "source": "dom.js:142",
+          "present": false
+        },
+        "Invalid template nesting diagnostic": {
+          "needle": "ERR_INVALID_HTML_NESTING",
+          "source": "render.js:157",
+          "present": false
+        },
+        "Invalid insertion parent warning": {
+          "needle": "reconcileInsert called with invalid parent",
+          "source": "render.js:495",
+          "present": false
+        },
+        "Potential XSS warning for raw HTML": {
+          "needle": "dangerouslySetInnerHTML contains potential XSS",
+          "source": "dom.js:1127",
+          "present": false
+        },
+        "Effect loop developer guidance": {
+          "needle": "ERR_INFINITE_EFFECT",
+          "source": "reactive.js:1346",
+          "present": false
+        },
+        "Unsafe URL warning and block": {
+          "needle": "Blocked unsafe URL",
+          "source": "dom.js:1089",
+          "present": true
+        },
+        "Uncaught reactive-update error reporting": {
+          "needle": "Uncaught error in effect during update",
+          "source": "reactive.js:610",
+          "present": false
+        },
+        "Production effect-loop warning": {
+          "needle": "Possible infinite effect loop detected",
+          "source": "reactive.js:1083",
+          "present": true
+        },
+        "Hydration diagnostic": {
+          "needle": "hydrate() was given DOM",
+          "source": "render.js:1955",
+          "present": false
+        }
+      },
+      "regions": [
+        {
+          "name": "Hydration entry, walker and boundaries",
+          "source": "packages/core/src/render.js",
+          "first": 1770,
+          "last": 2927,
+          "minifiedBytes": 8714
+        },
+        {
+          "name": "Generic insertion, conversion and reconciliation",
+          "source": "packages/core/src/render.js",
+          "first": 235,
+          "last": 592,
+          "minifiedBytes": 1327
+        },
+        {
+          "name": "Fallback element creation and generic prop handling",
+          "source": "packages/core/src/dom.js",
+          "first": 977,
+          "last": 1300,
+          "minifiedBytes": 919
+        },
+        {
+          "name": "Keyed and unkeyed list reconciliation",
+          "source": "packages/core/src/render.js",
+          "first": 601,
+          "last": 1450,
+          "minifiedBytes": 912
+        },
+        {
+          "name": "VNode error/suspense boundaries and portal",
+          "source": "packages/core/src/dom.js",
+          "first": 773,
+          "last": 976,
+          "minifiedBytes": 784
+        },
+        {
+          "name": "Disposal and live range tracking",
+          "source": "packages/core/src/dom.js",
+          "first": 108,
+          "last": 263,
+          "minifiedBytes": 562
+        },
+        {
+          "name": "VNode class bridge, component context and lifecycle",
+          "source": "packages/core/src/dom.js",
+          "first": 616,
+          "last": 772,
+          "minifiedBytes": 278
+        },
+        {
+          "name": "Compiled templates and SVG/table fallback",
+          "source": "packages/core/src/render.js",
+          "first": 94,
+          "last": 219,
+          "minifiedBytes": 50
+        },
+        {
+          "name": "Generic VNode dispatcher",
+          "source": "packages/core/src/dom.js",
+          "first": 281,
+          "last": 456,
+          "minifiedBytes": 0
+        },
+        {
+          "name": "Development-only preinstall buffer",
+          "source": "packages/core/src/reactive.js",
+          "first": 934,
+          "last": 960,
+          "minifiedBytes": 0
+        }
+      ]
+    },
+    {
+      "app": "todo",
+      "framework": "solid1",
+      "raw": 11243,
+      "gzip": 4684,
+      "brotli": 4226,
+      "frameworkBytes": 9571,
+      "unmappedBytes": 711,
+      "assets": [
+        {
+          "file": "assets/index-BrmCIRlV.js",
+          "sha256": "22fc641afc7d3442d77167c0c9e3b93b3b9463e9f063d3712cd95d810c7f6485",
+          "raw": 11243,
+          "gzip": 4684,
+          "brotli": 4226
+        }
+      ],
+      "modules": [
+        {
+          "source": "benchmark/size/node_modules/solid1/dist/solid.js",
+          "minifiedBytes": 5432,
+          "renderedLength": 12828,
+          "renderedExports": [
+            "$TRACK",
+            "For",
+            "createComponent",
+            "createMemo",
+            "createRenderEffect",
+            "createRoot",
+            "createSignal",
+            "equalFn",
+            "mapArray",
+            "onCleanup",
+            "untrack"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/solid1/web/dist/web.js",
+          "minifiedBytes": 4139,
+          "renderedLength": 8616,
+          "renderedExports": [
+            "delegateEvents",
+            "insert",
+            "render",
+            "template"
+          ]
+        },
+        {
+          "source": "benchmark/size/apps/solid1/todo.jsx",
+          "minifiedBytes": 961,
+          "renderedLength": 2326,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/index.html",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "vite/modulepreload-polyfill.js",
+          "minifiedBytes": 0,
+          "renderedLength": 1168,
+          "renderedExports": []
+        }
+      ],
+      "runtimeEvidence": [
+        "benchmark/size/node_modules/solid1/dist/solid.js",
+        "benchmark/size/node_modules/solid1/web/dist/web.js"
+      ]
+    },
+    {
+      "app": "todo",
+      "framework": "solid2",
+      "raw": 34502,
+      "gzip": 14264,
+      "brotli": 13018,
+      "frameworkBytes": 32828,
+      "unmappedBytes": 711,
+      "assets": [
+        {
+          "file": "assets/index-DpWNH5sX.js",
+          "sha256": "7c65780154fcbd1b83503c624dc65c7e36d67e0b2e567f58587c934768b79575",
+          "raw": 34502,
+          "gzip": 14264,
+          "brotli": 13018
+        }
+      ],
+      "modules": [
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/core.js",
+          "minifiedBytes": 6434,
+          "renderedLength": 38486,
+          "renderedExports": [
+            "bornInto",
+            "computed",
+            "context",
+            "createEffectNode",
+            "creatorPass",
+            "effectStatusNotify",
+            "ext",
+            "isEqual",
+            "isSame",
+            "joinPass",
+            "markLateLinker",
+            "markUnflushedStaged",
+            "notePromotedWrite",
+            "prepareComputed",
+            "pullComputed",
+            "read",
+            "readerSeesCommitted",
+            "recompute",
+            "resyncUnflushedCompanions",
+            "runWithOwner",
+            "serve",
+            "setEffectStatusNotify",
+            "setMemo",
+            "setSignal",
+            "signal",
+            "spectating",
+            "stagedRead",
+            "stashFlushed",
+            "statusNotifierOf",
+            "tracking",
+            "unflushedStaged",
+            "unflushedValue",
+            "untrack"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/web/dist/web.js",
+          "minifiedBytes": 6180,
+          "renderedLength": 13683,
+          "renderedExports": [
+            "delegateEvents",
+            "effect",
+            "insert",
+            "registerDelegatedContainer",
+            "registerDelegatedRoot",
+            "render",
+            "template",
+            "unregisterDelegatedContainer",
+            "unregisterDelegatedRoot"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/scheduler.js",
+          "minifiedBytes": 4941,
+          "renderedLength": 42618,
+          "renderedExports": [
+            "GlobalQueue",
+            "MAINLINE_QUESTION",
+            "ROOT_ERROR_HOOK",
+            "applyStaged",
+            "blocked",
+            "bumpNotifyEpoch",
+            "clock",
+            "commitPendingNode",
+            "deferZombie",
+            "dirtyQueue",
+            "externalUntrackHook",
+            "flush",
+            "flushTransaction",
+            "freshHook",
+            "globalQueue",
+            "guessing",
+            "haltReactivity",
+            "heldTrim",
+            "holdNode",
+            "holdWorkHook",
+            "insertSubs",
+            "joinFuture",
+            "joinPassTx",
+            "laneServedHook",
+            "laneStageHook",
+            "list",
+            "liveTx",
+            "merge",
+            "newTransaction",
+            "notifyEpoch",
+            "observeFlightHook",
+            "passLane",
+            "passTx",
+            "pendingNodes",
+            "queueEffectRun",
+            "queuePendingNode",
+            "releaseQueues",
+            "reruns",
+            "resolveTx",
+            "revertHook",
+            "schedule",
+            "staleReader",
+            "transactions",
+            "txOf"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/map.js",
+          "minifiedBytes": 4794,
+          "renderedLength": 19200,
+          "renderedExports": [
+            "mapArray"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/async.js",
+          "minifiedBytes": 4014,
+          "renderedLength": 19970,
+          "renderedExports": [
+            "addPendingSource",
+            "clearInFlight",
+            "clearStatus",
+            "forEachDependent",
+            "handleAsync",
+            "isThenable",
+            "notifyStatus",
+            "parkLoadingWindow",
+            "propagateStatus",
+            "releaseFlightTeardown",
+            "releaseIfSettledUnobserved",
+            "releaseSettledDependents",
+            "removePendingSource",
+            "retryReaches",
+            "setPendingError",
+            "settleErroredDependents",
+            "settlePendingSource",
+            "stageError"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/owner.js",
+          "minifiedBytes": 1564,
+          "renderedLength": 12419,
+          "renderedExports": [
+            "cleanup",
+            "createOwner",
+            "createRoot",
+            "disposeChildren",
+            "getNextChildId",
+            "getOwner",
+            "inheritId",
+            "linkChild",
+            "markDisposal",
+            "rethrowCleanupError",
+            "runCleanup"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/heap.js",
+          "minifiedBytes": 1248,
+          "renderedLength": 5015,
+          "renderedExports": [
+            "deleteFromHeap",
+            "enqueueSub",
+            "insertIntoHeap",
+            "insertIntoHeapHeight",
+            "liftOwned",
+            "markHeap",
+            "markNode",
+            "runHeap"
+          ]
+        },
+        {
+          "source": "benchmark/size/apps/solid2/todo.jsx",
+          "minifiedBytes": 963,
+          "renderedLength": 2285,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/graph.js",
+          "minifiedBytes": 857,
+          "renderedLength": 6296,
+          "renderedExports": [
+            "clearDeps",
+            "deferReleases",
+            "deferredReleases",
+            "dormantNodes",
+            "link",
+            "slotUnobservedHook",
+            "sweepDormant",
+            "trimStaleDeps",
+            "unlinkSubs",
+            "unobserved"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/effect.js",
+          "minifiedBytes": 831,
+          "renderedLength": 6096,
+          "renderedExports": [
+            "effect"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/flatten.js",
+          "minifiedBytes": 670,
+          "renderedLength": 2162,
+          "renderedExports": [
+            "flatten"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/constants.js",
+          "minifiedBytes": 412,
+          "renderedLength": 12519,
+          "renderedExports": [
+            "$REFRESH",
+            "CAUGHT_REARMED",
+            "CONFIG_ASYNC",
+            "CONFIG_AUTO_DISPOSE",
+            "CONFIG_CHILDREN_FORBIDDEN",
+            "CONFIG_FRAME",
+            "CONFIG_FRESH_READ",
+            "CONFIG_GUESS",
+            "CONFIG_HAS_SNAPSHOT",
+            "CONFIG_HELD",
+            "CONFIG_HELD_FRAME",
+            "CONFIG_INPUTS_PUBLISHED",
+            "CONFIG_IN_SNAPSHOT_SCOPE",
+            "CONFIG_LAGS",
+            "CONFIG_NO_SNAPSHOT",
+            "CONFIG_OVERRIDE",
+            "CONFIG_OWNED_WRITE",
+            "CONFIG_PROMOTED",
+            "CONFIG_REDERIVE",
+            "CONFIG_SLOT_NODE",
+            "CONFIG_STAGED",
+            "CONFIG_STAGED_ERROR",
+            "CONFIG_SYNC",
+            "CONFIG_TRANSPARENT",
+            "CONFIG_VERDICT",
+            "EFFECT_RENDER",
+            "EFFECT_TRACKED",
+            "EFFECT_USER",
+            "NOT_PENDING",
+            "NewSet",
+            "REACTIVE_CHECK",
+            "REACTIVE_DIRTY",
+            "REACTIVE_DISPOSED",
+            "REACTIVE_FRAME_READ",
+            "REACTIVE_IN_HEAP",
+            "REACTIVE_IN_HEAP_HEIGHT",
+            "REACTIVE_JOINED",
+            "REACTIVE_LANE_DIRTY",
+            "REACTIVE_LANE_READ",
+            "REACTIVE_LAZY",
+            "REACTIVE_MANUAL_WRITE",
+            "REACTIVE_MISSED_WAKE",
+            "REACTIVE_NONE",
+            "REACTIVE_OWNER_READS",
+            "REACTIVE_PROBE_UNANSWERED",
+            "REACTIVE_REASK",
+            "REACTIVE_RECOMPUTING_DEPS",
+            "REACTIVE_RELEASE_AFTER",
+            "REACTIVE_SCREEN_READ",
+            "REACTIVE_SNAPSHOT_STALE",
+            "REACTIVE_STAGED_READ",
+            "REACTIVE_ZOMBIE",
+            "STATUS_ERROR",
+            "STATUS_NONE",
+            "STATUS_NO_VALUE",
+            "STATUS_PENDING",
+            "STATUS_UNINITIALIZED",
+            "defaultContext"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/error.js",
+          "minifiedBytes": 322,
+          "renderedLength": 2098,
+          "renderedExports": [
+            "NotReadyError",
+            "StatusError",
+            "unwrapStatusError"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/solid-js/dist/solid.js",
+          "minifiedBytes": 275,
+          "renderedLength": 657,
+          "renderedExports": [
+            "For",
+            "createComponent",
+            "createMemo",
+            "createRenderEffect",
+            "createRoot",
+            "createSignal"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/signals.js",
+          "minifiedBytes": 267,
+          "renderedLength": 1723,
+          "renderedExports": [
+            "accessor",
+            "createMemo",
+            "createRenderEffect",
+            "createSignal"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/store/types.js",
+          "minifiedBytes": 19,
+          "renderedLength": 89,
+          "renderedExports": [
+            "$TRACK"
+          ]
+        },
+        {
+          "source": "benchmark/size/index.html",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/@solidjs/signals/dist/prod/core/attribution-hooks.js",
+          "minifiedBytes": 0,
+          "renderedLength": 21,
+          "renderedExports": [
+            "attrHooks"
+          ]
+        },
+        {
+          "source": "vite/modulepreload-polyfill.js",
+          "minifiedBytes": 0,
+          "renderedLength": 1168,
+          "renderedExports": []
+        }
+      ],
+      "runtimeEvidence": [
+        "benchmark/size/node_modules/solid-js/dist/solid.js",
+        "benchmark/size/node_modules/@solidjs/web/dist/web.js",
+        "benchmark/size/node_modules/@solidjs/signals/dist/prod/signals.js"
+      ]
+    },
+    {
+      "app": "todo",
+      "framework": "react",
+      "raw": 223682,
+      "gzip": 69638,
+      "brotli": 60060,
+      "frameworkBytes": 221616,
+      "unmappedBytes": 795,
+      "assets": [
+        {
+          "file": "assets/index-BI1D9_qe.js",
+          "sha256": "2a7fbe99f20921096d194482000cb8bf74b550f020fc94987fbefb032e085611",
+          "raw": 223682,
+          "gzip": 69638,
+          "brotli": 60060
+        }
+      ],
+      "modules": [
+        {
+          "source": "benchmark/size/node_modules/react-dom/cjs/react-dom-client.production.js",
+          "minifiedBytes": 205082,
+          "renderedLength": 644593,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/cjs/react.production.js",
+          "minifiedBytes": 7951,
+          "renderedLength": 19185,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/cjs/react-dom.production.js",
+          "minifiedBytes": 3680,
+          "renderedLength": 7918,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/scheduler/cjs/scheduler.production.js",
+          "minifiedBytes": 3661,
+          "renderedLength": 11134,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/apps/react/todo.jsx",
+          "minifiedBytes": 1271,
+          "renderedLength": 2526,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/react/cjs/react-jsx-runtime.production.js",
+          "minifiedBytes": 385,
+          "renderedLength": 1294,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/index.js",
+          "minifiedBytes": 277,
+          "renderedLength": 520,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/client.js",
+          "minifiedBytes": 247,
+          "renderedLength": 512,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/index.js",
+          "minifiedBytes": 135,
+          "renderedLength": 194,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/jsx-runtime.js",
+          "minifiedBytes": 102,
+          "renderedLength": 239,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/scheduler/index.js",
+          "minifiedBytes": 96,
+          "renderedLength": 226,
+          "renderedExports": [
+            "__require"
+          ]
+        },
+        {
+          "source": "benchmark/size/index.html",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/cjs/react-dom-client.production.js?commonjs-exports",
+          "minifiedBytes": 0,
+          "renderedLength": 35,
+          "renderedExports": [
+            "__exports"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/cjs/react-dom.production.js?commonjs-exports",
+          "minifiedBytes": 0,
+          "renderedLength": 29,
+          "renderedExports": [
+            "__exports"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/client.js?commonjs-es-import",
+          "minifiedBytes": 0,
+          "renderedLength": 36,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/client.js?commonjs-module",
+          "minifiedBytes": 0,
+          "renderedLength": 27,
+          "renderedExports": [
+            "__module"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react-dom/index.js?commonjs-module",
+          "minifiedBytes": 0,
+          "renderedLength": 29,
+          "renderedExports": [
+            "__module"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/cjs/react-jsx-runtime.production.js?commonjs-exports",
+          "minifiedBytes": 0,
+          "renderedLength": 36,
+          "renderedExports": [
+            "__exports"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/cjs/react.production.js?commonjs-exports",
+          "minifiedBytes": 0,
+          "renderedLength": 26,
+          "renderedExports": [
+            "__exports"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/index.js?commonjs-es-import",
+          "minifiedBytes": 0,
+          "renderedLength": 34,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/react/index.js?commonjs-module",
+          "minifiedBytes": 0,
+          "renderedLength": 26,
+          "renderedExports": [
+            "__module"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/react/jsx-runtime.js?commonjs-es-import",
+          "minifiedBytes": 0,
+          "renderedLength": 44,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/size/node_modules/react/jsx-runtime.js?commonjs-module",
+          "minifiedBytes": 0,
+          "renderedLength": 31,
+          "renderedExports": [
+            "__module"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/scheduler/cjs/scheduler.production.js?commonjs-exports",
+          "minifiedBytes": 0,
+          "renderedLength": 30,
+          "renderedExports": [
+            "__exports"
+          ]
+        },
+        {
+          "source": "benchmark/size/node_modules/scheduler/index.js?commonjs-module",
+          "minifiedBytes": 0,
+          "renderedLength": 30,
+          "renderedExports": [
+            "__module"
+          ]
+        },
+        {
+          "source": "vite/modulepreload-polyfill.js",
+          "minifiedBytes": 0,
+          "renderedLength": 1168,
+          "renderedExports": []
+        }
+      ]
+    },
+    {
+      "app": "krausest",
+      "framework": "react",
+      "raw": 196314,
+      "gzip": 61526,
+      "brotli": 53062,
+      "frameworkBytes": null,
+      "unmappedBytes": 196314,
+      "assets": [
+        {
+          "file": "assets/index-DwiQS-eA.js",
+          "sha256": "133e9d04ff5353345c021ebd7e737e8dec6db3f1884dd456c29a15bcf7c057fb",
+          "raw": 196314,
+          "gzip": 61526,
+          "brotli": 53062
+        }
+      ],
+      "modules": [],
+      "runtimePackages": [
+        {
+          "name": "react",
+          "version": "19.2.7",
+          "dir": "node_modules/react",
+          "renderedBytes": 20048
+        },
+        {
+          "name": "react-dom",
+          "version": "19.2.7",
+          "dir": "node_modules/react-dom",
+          "renderedBytes": 561127
+        },
+        {
+          "name": "scheduler",
+          "version": "0.27.0",
+          "dir": "node_modules/scheduler",
+          "renderedBytes": 11360
+        },
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 5452
+        }
+      ]
+    },
+    {
+      "app": "krausest",
+      "framework": "react-compat",
+      "raw": 60736,
+      "gzip": 21364,
+      "brotli": 19256,
+      "frameworkBytes": null,
+      "unmappedBytes": 60736,
+      "assets": [
+        {
+          "file": "assets/index-D_kCEmrQ.js",
+          "sha256": "3ad1ba1f35ecd34e66166d69621b90fb788531cb0607c2206f96c5a5c450059d",
+          "raw": 60736,
+          "gzip": 21364,
+          "brotli": 19256
+        }
+      ],
+      "modules": [],
+      "runtimePackages": [
+        {
+          "name": "what-core",
+          "version": "0.15.0",
+          "dir": "../../packages/core",
+          "renderedBytes": 155287
+        },
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 4360
+        },
+        {
+          "name": "what-react",
+          "version": "0.15.0",
+          "dir": "../../packages/react-compat",
+          "renderedBytes": 165125
+        }
+      ]
+    },
+    {
+      "app": "krausest",
+      "framework": "react-translate",
+      "raw": 35896,
+      "gzip": 13168,
+      "brotli": 11876,
+      "frameworkBytes": null,
+      "unmappedBytes": 35896,
+      "assets": [
+        {
+          "file": "assets/index-DiwpulLt.js",
+          "sha256": "e795ec0ee3b6ac6a423f724154b0defc7db44db6dd2eb5815fb8961b44159b15",
+          "raw": 35896,
+          "gzip": 13168,
+          "brotli": 11876
+        }
+      ],
+      "modules": [],
+      "runtimePackages": [
+        {
+          "name": "what-core",
+          "version": "0.15.0",
+          "dir": "../../packages/core",
+          "renderedBytes": 246300
+        },
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 5545
+        },
+        {
+          "name": "what-react",
+          "version": "0.15.0",
+          "dir": "../../packages/react-compat",
+          "renderedBytes": 5003
+        }
+      ]
+    },
+    {
+      "app": "krausest",
+      "framework": "solid",
+      "raw": 13224,
+      "gzip": 5441,
+      "brotli": 4921,
+      "frameworkBytes": null,
+      "unmappedBytes": 13224,
+      "assets": [
+        {
+          "file": "assets/index-NmXqJicj.js",
+          "sha256": "5c1743d4d9f8d9767b8f2db945f77f118cab8654e619f1ea444bf5ea7af411da",
+          "raw": 13224,
+          "gzip": 5441,
+          "brotli": 4921
+        }
+      ],
+      "modules": [],
+      "runtimePackages": [
+        {
+          "name": "solid-js",
+          "version": "1.9.20",
+          "dir": "node_modules/solid-js",
+          "renderedBytes": 22362
+        },
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 4372
+        }
+      ]
+    },
+    {
+      "app": "krausest",
+      "framework": "solid-rows",
+      "raw": 13325,
+      "gzip": 5476,
+      "brotli": 4956,
+      "frameworkBytes": null,
+      "unmappedBytes": 13325,
+      "assets": [
+        {
+          "file": "assets/index-Cxei60iG.js",
+          "sha256": "94ca54d5c2863dc821ed24418f7082f10331d814a1d34c84cabf21b1e1ec028f",
+          "raw": 13325,
+          "gzip": 5476,
+          "brotli": 4956
+        }
+      ],
+      "modules": [],
+      "runtimePackages": [
+        {
+          "name": "solid-js",
+          "version": "1.9.20",
+          "dir": "node_modules/solid-js",
+          "renderedBytes": 22362
+        },
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 4514
+        }
+      ]
+    },
+    {
+      "app": "krausest",
+      "framework": "solid2",
+      "raw": 62145,
+      "gzip": 24083,
+      "brotli": 21988,
+      "frameworkBytes": 59554,
+      "unmappedBytes": 711,
+      "assets": [
+        {
+          "file": "assets/index-BlrgQWL2.js",
+          "sha256": "15a2be0ab7272f49ac5277c8a0b2c79266bf91901ab4ac8bbd15ccc9d492f322",
+          "raw": 62145,
+          "gzip": 24083,
+          "brotli": 21988
+        }
+      ],
+      "modules": [
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/store/store.js",
+          "minifiedBytes": 17494,
+          "renderedLength": 85290,
+          "renderedExports": [
+            "$PROXY",
+            "$TARGET",
+            "$TRACK",
+            "adoptPB",
+            "arrayStructureChanged",
+            "cloneRaw",
+            "committed",
+            "containerEquals",
+            "createStore",
+            "getContainerNode",
+            "getHasNode",
+            "getNode",
+            "hasAccessorFlag",
+            "linkedTo",
+            "materializePB",
+            "membershipChanged",
+            "notifyFold",
+            "notifyFoldTail",
+            "notifyKeyDiff",
+            "notifyKeyValue",
+            "protoOf",
+            "resolveChainedRaw",
+            "runDirect",
+            "sameKey",
+            "sameRow",
+            "storeSetter",
+            "targetsEqual",
+            "unwrapValue",
+            "wrap"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/frameworks/solid2/node_modules/@solidjs/web/dist/web.js",
+          "minifiedBytes": 8281,
+          "renderedLength": 16447,
+          "renderedExports": [
+            "className",
+            "delegateEvents",
+            "effect",
+            "insert",
+            "readShallow",
+            "registerDelegatedContainer",
+            "registerDelegatedRoot",
+            "render",
+            "template",
+            "unregisterDelegatedContainer",
+            "unregisterDelegatedRoot"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/core/core.js",
+          "minifiedBytes": 6652,
+          "renderedLength": 39738,
+          "renderedExports": [
+            "bornInto",
+            "computed",
+            "context",
+            "createEffectNode",
+            "creatorPass",
+            "effectStatusNotify",
+            "ext",
+            "isEqual",
+            "isSame",
+            "joinPass",
+            "markLateLinker",
+            "markUnflushedStaged",
+            "notePromotedWrite",
+            "prepareComputed",
+            "pullComputed",
+            "read",
+            "readerSeesCommitted",
+            "recompute",
+            "resyncUnflushedCompanions",
+            "runWithOwner",
+            "serve",
+            "setEffectStatusNotify",
+            "setMemo",
+            "setSignal",
+            "signal",
+            "slotSignal",
+            "spectating",
+            "stagedRead",
+            "stagedScreen",
+            "stashFlushed",
+            "statusNotifierOf",
+            "tracking",
+            "unflushedStaged",
+            "unflushedValue",
+            "untrack"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/core/scheduler.js",
+          "minifiedBytes": 5066,
+          "renderedLength": 43918,
+          "renderedExports": [
+            "GlobalQueue",
+            "MAINLINE_QUESTION",
+            "ROOT_ERROR_HOOK",
+            "applyStaged",
+            "blocked",
+            "bumpNotifyEpoch",
+            "clock",
+            "commitPendingNode",
+            "deferZombie",
+            "dirtyQueue",
+            "externalUntrackHook",
+            "flush",
+            "flushTransaction",
+            "freshHook",
+            "globalQueue",
+            "guessing",
+            "haltReactivity",
+            "heldTrim",
+            "holdNode",
+            "holdWorkHook",
+            "insertSubs",
+            "installStoreHooks",
+            "joinFuture",
+            "joinPassTx",
+            "laneServedHook",
+            "laneStageHook",
+            "list",
+            "liveTx",
+            "merge",
+            "newTransaction",
+            "notifyEpoch",
+            "observeFlightHook",
+            "passLane",
+            "passTx",
+            "pendingNodes",
+            "question",
+            "queueEffectRun",
+            "queuePendingNode",
+            "releaseQueues",
+            "reruns",
+            "resolveTx",
+            "revertHook",
+            "schedule",
+            "setQuestion",
+            "staleReader",
+            "storeCommitHook",
+            "storeParkHook",
+            "transactions",
+            "txOf"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/map.js",
+          "minifiedBytes": 4811,
+          "renderedLength": 19229,
+          "renderedExports": [
+            "mapArray"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/core/async.js",
+          "minifiedBytes": 4208,
+          "renderedLength": 20866,
+          "renderedExports": [
+            "addPendingSource",
+            "clearInFlight",
+            "clearStatus",
+            "forEachDependent",
+            "handleAsync",
+            "isThenable",
+            "landBySetter",
+            "notifyStatus",
+            "parkLoadingWindow",
+            "propagateStatus",
+            "releaseFlightTeardown",
+            "releaseIfSettledUnobserved",
+            "releaseSettledDependents",
+            "removePendingSource",
+            "retryReaches",
+            "setPendingError",
+            "settleErroredDependents",
+            "settlePendingSource",
+            "stageError"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/store/reconcile.js",
+          "minifiedBytes": 2930,
+          "renderedLength": 10785,
+          "renderedExports": [
+            "reconcileState"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/store/projection.js",
+          "minifiedBytes": 2485,
+          "renderedLength": 15768,
+          "renderedExports": [
+            "createProjectionInternal",
+            "createStoreDerived",
+            "runProjectionComputed"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/frameworks/solid2/main.jsx",
+          "minifiedBytes": 1880,
+          "renderedLength": 4448,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/core/owner.js",
+          "minifiedBytes": 1628,
+          "renderedLength": 13581,
+          "renderedExports": [
+            "cleanup",
+            "createOwner",
+            "createRoot",
+            "disposeChildren",
+            "getNextChildId",
+            "getObserver",
+            "getOwner",
+            "inheritId",
+            "isDisposed",
+            "linkChild",
+            "markDisposal",
+            "rethrowCleanupError",
+            "runCleanup"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/core/heap.js",
+          "minifiedBytes": 1257,
+          "renderedLength": 5015,
+          "renderedExports": [
+            "deleteFromHeap",
+            "enqueueSub",
+            "insertIntoHeap",
+            "insertIntoHeapHeight",
+            "liftOwned",
+            "markHeap",
+            "markNode",
+            "runHeap"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/core/graph.js",
+          "minifiedBytes": 879,
+          "renderedLength": 6367,
+          "renderedExports": [
+            "clearDeps",
+            "deferReleases",
+            "deferredReleases",
+            "dormantNodes",
+            "link",
+            "setSlotUnobserved",
+            "slotUnobservedHook",
+            "sweepDormant",
+            "trimStaleDeps",
+            "unlinkSubs",
+            "unobserved"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/core/effect.js",
+          "minifiedBytes": 834,
+          "renderedLength": 6096,
+          "renderedExports": [
+            "effect"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/store/types.js",
+          "minifiedBytes": 691,
+          "renderedLength": 2513,
+          "renderedExports": [
+            "$PATCH",
+            "$PROXY",
+            "$RECORD",
+            "$TARGET",
+            "$TRACK",
+            "installShallowView",
+            "isRawValue",
+            "isWrappable",
+            "markRawIngest",
+            "markRawOne",
+            "rawValuesUsed",
+            "setWriteOverride",
+            "shallowView",
+            "writeOverride"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/flatten.js",
+          "minifiedBytes": 670,
+          "renderedLength": 2162,
+          "renderedExports": [
+            "flatten"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/core/constants.js",
+          "minifiedBytes": 423,
+          "renderedLength": 12815,
+          "renderedExports": [
+            "$REFRESH",
+            "CAUGHT_REARMED",
+            "CONFIG_ASYNC",
+            "CONFIG_AUTO_DISPOSE",
+            "CONFIG_CHILDREN_FORBIDDEN",
+            "CONFIG_FRAME",
+            "CONFIG_FRESH_READ",
+            "CONFIG_GUESS",
+            "CONFIG_HAS_SNAPSHOT",
+            "CONFIG_HELD",
+            "CONFIG_HELD_FRAME",
+            "CONFIG_INPUTS_PUBLISHED",
+            "CONFIG_IN_SNAPSHOT_SCOPE",
+            "CONFIG_LAGS",
+            "CONFIG_MANUAL_WRITE",
+            "CONFIG_NO_SNAPSHOT",
+            "CONFIG_OVERRIDE",
+            "CONFIG_OWNED_WRITE",
+            "CONFIG_PROMOTED",
+            "CONFIG_REDERIVE",
+            "CONFIG_SLOT_NODE",
+            "CONFIG_STAGED",
+            "CONFIG_STAGED_ERROR",
+            "CONFIG_SYNC",
+            "CONFIG_TRANSPARENT",
+            "CONFIG_VERDICT",
+            "EFFECT_RENDER",
+            "EFFECT_TRACKED",
+            "EFFECT_USER",
+            "NOT_PENDING",
+            "NewSet",
+            "REACTIVE_CHECK",
+            "REACTIVE_DIRTY",
+            "REACTIVE_DISPOSED",
+            "REACTIVE_FRAME_READ",
+            "REACTIVE_IN_HEAP",
+            "REACTIVE_IN_HEAP_HEIGHT",
+            "REACTIVE_JOINED",
+            "REACTIVE_LANE_DIRTY",
+            "REACTIVE_LANE_READ",
+            "REACTIVE_LAZY",
+            "REACTIVE_MANUAL_WRITE",
+            "REACTIVE_MISSED_WAKE",
+            "REACTIVE_NONE",
+            "REACTIVE_OWNER_READS",
+            "REACTIVE_PROBE_UNANSWERED",
+            "REACTIVE_REASK",
+            "REACTIVE_RECOMPUTING_DEPS",
+            "REACTIVE_RELEASE_AFTER",
+            "REACTIVE_SCREEN_READ",
+            "REACTIVE_SNAPSHOT_STALE",
+            "REACTIVE_STAGED_READ",
+            "REACTIVE_ZOMBIE",
+            "STATUS_ERROR",
+            "STATUS_NONE",
+            "STATUS_NO_VALUE",
+            "STATUS_PENDING",
+            "STATUS_UNINITIALIZED",
+            "defaultContext"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/frameworks/solid2/node_modules/solid-js/dist/solid.js",
+          "minifiedBytes": 370,
+          "renderedLength": 850,
+          "renderedExports": [
+            "For",
+            "createComponent",
+            "createRenderEffect",
+            "createRoot",
+            "createSignal",
+            "createStore",
+            "sharedConfig"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/core/error.js",
+          "minifiedBytes": 322,
+          "renderedLength": 2098,
+          "renderedExports": [
+            "NotReadyError",
+            "StatusError",
+            "unwrapStatusError"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/store/target.js",
+          "minifiedBytes": 241,
+          "renderedLength": 1665,
+          "renderedExports": [
+            "$OWNER",
+            "isOwned",
+            "lookupTarget",
+            "markDescendants",
+            "setLookup",
+            "storeLookup"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/signals.js",
+          "minifiedBytes": 235,
+          "renderedLength": 1653,
+          "renderedExports": [
+            "accessor",
+            "createRenderEffect",
+            "createSignal"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/store/index.js",
+          "minifiedBytes": 65,
+          "renderedLength": 136,
+          "renderedExports": [
+            "createStore"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/store/hooks.js",
+          "minifiedBytes": 12,
+          "renderedLength": 180,
+          "renderedExports": [
+            "optHooks"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/frameworks/solid2/index.html",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/krausest/node_modules/@solidjs/signals/dist/prod/core/attribution-hooks.js",
+          "minifiedBytes": 0,
+          "renderedLength": 21,
+          "renderedExports": [
+            "attrHooks"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/shared/main.css",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "vite/modulepreload-polyfill.js",
+          "minifiedBytes": 0,
+          "renderedLength": 1168,
+          "renderedExports": []
+        }
+      ],
+      "runtimePackages": [
+        {
+          "name": "@solidjs/signals",
+          "version": "2.0.3",
+          "dir": "node_modules/@solidjs/signals",
+          "renderedBytes": 289896
+        },
+        {
+          "name": "@solidjs/web",
+          "version": "2.0.3",
+          "dir": "frameworks/solid2/node_modules/@solidjs/web",
+          "renderedBytes": 16447
+        },
+        {
+          "name": "solid-js",
+          "version": "2.0.3",
+          "dir": "frameworks/solid2/node_modules/solid-js",
+          "renderedBytes": 850
+        },
+        {
+          "name": "what-krausest-solid2",
+          "version": "0.0.0",
+          "dir": "frameworks/solid2",
+          "renderedBytes": 4448
+        }
+      ],
+      "attribution": "byte-identical shadow rebuild"
+    },
+    {
+      "app": "krausest",
+      "framework": "solid2-rows",
+      "raw": 62245,
+      "gzip": 24115,
+      "brotli": 22047,
+      "frameworkBytes": null,
+      "unmappedBytes": 62245,
+      "assets": [
+        {
+          "file": "assets/index-DOmuqj3e.js",
+          "sha256": "b61eb8427ab48dde2195f8a2381cfbf307ba413afc3430908885fbbec6c4e6c5",
+          "raw": 62245,
+          "gzip": 24115,
+          "brotli": 22047
+        }
+      ],
+      "modules": [],
+      "runtimePackages": [
+        {
+          "name": "@solidjs/signals",
+          "version": "2.0.3",
+          "dir": "node_modules/@solidjs/signals",
+          "renderedBytes": 289896
+        },
+        {
+          "name": "@solidjs/web",
+          "version": "2.0.3",
+          "dir": "frameworks/solid2/node_modules/@solidjs/web",
+          "renderedBytes": 16447
+        },
+        {
+          "name": "solid-js",
+          "version": "2.0.3",
+          "dir": "frameworks/solid2/node_modules/solid-js",
+          "renderedBytes": 850
+        },
+        {
+          "name": "what-krausest-solid2",
+          "version": "0.0.0",
+          "dir": "frameworks/solid2",
+          "renderedBytes": 4576
+        }
+      ]
+    },
+    {
+      "app": "krausest",
+      "framework": "vanilla",
+      "raw": 3936,
+      "gzip": 1602,
+      "brotli": 1384,
+      "frameworkBytes": null,
+      "unmappedBytes": 3936,
+      "assets": [
+        {
+          "file": "assets/index-DvBdPFUR.js",
+          "sha256": "c9a66aca793d0cdf6169e8774ce2245cc90d19eb08faa13c08176a09b5202e3f",
+          "raw": 3936,
+          "gzip": 1602,
+          "brotli": 1384
+        }
+      ],
+      "modules": [],
+      "runtimePackages": [
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 4723
+        }
+      ]
+    },
+    {
+      "app": "krausest",
+      "framework": "what",
+      "raw": 30871,
+      "gzip": 11638,
+      "brotli": 10527,
+      "frameworkBytes": 28368,
+      "unmappedBytes": 711,
+      "assets": [
+        {
+          "file": "assets/index-DQrR3ckX.js",
+          "sha256": "61d7b4294daeaedeef7c383eee69203ac4c92f5d9120aa4684acd20ada12e18e",
+          "raw": 30871,
+          "gzip": 11638,
+          "brotli": 10527
+        }
+      ],
+      "modules": [
+        {
+          "source": "packages/core/src/render.js",
+          "minifiedBytes": 13771,
+          "renderedLength": 60114,
+          "renderedExports": [
+            "_$childrenChanged",
+            "_$createFn",
+            "_$item",
+            "_$mapKeyed",
+            "_$own",
+            "_$template",
+            "_adoptDetached",
+            "_isDomNode",
+            "_listFragment",
+            "_region",
+            "_renderComponent",
+            "_valuesToNodes",
+            "_writeClass",
+            "className",
+            "delegateEvents",
+            "effect",
+            "insert",
+            "untrack"
+          ]
+        },
+        {
+          "source": "packages/core/src/reactive.js",
+          "minifiedBytes": 13552,
+          "renderedLength": 59045,
+          "renderedExports": [
+            "HANDLED",
+            "_adoptOwner",
+            "_componentOwner",
+            "_createSelector",
+            "_disposeOwner",
+            "_engine",
+            "_handleError",
+            "_holdUser",
+            "_isDisposed",
+            "_itemScope",
+            "_readRowItem",
+            "_releaseUser",
+            "_rowItem",
+            "_runOwned",
+            "_runScope",
+            "_serverStoreKey",
+            "_setOwnerFallback",
+            "_setRowItem",
+            "batch",
+            "createRoot",
+            "effect",
+            "getOwner",
+            "onCleanup",
+            "signal",
+            "untrack"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/frameworks/what/main.jsx",
+          "minifiedBytes": 1792,
+          "renderedLength": 4687,
+          "renderedExports": []
+        },
+        {
+          "source": "packages/core/src/dom.js",
+          "minifiedBytes": 897,
+          "renderedLength": 6191,
+          "renderedExports": [
+            "_handleNavigationSignal",
+            "_liveRegionNodes",
+            "_mountTarget",
+            "_trackRoot",
+            "mount"
+          ]
+        },
+        {
+          "source": "packages/core/src/selector.js",
+          "minifiedBytes": 124,
+          "renderedLength": 1386,
+          "renderedExports": [
+            "createSelector"
+          ]
+        },
+        {
+          "source": "packages/core/src/env.js",
+          "minifiedBytes": 12,
+          "renderedLength": 23,
+          "renderedExports": [
+            "__DEV__"
+          ]
+        },
+        {
+          "source": "packages/core/src/vnode-renderer.js",
+          "minifiedBytes": 12,
+          "renderedLength": 1371,
+          "renderedExports": [
+            "vnodeRows"
+          ]
+        },
+        {
+          "source": "benchmark/krausest/frameworks/what/index.html",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "benchmark/krausest/shared/main.css",
+          "minifiedBytes": 0,
+          "renderedLength": 0,
+          "renderedExports": []
+        },
+        {
+          "source": "packages/core/src/diagnostics.js",
+          "minifiedBytes": 0,
+          "renderedLength": 5412,
+          "renderedExports": [
+            "VERSION",
+            "report"
+          ]
+        },
+        {
+          "source": "packages/core/src/errors.js",
+          "minifiedBytes": 0,
+          "renderedLength": 94111,
+          "renderedExports": [
+            "ERROR_CODES",
+            "getErrorDefinition"
+          ]
+        },
+        {
+          "source": "vite/modulepreload-polyfill.js",
+          "minifiedBytes": 0,
+          "renderedLength": 1168,
+          "renderedExports": []
+        }
+      ],
+      "markers": {
+        "Runtime development override": {
+          "needle": "__WHAT_DEV__",
+          "source": "reactive.js:23",
+          "present": false
+        },
+        "WeakRef devtools preinstall buffer": {
+          "needle": "__isPreinstallBuffer",
+          "source": "reactive.js:934",
+          "present": false
+        },
+        "Signal update hook": {
+          "needle": "onSignalUpdate",
+          "source": "reactive.js:106",
+          "present": false
+        },
+        "Effect run hook": {
+          "needle": "onEffectRun",
+          "source": "reactive.js:353",
+          "present": false
+        },
+        "Component mount/unmount hooks": {
+          "needle": "onComponentUnmount",
+          "source": "dom.js:142",
+          "present": false
+        },
+        "Invalid template nesting diagnostic": {
+          "needle": "ERR_INVALID_HTML_NESTING",
+          "source": "render.js:157",
+          "present": false
+        },
+        "Invalid insertion parent warning": {
+          "needle": "reconcileInsert called with invalid parent",
+          "source": "render.js:495",
+          "present": false
+        },
+        "Potential XSS warning for raw HTML": {
+          "needle": "dangerouslySetInnerHTML contains potential XSS",
+          "source": "dom.js:1127",
+          "present": false
+        },
+        "Effect loop developer guidance": {
+          "needle": "ERR_INFINITE_EFFECT",
+          "source": "reactive.js:1346",
+          "present": false
+        },
+        "Unsafe URL warning and block": {
+          "needle": "Blocked unsafe URL",
+          "source": "dom.js:1089",
+          "present": false
+        },
+        "Uncaught reactive-update error reporting": {
+          "needle": "Uncaught error in effect during update",
+          "source": "reactive.js:610",
+          "present": false
+        },
+        "Production effect-loop warning": {
+          "needle": "Possible infinite effect loop detected",
+          "source": "reactive.js:1083",
+          "present": true
+        },
+        "Hydration diagnostic": {
+          "needle": "hydrate() was given DOM",
+          "source": "render.js:1955",
+          "present": false
+        }
+      },
+      "runtimePackages": [
+        {
+          "name": "what-core",
+          "version": "0.15.0",
+          "dir": "../../packages/core",
+          "renderedBytes": 227653
+        },
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 4687
+        }
+      ],
+      "attribution": "byte-identical shadow rebuild"
+    },
+    {
+      "app": "krausest",
+      "framework": "what-rows",
+      "raw": 34066,
+      "gzip": 12615,
+      "brotli": 11395,
+      "frameworkBytes": null,
+      "unmappedBytes": 34066,
+      "assets": [
+        {
+          "file": "assets/index-B3Xx7pVl.js",
+          "sha256": "3ed9d9905a7f8aabf5f36d3f5c5b345570ce50f5cf0b684c5a0625a654dd42d4",
+          "raw": 34066,
+          "gzip": 12615,
+          "brotli": 11395
+        }
+      ],
+      "modules": [],
+      "markers": {
+        "Runtime development override": {
+          "needle": "__WHAT_DEV__",
+          "source": "reactive.js:23",
+          "present": false
+        },
+        "WeakRef devtools preinstall buffer": {
+          "needle": "__isPreinstallBuffer",
+          "source": "reactive.js:934",
+          "present": false
+        },
+        "Signal update hook": {
+          "needle": "onSignalUpdate",
+          "source": "reactive.js:106",
+          "present": false
+        },
+        "Effect run hook": {
+          "needle": "onEffectRun",
+          "source": "reactive.js:353",
+          "present": false
+        },
+        "Component mount/unmount hooks": {
+          "needle": "onComponentUnmount",
+          "source": "dom.js:142",
+          "present": false
+        },
+        "Invalid template nesting diagnostic": {
+          "needle": "ERR_INVALID_HTML_NESTING",
+          "source": "render.js:157",
+          "present": false
+        },
+        "Invalid insertion parent warning": {
+          "needle": "reconcileInsert called with invalid parent",
+          "source": "render.js:495",
+          "present": false
+        },
+        "Potential XSS warning for raw HTML": {
+          "needle": "dangerouslySetInnerHTML contains potential XSS",
+          "source": "dom.js:1127",
+          "present": false
+        },
+        "Effect loop developer guidance": {
+          "needle": "ERR_INFINITE_EFFECT",
+          "source": "reactive.js:1346",
+          "present": false
+        },
+        "Unsafe URL warning and block": {
+          "needle": "Blocked unsafe URL",
+          "source": "dom.js:1089",
+          "present": false
+        },
+        "Uncaught reactive-update error reporting": {
+          "needle": "Uncaught error in effect during update",
+          "source": "reactive.js:610",
+          "present": true
+        },
+        "Production effect-loop warning": {
+          "needle": "Possible infinite effect loop detected",
+          "source": "reactive.js:1083",
+          "present": true
+        },
+        "Hydration diagnostic": {
+          "needle": "hydrate() was given DOM",
+          "source": "render.js:1955",
+          "present": false
+        }
+      },
+      "runtimePackages": [
+        {
+          "name": "what-core",
+          "version": "0.15.0",
+          "dir": "../../packages/core",
+          "renderedBytes": 244681
+        },
+        {
+          "name": "what-krausest-benchmark",
+          "version": "0.0.0",
+          "dir": ".",
+          "renderedBytes": 4938
+        }
+      ]
+    }
+  ]
+}

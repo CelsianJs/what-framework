@@ -79,6 +79,9 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # bench:gate reads the commit in benchmark/reference.json from history.
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -89,6 +92,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Install the mixed fixture for the blocking size check
+        run: npm ci --prefix packages/react-compat/test/fixtures/mixed --ignore-scripts --no-audit --no-fund
 
       # A publish run MUST have a real browser. playwright has no postinstall, so
       # `npm ci` installs the library and no browser at all. Without this step the
@@ -103,13 +109,16 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Verify quality gates (correctness — blocking)
-        # Every correctness gate from release:verify EXCEPT bench:gate. The
-        # checked-in perf baselines are recorded on fast local hardware (M3 Max);
-        # GitHub shared runners are several× slower on some microbenchmarks
-        # (e.g. `batch() 100 writes`), so bench:gate false-fails here and must
-        # not block a publish. On CI the `bench-gate` job in ci.yml runs the same
-        # gate as a visible-but-non-blocking signal; perf is gated strictly by
-        # `release:verify` on local hardware.
+        # Every correctness gate from release:verify EXCEPT bench:gate, which
+        # runs below as a non-blocking signal, as ci.yml's `bench-gate` job
+        # does; perf is gated strictly by `release:verify` on local hardware.
+        # Core and DX are measured against a reference build on this same
+        # runner, interleaved (benchmark/ab.mjs), so the runner's speed cancels
+        # out. `batch() 100 writes, 1 effect` read low for two reasons, both
+        # since fixed: until 54cdc6d1 the gate compared ops/s with numbers
+        # recorded on an M3 Max, and until 61480b7b every operation ran in one
+        # process, where V8's major GC of the heap the operations before it
+        # left could mark through its 6 ms window.
         env:
           # Turn a missing browser into a hard failure rather than a silent
           # downgrade, so this gate can never again pass without having run.
@@ -124,8 +133,6 @@ jobs:
         # every push in ci.yml's bench-gate job, and blocks in `release:verify`
         # on local hardware.
         env:
-          WHAT_BENCH_TOLERANCE_CORE: 0.80
-          WHAT_BENCH_TOLERANCE_DX: 0.85
           WHAT_BENCH_SKIP_DOM: 1
         run: npm run -s bench:gate
 

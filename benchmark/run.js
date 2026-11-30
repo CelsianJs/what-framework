@@ -1,7 +1,7 @@
 // What Framework - Benchmark Suite
 // Measures core operations in Node.js. No browser needed.
 
-import { signal, computed, effect, batch } from '../packages/core/src/reactive.js';
+import { signal, computed, effect, batch, flushSync, __DEV__ } from '../packages/core/src/reactive.js';
 import { h } from '../packages/core/src/h.js';
 import { renderToString } from '../packages/server/src/index.js';
 import { writeFileSync } from 'node:fs';
@@ -10,8 +10,14 @@ const results = [];
 const args = process.argv.slice(2);
 const jsonIndex = args.indexOf('--json');
 const jsonPath = jsonIndex >= 0 ? args[jsonIndex + 1] : null;
+// `--only <name>`: measure that operation alone, as the gate does, so the heap
+// and the GC cycles the other operations leave are not in its measurement
+// (benchmark/ab.mjs runInterleaved).
+const onlyIndex = args.indexOf('--only');
+const only = onlyIndex >= 0 ? args[onlyIndex + 1] : null;
 
 function bench(name, fn, iterations = 10000) {
+  if (only !== null && name !== only) return;
   // 100 calls left the batching case in a cold JIT tier: the same unchanged
   // code measured ~650k ops/s there and ~990k after 1,000 calls. Warm each
   // operation before measuring steady state; keep thresholds/baselines intact.
@@ -27,6 +33,11 @@ function bench(name, fn, iterations = 10000) {
     fn();
     times.push(performance.now() - start);
   }
+  // A write outside a batch leaves its effects queued for a microtask, which
+  // this synchronous run never reaches: run them now, unmeasured. Left queued,
+  // the next operation's first flush ran every effect the earlier ones made
+  // (26,000 before the batch benchmarks), inside its warm-up.
+  flushSync();
 
   times.sort((a, b) => a - b);
   const p10 = Math.floor(times.length * 0.1);
@@ -36,10 +47,14 @@ function bench(name, fn, iterations = 10000) {
   const min = times[0];
   const max = times[times.length - 1];
   const p50 = times[Math.floor(times.length * 0.5)];
+  // The tail the trimmed mean leaves out: a change that slows one call in
+  // twenty shows here and in the untrimmed mean, not in opsPerSec.
+  const p95 = times[Math.floor(times.length * 0.95)];
   const p99 = times[Math.floor(times.length * 0.99)];
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
   const opsPerSec = Math.round(1000 / avg);
 
-  const result = { name, avg, min, max, p50, p99, opsPerSec, iterations, warmupIterations };
+  const result = { name, avg, mean, min, max, p50, p95, p99, opsPerSec, iterations, warmupIterations };
   results.push(result);
 
   const bar = '█'.repeat(Math.min(50, Math.round(opsPerSec / 5000)));
@@ -232,6 +247,48 @@ bench('renderToString() component tree', () => {
   );
 }, 500);
 
+// --- computed() against the engine's computed ---
+// docs/ASYNC.md quotes this pair. Each run of a computed made by computed()
+// (the root entry) checks what its function returned; the engine's computed,
+// which useMemo and stores use, does not. Each graph is built once and read by
+// one effect, and an iteration is one write flushed through it. The first
+// computed() installs the async core, so both sides run with it, as in an app
+// that calls computed(); it comes last so that nothing above runs with it.
+console.log('\n  computed() against the engine computed\n');
+const { computed: rootComputed } = await import('../packages/core/src/async.js');
+rootComputed(() => 0)();
+
+function wideGraph(make) {
+  const s = signal(0);
+  const nodes = Array.from({ length: 1000 }, (_, i) => make(() => s() + i));
+  effect(() => {
+    let sum = 0;
+    for (const c of nodes) sum += c();
+    globalThis.__benchSink = sum;
+  });
+  let n = 0;
+  return () => { s.set(++n); flushSync(); };
+}
+
+function chain(make) {
+  const s = signal(0);
+  let last = make(() => s());
+  for (let i = 1; i < 1000; i++) {
+    const prev = last;
+    last = make(() => prev() + 1);
+  }
+  effect(() => { globalThis.__benchSink = last(); });
+  let n = 0;
+  return () => { s.set(++n); flushSync(); };
+}
+
+for (const [shape, build] of [['wide graph of 1000', wideGraph], ['chain of 1000', chain]]) {
+  bench(`engine computed, ${shape}`, build(computed), 2000);
+  bench(`computed(), ${shape}`, build(rootComputed), 2000);
+  const [engine, root] = results.slice(-2);
+  if (only === null) console.log(`  ${''.padEnd(40)} computed() takes ${(root.avg / engine.avg).toFixed(2)}x the engine computed's time`);
+}
+
 // --- Summary ---
 console.log('\n  ' + '='.repeat(90));
 console.log('\n  Summary\n');
@@ -240,11 +297,15 @@ const total = results.reduce((sum, r) => sum + r.avg * r.iterations, 0);
 console.log(`  Total benchmark time: ${(total / 1000).toFixed(2)}s`);
 console.log(`  Tests: ${results.length}`);
 
-const fastest = results.reduce((best, r) => r.opsPerSec > best.opsPerSec ? r : best);
-const slowest = results.reduce((worst, r) => r.opsPerSec < worst.opsPerSec ? r : worst);
+// `--only` with a name no operation has measures nothing: the report has no
+// row for it, which the gate reports as a missing benchmark.
+if (results.length > 0) {
+  const fastest = results.reduce((best, r) => r.opsPerSec > best.opsPerSec ? r : best);
+  const slowest = results.reduce((worst, r) => r.opsPerSec < worst.opsPerSec ? r : worst);
 
-console.log(`  Fastest: ${fastest.name} (${fastest.opsPerSec.toLocaleString()} ops/s)`);
-console.log(`  Slowest: ${slowest.name} (${slowest.opsPerSec.toLocaleString()} ops/s)`);
+  console.log(`  Fastest: ${fastest.name} (${fastest.opsPerSec.toLocaleString()} ops/s)`);
+  console.log(`  Slowest: ${slowest.name} (${slowest.opsPerSec.toLocaleString()} ops/s)`);
+}
 console.log('');
 
 if (jsonPath) {
@@ -254,6 +315,7 @@ if (jsonPath) {
       generatedAt: new Date().toISOString(),
       node: process.version,
       platform: process.platform,
+      runtimeTier: __DEV__ ? 'development' : 'production',
       results,
     }, null, 2) + '\n'
   );

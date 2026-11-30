@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { renderToString } from 'what-framework/server';
 import { h } from 'what-framework';
 import * as esbuild from 'esbuild';
+import { checkLinks } from './scripts/check-links.mjs';
 import { catalogLlms, publicCatalog, publishedTemplates, validateCatalog } from './templates/catalog.mjs';
 import { learningFor, validateLearning } from './templates/learning.mjs';
 import { renderAgentGuide, renderGallery, renderStatusOverview, renderStatusReference } from './templates/render.mjs';
@@ -23,7 +24,7 @@ validateLearning(STARTERS);
 
 // ---------------------------------------------------------------------------
 // Version, read from the framework source of truth at BUILD time so the nav
-// badge / footer can never drift from the released package again (audit #5).
+// badge / footer cannot drift from the released package.
 // ---------------------------------------------------------------------------
 function readVersion() {
   const candidates = [
@@ -117,14 +118,12 @@ function extract(srcHtml) {
 // that loads the REAL What global (built to /what.global.js). The demo scripts
 // (which read window.What synchronously) then run on the real framework.
 //
-// This ran on `trailing` only, and non-globally, until 2026-08-12. A page whose
-// demo <script> sits inside <main> is in `layoutInner`, not `trailing`, so the
-// substitution never reached it: docs/learn/animation and docs/learn/accessibility
-// shipped their "Live Demo" running on a 15-line hand-written signal/effect
-// reimplementation while the two pages that happened to put the script after
-// </div> got the real framework. A docs site whose demos are not the product is
-// the one kind of drift nobody thinks to check for, so this now runs over both
-// regions and replaces every occurrence.
+// This runs over both regions (`layoutInner` and `trailing`) and replaces
+// every occurrence. A page whose demo <script> sits inside <main> is in
+// `layoutInner`, so a substitution over `trailing` alone would leave its "Live
+// Demo" running on a hand-written signal/effect reimplementation instead of the
+// real framework. A docs site whose demos are not the product is the one kind
+// of drift nobody thinks to check for.
 function useRealWhat(html) {
   return html.replace(
     /<script>(?:(?!<\/script>)[\s\S])*?window\.What\s*=(?:(?!<\/script>)[\s\S])*?<\/script>/g,
@@ -135,9 +134,9 @@ function useRealWhat(html) {
 // section base e.g. "/docs/learn"; rewrites links *within* that section + cross-section.
 function rewriteLinks(html, base) {
   return html
-    .replace(/href="\.\/([\w-]+)\.html"/g, (_, p) => `href="${base}/${p}"`)
+    .replace(/href="\.\/([\w-]+)\.html([?#][^"]*)?"/g, (_, p, suffix = '') => `href="${base}/${p}${suffix}"`)
     .replace(/href="\.\/"/g, `href="${base}"`)
-    .replace(/href="\.\.\/([a-z]+)\/([\w-]+)\.html"/g, (_, sec, p) => `href="/docs/${sec}/${p}"`)
+    .replace(/href="\.\.\/([a-z]+)\/([\w-]+)\.html([?#][^"]*)?"/g, (_, sec, p, suffix = '') => `href="/docs/${sec}/${p}${suffix}"`)
     .replace(/href="\.\.\/([a-z]+)\/"/g, (_, sec) => `href="/docs/${sec}"`)
     .replace(/href="\.\.\/"/g, `href="/docs"`);
 }
@@ -458,5 +457,7 @@ writeFileSync(
 );
 console.log('✓ 404 page');
 
+const links = checkLinks(DIST);
+console.log(`✓ ${links.checked} internal links checked across ${links.pages} HTML pages, LLM indexes and search`);
 console.log(`✓ assets copied`);
 console.log(`Build complete → ${DIST} (${total} pages)`);

@@ -4,6 +4,7 @@
   "description": "[DEPRECATED — use what-devtools-mcp instead] MCP Server for What Framework documentation and assistance",
   "type": "module",
   "main": "src/index.js",
+  "types": "src/index.d.ts",
   "bin": {
     "what-mcp": "./src/index.js"
   },
@@ -17,6 +18,9 @@
   ],
   "author": "ZVN DEV (https://zvndev.com)",
   "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0"
   },

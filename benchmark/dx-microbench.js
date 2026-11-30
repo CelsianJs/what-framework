@@ -14,6 +14,10 @@ import { useForm } from '../packages/core/src/form.js';
 const args = process.argv.slice(2);
 const jsonIndex = args.indexOf('--json');
 const jsonPath = jsonIndex >= 0 ? args[jsonIndex + 1] : null;
+// `--only <name>`: measure that operation alone, as the gate does
+// (benchmark/ab.mjs runInterleaved).
+const onlyIndex = args.indexOf('--only');
+const only = onlyIndex >= 0 ? args[onlyIndex + 1] : null;
 
 const dom = new JSDOM('<!DOCTYPE html><html><body><div id="app"></div></body></html>');
 global.window = dom.window;
@@ -33,6 +37,7 @@ if (!global.customElements) {
 const results = [];
 
 function bench(name, fn, iterations = 500) {
+  if (only !== null && name !== only) return;
   for (let i = 0; i < Math.min(50, Math.floor(iterations / 10)); i++) fn();
 
   const times = [];
@@ -52,7 +57,9 @@ function bench(name, fn, iterations = 500) {
   const entry = {
     name,
     avg,
+    mean: times.reduce((sum, t) => sum + t, 0) / times.length,
     p50: times[Math.floor(times.length * 0.5)],
+    p95: times[Math.floor(times.length * 0.95)],
     p99: times[Math.floor(times.length * 0.99)],
     opsPerSec,
     iterations,

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
-import { transformImports, fileToRoute } from '../src/cli.js';
+import { transformImports, fileToRoute, minifyJS } from '../src/cli.js';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
 const cli = resolve(repoRoot, 'packages/cli/src/cli.js');
@@ -165,9 +166,182 @@ test('what build emits a runnable artifact (runtime present, no bare imports)', 
     // Cross-package runtime imports must be relative, not bare.
     const router = readFileSync(join(cwd, 'dist/@what/router/index.js'), 'utf8');
     assert.match(router, /from '\.\.\/core\/index\.js'/);
+    // So is what-core's own #env import (package.json `imports`).
+    const reactive = readFileSync(join(cwd, 'dist/@what/core/reactive.js'), 'utf8');
+    assert.match(reactive, /from '\.\.\/core\/env\.js'/);
     // Minification must not eat URLs inside string literals.
     const dom = readFileSync(join(cwd, 'dist/@what/core/dom.js'), 'utf8');
     assert.match(dom, /http:\/\/www\.w3\.org\/2000\/svg/);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('what build hashes actual imports and leaves quoted examples unchanged', async () => {
+  const cwd = mkdtempDir('what-cli-syntax-hash-');
+  try {
+    mkdirSync(join(cwd, 'src'));
+    writeFileSync(join(cwd, 'package.json'), '{"type":"module"}');
+    const example = "import './locale-en.mjs'; import(\"what-framework\")";
+    const code = [
+      "export { label } from /* re-export */ './locale-en.mjs';",
+      "export * as all from './locale-en.mjs';",
+      'export const load = () => import(`./locale-\\x65n.mjs?lang=en#ready`);',
+      `export const example = ${JSON.stringify(example)};`,
+    ].join('\n');
+    const body = `const example = ${JSON.stringify(example)}; import(\`./locale-en.mjs\`);`;
+    const inert = '<script type="text/plain">import "./locale-en.mjs"; <<<</script>';
+    writeFileSync(join(cwd, 'src/entry.mjs'), code);
+    writeFileSync(join(cwd, 'src/locale-en.mjs'), "export const label = 'hello';");
+    writeFileSync(join(cwd, 'src/index.html'), `<script type="module">${body}</script>${inert}`);
+
+    const result = spawnSync(process.execPath, [cli, 'build'], { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const manifest = JSON.parse(readFileSync(join(cwd, 'dist/manifest.json'), 'utf8'));
+    const target = manifest['locale-en.mjs'];
+    assert.match(target, /^locale-en\.[\da-f]{8}\.mjs$/);
+    assert.ok(!existsSync(join(cwd, 'dist/locale-en.mjs')));
+    const entry = join(cwd, 'dist', manifest['entry.mjs']);
+    const built = await import(pathToFileURL(entry));
+    assert.equal(built.label, 'hello');
+    assert.equal(built.all.label, 'hello');
+    assert.equal((await built.load()).label, 'hello');
+    assert.equal(built.example, example);
+    assert.ok(readFileSync(entry, 'utf8').includes(`import(\`./${target}?lang=en#ready\`)`));
+
+    const html = readFileSync(join(cwd, 'dist/index.html'), 'utf8');
+    assert.equal(html, `<script type="module">${body.replace('`./locale-en.mjs`', '`./' + target + '`')}</script>${inert}`);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('what build tokenizes HTML and changes only executable script references', () => {
+  const cwd = mkdtempDir('what-cli-script-html-');
+  try {
+    mkdirSync(join(cwd, 'src'));
+    const invalid = '<script>not JavaScript at all</script>';
+    const inert = [
+      `<textarea>${invalid}</textarea>`,
+      `<div data-example="${invalid}" title=' src="./leaf.js"'></div>`,
+      `<!-- ${invalid} -->`,
+      `<title>${invalid}</title>`,
+      `<style>${invalid}</style>`,
+      `<xmp>${invalid}</xmp>`,
+      `<noscript>${invalid}</noscript>`,
+      `<template><div>${invalid}</div></template>`,
+      '<script type="text/template">{{ token }}</script>',
+      '<SCRIPT TYPE="application/json">{"code":"<<<"}</SCRIPT>',
+      '<script type="text/javascript; charset=utf-8">not JavaScript at all</script>',
+      '<script type=" module ">not JavaScript at all</script>',
+      '<script type=" 	">not JavaScript at all</script>',
+      '<script language="vbscript">not JavaScript at all</script>',
+      '<script nomodule>not JavaScript at all</script>',
+    ].join('\n');
+    const html = inert + '\n<SCRIPT TYPE="mOdUlE">import "./leaf.js";</SCRIPT>\n' +
+      '<script type="text/javascript1.5">import("./leaf.js");</script>\n' +
+      '<SCRIPT TYPE="modul&#101;" SRC=./leaf.js></SCRIPT>\n' +
+      '<svg><script><![CDATA[window.example = 1 < 2]]></script></svg>';
+    writeFileSync(join(cwd, 'src/leaf.js'), 'export const leaf = 1;');
+    writeFileSync(join(cwd, 'src/index.html'), html);
+    const result = spawnSync(process.execPath, [cli, 'build'], { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const manifest = JSON.parse(readFileSync(join(cwd, 'dist/manifest.json'), 'utf8'));
+    assert.match(manifest['leaf.js'], /^leaf\.[\da-f]{8}\.js$/);
+    assert.equal(readFileSync(join(cwd, 'dist/index.html'), 'utf8'),
+      inert + html.slice(inert.length).replaceAll('leaf.js', manifest['leaf.js']));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('what build reports an invalid executable inline script at its HTML location', () => {
+  const cwd = mkdtempDir('what-cli-script-error-');
+  try {
+    mkdirSync(join(cwd, 'src'));
+    writeFileSync(join(cwd, 'src/index.html'), '<!doctype html>\r\n<script type="module">\r\nconst = 0;\r\n</script>');
+    const result = spawnSync(process.execPath, [cli, 'build'], { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /what build: src\/index\.html:3:7: invalid inline script\. Unexpected token/);
+    assert.doesNotMatch(result.stderr, /@babel\/parser|at Parser/);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('what build hashes import.meta.url module targets in dependency order', async () => {
+  const cwd = mkdtempDir('what-cli-url-hash-');
+  try {
+    mkdirSync(join(cwd, 'src'));
+    writeFileSync(join(cwd, 'package.json'), '{"type":"module"}');
+    writeFileSync(join(cwd, 'src/main.js'), [
+      'export const worker = () => new Worker(new URL("worker.js?mode=dedicated#start", import.meta.url), { type: "module" });',
+      'export const shared = () => new SharedWorker(new URL("./worker.js", import.meta.url), { type: "module" });',
+      'export const service = () => navigator.serviceWorker.register(new URL("/worker.js", import.meta.url));',
+      'export const load = () => import(new URL(`./worker.js`, import.meta.url));',
+      'export const asset = new URL("icon.txt", import.meta.url);',
+      'export const external = new URL("https://example.invalid/worker.js", import.meta.url);',
+      'export const otherBase = new URL("worker.js", "https://example.invalid/");',
+    ].join('\n'));
+    writeFileSync(join(cwd, 'src/index.html'), '<script type="module">new URL("worker.js", import.meta.url);</script>');
+    writeFileSync(join(cwd, 'src/icon.txt'), 'icon');
+    const buildWithWorker = (value) => {
+      writeFileSync(join(cwd, 'src/worker.js'), `export default ${value};`);
+      const result = spawnSync(process.execPath, [cli, 'build'], { cwd, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      return JSON.parse(readFileSync(join(cwd, 'dist/manifest.json'), 'utf8'));
+    };
+    const first = buildWithWorker(1);
+    const manifest = buildWithWorker(2);
+    const target = manifest['worker.js'];
+    assert.match(target, /^worker\.[\da-f]{8}\.js$/);
+    assert.notEqual(target, first['worker.js']);
+    assert.notEqual(manifest['main.js'], first['main.js']);
+    const entry = join(cwd, 'dist', manifest['main.js']);
+    const code = readFileSync(entry, 'utf8');
+    assert.ok(code.includes(`"${target}?mode=dedicated#start"`));
+    assert.ok(code.includes(`"./${target}"`));
+    assert.ok(code.includes(`"/${target}"`));
+    assert.equal(readFileSync(join(cwd, 'dist/index.html'), 'utf8'),
+      `<script type="module">new URL("${target}", import.meta.url);</script>`);
+    const built = await import(pathToFileURL(entry));
+    assert.equal((await built.load()).default, 2);
+    assert.equal(readFileSync(built.asset, 'utf8'), 'icon');
+    assert.equal(built.external.href, 'https://example.invalid/worker.js');
+    assert.equal(built.otherBase.href, 'https://example.invalid/worker.js');
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('what build keeps one stable module instance when an import is computed', async () => {
+  const cwd = mkdtempDir('what-cli-computed-import-');
+  try {
+    mkdirSync(join(cwd, 'src'));
+    writeFileSync(join(cwd, 'package.json'), '{"type":"module"}');
+    writeFileSync(join(cwd, 'src/locale-en.js'), 'export const locale = {};');
+    writeFileSync(join(cwd, 'src/main.js'), 'export { locale } from "./locale-en.js";');
+    const runBuild = () => spawnSync(process.execPath, [cli, 'build'], { cwd, encoding: 'utf8' });
+    const first = runBuild();
+    assert.equal(first.status, 0, first.stderr || first.stdout);
+    const manifestFile = join(cwd, 'dist/manifest.json');
+    assert.ok(JSON.parse(readFileSync(manifestFile, 'utf8'))['locale-en.js']);
+
+    const computed = 'export const load = (lang) => import(`./locale-${lang}.js`);';
+    writeFileSync(join(cwd, 'src/main.js'), 'export { locale } from "./locale-en.js";\n' + computed);
+    const next = runBuild();
+    assert.equal(next.status, 0, next.stderr || next.stdout);
+    assert.match(next.stdout, /Skipped for app modules \(computed import\(\) in main\.js\)/);
+    assert.deepEqual(JSON.parse(readFileSync(manifestFile, 'utf8')), {});
+    const built = await import(pathToFileURL(join(cwd, 'dist/main.js')));
+    assert.equal((await built.load('en')).locale, built.locale);
+
+    writeFileSync(join(cwd, 'src/main.js'), 'export { locale } from "./locale-en.js";');
+    writeFileSync(join(cwd, 'src/index.html'), '<script>const load = path => import(path);</script>');
+    const inline = runBuild();
+    assert.equal(inline.status, 0, inline.stderr || inline.stdout);
+    assert.match(inline.stdout, /Skipped for app modules \(computed import\(\) in index\.html\)/);
+    assert.deepEqual(JSON.parse(readFileSync(manifestFile, 'utf8')), {});
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -215,13 +389,18 @@ test('what generate pre-renders pages to HTML', () => {
   const cwd = mkdtempDir('what-cli-generate-');
   try {
     mkdirSync(join(cwd, 'src/pages/blog'), { recursive: true });
+    // A page renders vnodes made by the framework's h(): an object shaped like
+    // one renders as text. The project has the framework installed, as an app
+    // does (the monorepo's copy, the one the CLI's server renders with).
+    mkdirSync(join(cwd, 'node_modules'));
+    symlinkSync(resolve(repoRoot, 'packages/what'), join(cwd, 'node_modules/what-framework'), 'dir');
     writeFileSync(
       join(cwd, 'src/pages/index.js'),
-      "export default function Home() {\n  return { tag: 'h1', props: {}, children: ['Hello SSG'] };\n}\n"
+      "import { h } from 'what-framework';\nexport default function Home() {\n  return h('h1', null, 'Hello SSG');\n}\n"
     );
     writeFileSync(
       join(cwd, 'src/pages/blog/[id].js'),
-      "export default function Post() {\n  return { tag: 'p', props: {}, children: ['Post'] };\n}\n"
+      "import { h } from 'what-framework';\nexport default function Post() {\n  return h('p', null, 'Post');\n}\n"
     );
 
     const result = spawnSync(process.execPath, [cli, 'generate'], { cwd, encoding: 'utf8' });
@@ -267,3 +446,15 @@ test('what --version prints the version and unknown commands fail', () => {
 function mkdtempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
 }
+
+test('minifyJS drops comments and indentation only outside strings, templates and regular expressions', () => {
+  assert.equal(minifyJS("const g = '/api/*'; // tail\nconst h = 'x */ y';"), "const g = '/api/*';\nconst h = 'x */ y';");
+  assert.equal(
+    minifyJS('const t = `a\n    indented\n\n  done ${ {a:1}.a } /* kept */`;\n   foo();'),
+    'const t = `a\n    indented\n\n  done ${ {a:1}.a } /* kept */`;\nfoo();',
+  );
+  assert.equal(minifyJS('const r = /[/*]+\\//g.test(s); const d = a / b / c;'), 'const r = /[/*]+\\//g.test(s); const d = a / b / c;');
+  assert.equal(minifyJS('  /* block\n comment */\n  return /ab*c/.test(x)\n'), 'return /ab*c/.test(x)');
+  assert.equal(minifyJS('const u = "http://x.y/*z"; let n = `${`inner ${1}`} end`;'), 'const u = "http://x.y/*z"; let n = `${`inner ${1}`} end`;');
+  assert.equal(minifyJS('a/* c */b; x /* y */ + z'), 'a b; x  + z');
+});

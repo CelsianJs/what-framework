@@ -1,13 +1,18 @@
 {
   "name": "what-react",
-  "version": "0.14.0",
-  "description": "React compatibility layer for What Framework — real React semantics (value hooks, re-renders, context) on a dedicated compat runtime",
+  "version": "0.15.0",
+  "description": "React compatibility layer for What Framework \u2014 real React semantics (value hooks, re-renders, context) on a dedicated compat runtime",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/hydrate-islands.js",
+    "./src/claim-islands.js",
+    "./src/class.js",
+    "./src/mixed-translate.js"
+  ],
   "main": "src/index.js",
   "types": "index.d.ts",
   "scripts": {
-    "test": "node --test 'test/*.test.js'"
+    "test": "node --test test/*.test.js"
   },
   "exports": {
     ".": {
@@ -20,6 +25,26 @@
       "import": "./src/dom.js",
       "default": "./src/dom.js"
     },
+    "./mixed": {
+      "types": "./mixed.d.ts",
+      "import": "./src/mixed-entry.js",
+      "default": "./src/mixed-entry.js"
+    },
+    "./hydrate-islands": {
+      "types": "./hydrate-islands.d.ts",
+      "import": "./src/hydrate-islands.js",
+      "default": "./src/hydrate-islands.js"
+    },
+    "./claim-islands": {
+      "types": "./claim-islands.d.ts",
+      "import": "./src/claim-islands.js",
+      "default": "./src/claim-islands.js"
+    },
+    "./class": {
+      "types": "./class.d.ts",
+      "import": "./src/class.js",
+      "default": "./src/class.js"
+    },
     "./jsx-runtime": {
       "types": "./jsx-runtime.d.ts",
       "import": "./src/jsx-runtime.js",
@@ -30,10 +55,35 @@
       "import": "./src/jsx-dev-runtime.js",
       "default": "./src/jsx-dev-runtime.js"
     },
+    "./compiler-runtime": {
+      "types": "./compiler-runtime.d.ts",
+      "import": "./src/compiler-runtime.js",
+      "default": "./src/compiler-runtime.js"
+    },
     "./vite": {
       "types": "./vite.d.ts",
       "import": "./src/vite-plugin.js",
       "default": "./src/vite-plugin.js"
+    },
+    "./dom/server": {
+      "types": "./dom-server.d.ts",
+      "import": "./src/dom-server.js",
+      "default": "./src/dom-server.js"
+    },
+    "./dom/static": {
+      "types": "./dom-static.d.ts",
+      "import": "./src/dom-static.js",
+      "default": "./src/dom-static.js"
+    },
+    "./reconciler": {
+      "types": "./reconciler.d.ts",
+      "import": "./src/reconciler.js",
+      "default": "./src/reconciler.js"
+    },
+    "./reconciler/constants": {
+      "types": "./reconciler-constants.d.ts",
+      "import": "./src/reconciler-constants.js",
+      "default": "./src/reconciler-constants.js"
     }
   },
   "files": [
@@ -42,7 +92,17 @@
     "dom.d.ts",
     "jsx-runtime.d.ts",
     "jsx-dev-runtime.d.ts",
-    "vite.d.ts"
+    "compiler-runtime.d.ts",
+    "vite.d.ts",
+    "mixed.d.ts",
+    "hydrate-islands.d.ts",
+    "claim-islands.d.ts",
+    "class.d.ts",
+    "MIXED.md",
+    "dom-server.d.ts",
+    "dom-static.d.ts",
+    "reconciler.d.ts",
+    "reconciler-constants.d.ts"
   ],
   "keywords": [
     "react",
@@ -53,10 +113,14 @@
     "compatibility"
   ],
   "peerDependencies": {
-    "what-core": "^0.14.0"
+    "what-core": "^0.15.0",
+    "@babel/core": "^7.23.0"
   },
   "author": "ZVN DEV (https://zvndev.com)",
   "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/CelsianJs/what-framework"
@@ -64,5 +128,10 @@
   "bugs": {
     "url": "https://github.com/CelsianJs/what-framework/issues"
   },
-  "homepage": "https://react.whatfw.com"
+  "homepage": "https://react.whatfw.com",
+  "peerDependenciesMeta": {
+    "@babel/core": {
+      "optional": true
+    }
+  }
 }
