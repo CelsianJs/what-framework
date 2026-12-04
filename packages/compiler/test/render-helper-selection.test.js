@@ -236,6 +236,7 @@ describe('the leaf call for a module whose every component is a plain function',
     ['an exported arrow function', 'export const App = () => <p />; export const x = <App />;'],
     ['a function expression', 'const App = function () { return <p />; }; mount(<App />, "#app");'],
     ['a component of what-framework', 'import { Portal } from "what-framework"; export const x = <Portal />;'],
+    ['a renamed router component', 'import { Link as Nav } from "what-framework/router"; export const x = <Nav href="/" />;'],
     ['an island (what-framework\'s _$Island)', 'export const x = <Counter client:idle start={1} />;'],
     ['a function used in a branch\'s element and again after it', 'function Icon() { return <i />; } function A(p) { return <p>{p.on ? <a><Icon /></a> : null}</p>; } mount(<div><A /><b><Icon /></b></div>, "#app");'],
   ]) {
@@ -251,6 +252,9 @@ describe('the leaf call for a module whose every component is a plain function',
 
   for (const [what, source] of [
     ['an imported component', 'import Other from "./other.js"; export const x = <Other />;'],
+    ['a named import through an app barrel', 'import { Link } from "./barrel.js"; export const x = <Link />;'],
+    ['a framework name whose export is not a component', 'import { WhatError } from "what-framework"; export const x = <WhatError />;'],
+    ['an assignment to a framework import', 'import { Link } from "what-router"; Link = other; export const x = <Link />;'],
     ['an exported function', 'export function App() { return <p />; } mount(<App />, "#app");'],
     ['a function passed on as a value', 'function App() { return <p />; } register(App); mount(<App />, "#app");'],
     ['a function whose prototype the module writes', 'function Legacy() {} Legacy.prototype.render = () => null; export const x = <Legacy />;'],
