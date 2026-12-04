@@ -471,7 +471,10 @@ export function createRequestHandler(options = {}) {
     const matched = matchRoute(pathname, routes);
     if (!matched) {
       const html = notFound ? notFound() : '<!DOCTYPE html><html><body><h1>404 — Not Found</h1></body></html>';
-      return new Response(html, { status: 404, headers: responseHeaders(HTML_HEADERS, csrfHeaders) });
+      return new Response(html, {
+        status: 404,
+        headers: responseHeaders(HTML_HEADERS, csrfHeaders, csrfHeaders ? NO_STORE : null),
+      });
     }
 
     const { route, params } = matched;
