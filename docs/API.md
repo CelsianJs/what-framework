@@ -907,8 +907,34 @@ formState.error('email')?.message; // optional field accessor
 
 ### `ErrorMessage`
 
+Pass the same `formState` and field name to a bound control and
+`ErrorMessage`. When validation fails, the control gets
+`aria-invalid="true"` and its `aria-describedby` includes the message id
+alongside any existing help text. The control keeps the id you use for its
+label. Use `shouldFocusError: true` to focus the first focusable invalid
+control in DOM order when `handleSubmit` handles the form's submit event.
+
 ```jsx
-<ErrorMessage name="email" formState={formState} />
+const { register, handleSubmit, formState } = useForm({
+  resolver: simpleResolver({ email: [rules.required('Enter your email')] }),
+  shouldFocusError: true,
+});
+
+<form onSubmit={handleSubmit(save)} noValidate>
+  <label htmlFor="contact-email">Email</label>
+  <Input id="contact-email" name="email" type="email" register={register} formState={formState} />
+  <ErrorMessage name="email" formState={formState} />
+  <button type="submit">Save</button>
+</form>
+```
+
+If you supply a message id, pass it as `id` on `ErrorMessage` and
+`errorId` on the field. If you use a custom `render` callback, put
+that id on the element the callback returns.
+
+```jsx
+<Input name="email" register={register} formState={formState} errorId="email-error" />
+<ErrorMessage name="email" formState={formState} id="email-error" />
 ```
 
 Compatibility input is supported:
