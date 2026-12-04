@@ -26,6 +26,11 @@ It is used two ways:
 npm install what-react what-core
 ```
 
+`React.version` and the named `version` export from `what-react` report
+`18.3.1`. The compatibility layer also implements React 19 APIs covered by
+the matrix below. Packages that check for a React 19 runtime version can
+still reject it.
+
 ```js
 // vite.config.js
 import { defineConfig } from 'vite';
@@ -59,7 +64,19 @@ what-react in the page and in a server render:
 - **Server render (`vite build --ssr`, a dev server's `ssrLoadModule`).**
   what-react and the React packages are bundled into the server's modules
   (Vite's `ssr.noExternal`); the rules are in MIXED.md, "What a server
-  render bundles". Only mixed mode renders on the server.
+  render bundles". In full compat, render with `react-dom/server` and
+  hydrate with `hydrateRoot` from `react-dom/client`. In mixed mode, render
+  the document and its React islands with What's native server renderer.
+
+### Server rendering without the Vite plugin
+
+In Node or another environment without the plugin's aliases, import directly
+from the published `what-react` subpaths.
+
+- `what-react/dom/server` provides string and stream rendering. With the
+  plugin, import `react-dom/server` or its browser, Node, or edge variant.
+- `what-react/dom/static` provides `prerender`, which waits for Suspense and
+  returns a `prelude` stream. With the plugin, import `react-dom/static`.
 
 It also adds `import 'what-react/class'` to every module whose code has the
 name `isReactComponent` in it (any spelling of the marker; the name in a
@@ -329,9 +346,7 @@ React bindings, and everything else not in the tables above.
 
 | What | Why |
 |---|---|
-| React Server Components and packages that need them (`server-only`, the Next.js app router) | what-react is a client runtime. |
-| `react-dom/server` | String and stream rendering from `what-react/dom/server`. The aliases include `server.browser`, `server.node` and `server.edge`. |
-| `react-dom/static` | `prerender` from `what-react/dom/static` waits for Suspense and returns a `prelude` stream. |
+| React Server Components and packages that need them (`server-only`, the Next.js app router) | what-react supports HTML server rendering and client hydration. React Server Components require a separate protocol and runtime. |
 | Packages that read React's internals (`__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE`, fibers on DOM nodes, React DevTools hooks) | There are no fibers on DOM nodes and no DevTools hooks. The React 18 internals object exists with empty dispatchers only. A renderer's context bridge reads a fiber view (Custom renderers, below). |
 | react-konva 19 | It checks `React.version` for 19.3 and refuses the 18.3.1 what-react reports, before it renders. |
 
