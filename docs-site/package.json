@@ -9,6 +9,8 @@
     "test:templates": "node --test templates/test/*.test.mjs",
     "test:templates:ui": "node templates/test/ui.mjs",
     "smoke:templates": "node templates/test/smoke.mjs",
+    "test:search": "node --test search/test/*.test.mjs",
+    "test:search:ui": "node search/test/ui.mjs",
     "prebuild": "npm run -s check",
     "build": "node build.mjs",
     "preview": "node build.mjs && npx --yes serve dist -l 4178"
