@@ -122,7 +122,11 @@ function applyWebHeaders(res, webRes, normalized) {
   });
   // Preserve every response cookie and any that earlier middleware set.
   const cookies = webRes.headers.getSetCookie();
-  if (cookies.length) res.appendHeader('set-cookie', cookies);
+  if (cookies.length) {
+    const staged = res.getHeader('set-cookie');
+    // appendHeader mutates an existing array, which middleware may reuse.
+    res.setHeader('set-cookie', staged === undefined ? cookies : [].concat(staged, cookies));
+  }
 }
 
 // Streams the body as it is produced. Wait for a first chunk (or a successful

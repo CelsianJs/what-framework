@@ -254,3 +254,33 @@ test('normalized Fetch successes clear staged coding and match HEAD metadata to 
     }
   }
 });
+
+test('forwarding cookies keeps field order without modifying middleware headers', async (t) => {
+  const cases = [
+    [undefined, []],
+    ['defaults=1', ['defaults=1']],
+    [['defaults=1', 'policy=2'], ['defaults=1', 'policy=2']],
+    [Object.freeze(['defaults=1', 'policy=2']), ['defaults=1', 'policy=2']],
+  ];
+  const listener = toNodeListener((req) => {
+    const name = new URL(req.url).pathname.split('/').at(-1);
+    return new Response('ok', {
+      headers: [['set-cookie', `${name}=1`], ['set-cookie', `${name}-extra=2`]],
+    });
+  });
+  const served = await listen(t, (req, res) => {
+    const i = Number(req.url.split('/')[1]);
+    const [staged] = cases[i];
+    if (staged !== undefined) res.setHeader('set-cookie', staged);
+    listener(req, res);
+  });
+  for (const [i, [staged, expected]] of cases.entries()) {
+    for (const name of ['first', 'second']) {
+      const response = await fetch(`${served}/${i}/${name}`);
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.headers.getSetCookie(), [...expected, `${name}=1`, `${name}-extra=2`]);
+      assert.equal(await response.text(), 'ok');
+      if (Array.isArray(staged)) assert.deepEqual(staged, expected);
+    }
+  }
+});
