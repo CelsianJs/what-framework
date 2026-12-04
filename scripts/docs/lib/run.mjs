@@ -183,7 +183,8 @@ export class SnippetRunner {
         child.kill('SIGKILL');
         answer = answer || { timedOut: true };
       }, this.timeout);
-      child.on('exit', (code, signal) => {
+      // The exit event can arrive before the IPC result and stderr are drained.
+      child.on('close', (code, signal) => {
         clearTimeout(timer);
         resolve(answer || { crashed: `runner exited (${signal || code}) without reporting${stderr ? `: ${stderr.trim().split('\n').slice(-5).join('\n')}` : ''}` });
       });
