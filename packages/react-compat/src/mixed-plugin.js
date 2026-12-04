@@ -1111,7 +1111,7 @@ export function mixedJsx(options = {}) {
       const t = babel.types;
 
       const reactFile = await c.fileIsReact(file, code);
-      kinds.set(file, reactFile);
+      kinds.set(file, reactFile === true);
       translatedIn.delete(file);
       // TypeScript knows one thing about a file's JSX: the tsconfig's
       // jsxImportSource (What's, for native files) or the file's own pragma.
@@ -1271,15 +1271,16 @@ export function mixedJsx(options = {}) {
     },
 
     async handleHotUpdate({ file, server }) {
-      if (!signatures.has(file) || classifier === null) return;
+      const c = classifier;
+      if (!signatures.has(file) || c === null) return;
       let code;
       try { code = fs.readFileSync(file, 'utf8'); } catch { return; }
-      classifier.invalidate(file);
+      c.invalidate(file);
       // Code that does not parse: the compile reports it (Vite's overlay),
       // and what the file is stays what it was until it parses again.
-      if (classifier.parseFile(file, code) === null) return;
+      if (c.parseFile(file, code) === null) return;
       const prev = signatures.get(file);
-      const next = classifier.signature(file, code);
+      const next = c.signature(file, code);
       // Adding or removing a call to an already-imported React hook can
       // switch the file's runtime even when the signature is unchanged.
       const previousKind = kinds.get(file);
@@ -1287,11 +1288,11 @@ export function mixedJsx(options = {}) {
       const environment = server.environments?.client;
       const container = environment?.pluginContainer ?? server.pluginContainer;
       const resolveImport = importResolver({ environment }, container.resolveId.bind(container));
-      const reactFile = await resolving.run(resolveImport, () => classifier.fileIsReact(file, code));
+      const reactFile = (await resolving.run(resolveImport, () => c.fileIsReact(file, code))) === true;
       const kindChanged = reactFile !== previousKind;
       let translationChanged = false;
       if (!kindChanged && previousTranslation !== undefined) {
-        const { names } = await classifier.translation(file, code);
+        const { names } = await c.translation(file, code);
         translationChanged = [...names].sort().join(',') !== previousTranslation;
       }
       signatures.set(file, next);
