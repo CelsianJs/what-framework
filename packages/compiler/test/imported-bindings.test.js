@@ -61,6 +61,15 @@ export const refObj = { current: null };
 export default '/default';
 `;
 writeFileSync(path.join(tmpDir, 'links.js'), LINKS);
+writeFileSync(path.join(tmpDir, 'live-components.js'), `
+import { h } from ${q(CORE_INDEX)};
+export let View = () => h('b', {}, 'function');
+export function useClass() {
+  View = class { render() { return h('i', {}, 'class'); } };
+}
+export function useTag() { View = 'section'; }
+`);
+writeFileSync(path.join(tmpDir, 'component-barrel.js'), "export { View as Link, useClass, useTag } from './live-components.js';\n");
 
 function compile(source) {
   return transformSync(source, {
@@ -233,6 +242,24 @@ describe('an imported binding as a child', () => {
     flushSync();
     assert.equal(html(), '<p>/docs|3|/z</p>');
   });
+});
+
+it('reads the current component through a live re-export on each build', async () => {
+  const source = `
+    import { Link, useClass, useTag } from './component-barrel.js';
+    export { useClass, useTag };
+    export const build = () => <Link />;
+  `;
+  const { mod, host, html } = await mountSource(source);
+  assert.equal(html(), '<b>function</b>');
+  mod.useClass();
+  host.replaceChildren(mod.build());
+  flushSync();
+  assert.equal(html(), '<i>class</i>');
+  mod.useTag();
+  host.replaceChildren(mod.build());
+  flushSync();
+  assert.equal(html(), '<section></section>');
 });
 
 describe('a `when` condition the compiler cannot prove is a signal', () => {

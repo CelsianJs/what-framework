@@ -2018,7 +2018,7 @@ export function mayBuildTag(scope, name, seen = new Set()) {
   const binding = scope.getBinding(name.name);
   if (!binding || !binding.constant) return true;
   const node = binding.path.node;
-  if (binding.kind === 'module') return !(t.isImportSpecifier(node) && FRAMEWORK_SOURCES.has(binding.path.parent.source.value));
+  if (binding.kind === 'module') return !isFrameworkComponentImport(binding);
   const fn = t.isFunctionDeclaration(node) ? binding.path : t.isVariableDeclarator(node) && t.isFunction(node.init) ? binding.path.get('init') : null;
   if (fn === null) return true;
   if (seen.has(fn.node)) return false;
@@ -3220,9 +3220,24 @@ function renderExport(name, state) {
   return state.classComponents ? '_$createLeaf' : '_$createFn';
 }
 
-// The components of what-framework itself, which are functions: its root
-// entry's, and its router's.
-const FRAMEWORK_SOURCES = new Set(['what-framework', 'what-core', 'what-framework/router', 'what-router']);
+// Public framework components whose function kind is part of the runtime
+// contract. App imports and re-exports can be live bindings of any kind.
+const CORE_COMPONENTS = new Set(['ErrorBoundary', 'For', 'Head', 'Match', 'Portal', 'Show', 'Suspense', 'Switch']);
+const ROUTER_COMPONENTS = new Set(['FileRouter', 'Link', 'NavLink', 'Outlet', 'Redirect', 'Router']);
+const FRAMEWORK_COMPONENTS = new Map([
+  ['what-framework', CORE_COMPONENTS],
+  ['what-core', CORE_COMPONENTS],
+  ['what-framework/router', ROUTER_COMPONENTS],
+  ['what-router', ROUTER_COMPONENTS],
+]);
+
+function isFrameworkComponentImport(binding) {
+  const { node, parent } = binding.path;
+  if (!t.isImportSpecifier(node) || !t.isImportDeclaration(parent)) return false;
+  const { imported } = node;
+  const name = t.isIdentifier(imported) ? imported.name : imported.value;
+  return binding.constantViolations.length === 0 && FRAMEWORK_COMPONENTS.get(parent.source.value)?.has(name) === true;
+}
 
 // Whether the component a JSX tag names is a plain function, which a class
 // component (a prototype with render() or isReactComponent, render.js
@@ -3230,16 +3245,16 @@ const FRAMEWORK_SOURCES = new Set(['what-framework', 'what-core', 'what-framewor
 // (the bridge would construct it, which throws for an arrow, whatever its
 // prototype holds), a function the module defines, does not export and uses
 // only in JSX (so nothing can give its prototype a render()), and a component
-// imported from what-framework. In every case the binding is never
-// reassigned.
+// imported directly from What. Local bindings must be constant. Babel's
+// constant flag for imports describes live exports, so known framework
+// functions use the export's contract instead.
 function isPlainFunctionComponent(scope, name, marks) {
   if (!t.isJSXIdentifier(name) || scope == null) return false;
   const binding = scope.getBinding(name.name);
-  if (!binding || !binding.constant) return false;
+  if (!binding) return false;
+  if (binding.kind === 'module') return isFrameworkComponentImport(binding);
+  if (!binding.constant) return false;
   const decl = binding.path;
-  if (binding.kind === 'module') {
-    return t.isImportSpecifier(decl.node) && FRAMEWORK_SOURCES.has(decl.parent.source.value);
-  }
   // A call of what-react translate mode's marks (babel-plugin.js
   // TRANSLATED_MARKS) on the function: `_$translated(function Row() {…})`,
   // `_$translated(App)`, `_$inReact(App)`.
