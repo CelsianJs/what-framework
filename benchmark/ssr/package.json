@@ -13,7 +13,8 @@
     "bench": "node build.mjs && node bench.mjs",
     "bench:quick": "node build.mjs && node bench.mjs --quick",
     "bench:hydrate": "node hydrate.mjs",
-    "bench:hydrate:quick": "node hydrate.mjs --quick"
+    "bench:hydrate:quick": "node hydrate.mjs --quick",
+    "check:hydrate": "node hydrate-check.mjs"
   },
   "devDependencies": {
     "@babel/core": "7.29.13",
