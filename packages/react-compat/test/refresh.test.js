@@ -691,7 +691,7 @@ test('an edit whose module throws as it runs: the next save that runs is checked
 // The mixed plugin's hot updates
 // ---------------------------------------------------------------------------
 
-test('mixed mode: a React file that imports another hook stays a React file and takes the edit as a hot update', async () => {
+test('mixed mode: a React file takes same-kind edits as hot updates and invalidates importers when it becomes native', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'what-refresh-mixed-'));
   const file = path.join(root, 'src/Counter.jsx');
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -702,20 +702,24 @@ test('mixed mode: a React file that imports another hook stays a React file and 
   const ctx = { resolve: async () => null, environment: null };
   const out = await plugin.transform.call(ctx, fs.readFileSync(file, 'utf8'), file, {});
   assert.match(out.code, /_refresh\.register\(Counter, "src\/Counter\.jsx Counter"\)/, 'the dev server adds Fast Refresh to a React file');
-  const sent = [];
-  const server = { ws: { send: (message) => sent.push(message) } };
+  const events = [];
+  const server = {
+    pluginContainer: { resolveId: ctx.resolve },
+    moduleGraph: { invalidateAll: () => events.push('invalidate') },
+    ws: { send: (message) => events.push(message) },
+  };
 
   write("import { useState, useReducer } from 'react';\nexport function Counter() { const [n] = useState(0); useReducer((s) => s, 0); return <b>{n}</b>; }\n");
-  assert.equal(await plugin.handleHotUpdate({ file, server }), undefined);
-  assert.deepEqual(sent, [], 'no reload');
+  assert.equal(await plugin.handleHotUpdate({ file, modules: [], server }), undefined);
+  assert.deepEqual(events, [], 'no reload or invalidation');
 
   write("import { useState } from 'react';\nexport function Counter() { return <b>{</b>; }\n");
-  assert.equal(await plugin.handleHotUpdate({ file, server }), undefined, 'code that does not parse is left to the compile, which reports it');
-  assert.deepEqual(sent, [], 'no reload for a syntax error');
+  assert.equal(await plugin.handleHotUpdate({ file, modules: [], server }), undefined, 'code that does not parse is left to the compile, which reports it');
+  assert.deepEqual(events, [], 'no reload for a syntax error');
 
   write("export function Counter() { return <b>native now</b>; }\n");
-  assert.deepEqual(await plugin.handleHotUpdate({ file, server }), []);
-  assert.deepEqual(sent, [{ type: 'full-reload' }], 'a React file that becomes native reloads the page');
+  assert.deepEqual(await plugin.handleHotUpdate({ file, modules: [], server }), []);
+  assert.deepEqual(events, ['invalidate', { type: 'full-reload' }], 'invalidate before reloading the page');
 
   const ssr = await plugin.transform.call(ctx, "import { useState } from 'react';\nexport function Counter() { return <b />; }\n", file, { ssr: true });
   assert.doesNotMatch(ssr.code, /_refresh/, 'a server transform has none');
