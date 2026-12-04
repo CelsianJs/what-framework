@@ -928,16 +928,28 @@ const { register, handleSubmit, formState } = useForm({
 </form>
 ```
 
-If you supply a message id, pass it as `id` on `ErrorMessage` and
-`errorId` on the field. If you use a custom `render` callback, put
-that id on the element the callback returns.
+A custom `render` callback receives `message`, `type`, and `id`. Set
+that `id` on the returned element so the field's description resolves.
+With a shared `formState`, the callback receives the generated ID.
 
 ```jsx
-<Input name="email" register={register} formState={formState} errorId="email-error" />
-<ErrorMessage name="email" formState={formState} id="email-error" />
+<ErrorMessage name="email" formState={formState}
+  render={({ id, message }) => <p id={id} role="alert">{message}</p>} />
 ```
 
-Compatibility input is supported:
+To use your own ID, pass it as `id` on `ErrorMessage` and `errorId` on
+the field. The callback receives the ID you supplied.
+
+```jsx
+<>
+  <Input name="email" register={register} formState={formState} errorId="email-error" />
+  <ErrorMessage name="email" formState={formState} id="email-error"
+    render={({ id, message }) => <p id={id} role="alert">{message}</p>} />
+</>
+```
+
+Compatibility input is supported. The callback receives an undefined
+ID when you use the `errors` prop alone:
 
 ```jsx
 <ErrorMessage name="email" errors={() => legacyErrors} />

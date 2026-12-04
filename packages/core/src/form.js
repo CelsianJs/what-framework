@@ -1399,10 +1399,11 @@ export function ErrorMessage(props) {
     const error = fieldError(formState, name, errors);
     if (!error) return null;
 
+    const resolvedId = id ?? errorMessageId(formState, name);
     if (render) {
-      return render({ message: error.message, type: error.type });
+      return render({ message: error.message, type: error.type, id: resolvedId });
     }
 
-    return h('span', { id: id ?? errorMessageId(formState, name), class: 'what-error', role: 'alert' }, error.message);
+    return h('span', { id: resolvedId, class: 'what-error', role: 'alert' }, error.message);
   };
 }

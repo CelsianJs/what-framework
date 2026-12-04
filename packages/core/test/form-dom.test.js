@@ -130,6 +130,7 @@ describe('form DOM integration', () => {
 
   it('associates live errors and focuses the first usable invalid field of the submitted form', async () => {
     const container = getContainer();
+    const renderError = ({ id, message, type }) => h('p', { id, role: 'alert', 'data-type': type }, message);
     function ContactForm({ id }) {
       const { register, handleSubmit, formState } = useForm({
         shouldFocusError: true,
@@ -145,9 +146,9 @@ describe('form DOM integration', () => {
         h('label', { for: id + '-email' }, 'Email'),
         h(Input, { name: 'email', id: id + '-email', register, formState, 'aria-describedby': id + '-hint' }),
         h('p', { id: id + '-hint' }, 'Use your work address'),
-        h(ErrorMessage, { name: 'email', formState }),
+        h(ErrorMessage, { name: 'email', formState, render: renderError }),
         h(Input, { name: 'name', register, formState, errorId: id + '-custom' }),
-        h(ErrorMessage, { name: 'name', formState, id: id + '-custom' }),
+        h(ErrorMessage, { name: 'name', formState, id: id + '-custom', render: renderError }),
         h('button', { type: 'submit' }, 'Save'),
       );
     }
@@ -164,8 +165,11 @@ describe('form DOM integration', () => {
     const [hint, error] = email.getAttribute('aria-describedby').split(' ');
     assert.equal(hint, 'second-hint');
     assert.equal(document.getElementById(error).textContent, 'Email required');
-    assert.equal(document.querySelector('#second input[name="name"]').getAttribute('aria-describedby'), 'second-custom');
-    assert.equal(document.getElementById('second-custom').textContent, 'Name required');
+    assert.equal(document.getElementById(error).localName, 'p');
+    const explicit = document.querySelector('#second input[name="name"]').getAttribute('aria-describedby');
+    assert.equal(explicit, 'second-custom');
+    assert.equal(document.getElementById(explicit).textContent, 'Name required');
+    assert.equal(document.getElementById(explicit).localName, 'p');
     assert.equal(document.getElementById('first-email').getAttribute('aria-invalid'), null);
 
     email.value = 'ada@example.com';

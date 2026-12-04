@@ -224,5 +224,6 @@ export function ErrorMessage(props: {
   id?: string;
   formState?: FormState;
   errors?: Record<string, FieldError> | (() => Record<string, FieldError>);
-  render?: (args: { message?: string; type?: string }) => VNodeChild;
+  /** Apply the resolved id to the element you return so the field can describe it. */
+  render?: (args: { message?: string; type?: string; id?: string }) => VNodeChild;
 }): () => VNodeChild;
