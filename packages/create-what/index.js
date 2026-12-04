@@ -486,9 +486,9 @@ function App() {
       <p>Compiler-first JSX, fine-grained signals.</p>
 
       <section className="counter">
-        <button onClick={() => count(c => c - 1)}>-</button>
-        <output>{count()}</output>
-        <button onClick={() => count(c => c + 1)}>+</button>
+        <button type="button" aria-label="Decrease count" onClick={() => count(c => c - 1)}>-</button>
+        <output aria-live="polite" aria-atomic="true">{count()}</output>
+        <button type="button" aria-label="Increase count" onClick={() => count(c => c + 1)}>+</button>
       </section>
     </main>
   );
@@ -513,13 +513,17 @@ function App() {
         <section className="mt-6 inline-flex items-center gap-3">
           <button
             className="w-9 h-9 rounded-lg border border-slate-300 bg-white text-slate-900 hover:border-blue-600 cursor-pointer"
+            type="button"
+            aria-label="Decrease count"
             onClick={() => count(c => c - 1)}
           >
             -
           </button>
-          <output className="min-w-[2ch] text-center font-bold">{count()}</output>
+          <output aria-live="polite" aria-atomic="true" className="min-w-[2ch] text-center font-bold">{count()}</output>
           <button
             className="w-9 h-9 rounded-lg border border-slate-300 bg-white text-slate-900 hover:border-blue-600 cursor-pointer"
+            type="button"
+            aria-label="Increase count"
             onClick={() => count(c => c + 1)}
           >
             +
@@ -598,9 +602,9 @@ function App() {
         <p {...stylex.props(styles.subtitle)}>Compiler-first JSX + StyleX.</p>
 
         <section {...stylex.props(styles.counter)}>
-          <button {...stylex.props(styles.button)} onClick={() => count(c => c - 1)}>-</button>
-          <output {...stylex.props(styles.output)}>{count()}</output>
-          <button {...stylex.props(styles.button)} onClick={() => count(c => c + 1)}>+</button>
+          <button {...stylex.props(styles.button)} type="button" aria-label="Decrease count" onClick={() => count(c => c - 1)}>-</button>
+          <output aria-live="polite" aria-atomic="true" {...stylex.props(styles.output)}>{count()}</output>
+          <button {...stylex.props(styles.button)} type="button" aria-label="Increase count" onClick={() => count(c => c + 1)}>+</button>
         </section>
       </div>
     </main>
