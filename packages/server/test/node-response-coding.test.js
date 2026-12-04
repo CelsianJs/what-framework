@@ -72,8 +72,8 @@ test('Node listener writes headers for the bytes it forwards', async (t) => {
 
   for (const response of [await fetch(served + '/gzip', { method: 'HEAD' }), await fetch(served + '/unchanged')]) {
     assert.equal(response.body, null);
-    assert.equal(response.headers.get('content-encoding'), 'gzip');
-    assert.equal(response.headers.get('content-length'), String(gzip.length));
+    assert.equal(response.headers.get('content-encoding'), null);
+    assert.equal(response.headers.get('content-length'), null);
     assert.deepEqual(response.headers.getSetCookie(), cookies);
   }
 });
@@ -105,6 +105,10 @@ test('decoded metadata describes the bytes sent and valid ranges pass through', 
   });
   const served = await listen(t, toNodeListener((req) => {
     const { pathname } = new URL(req.url);
+    if (pathname === '/authored-conditional') return new Response(null, {
+      status: req.method === 'HEAD' ? 200 : 304,
+      headers: { ...codedMetadata, 'content-length': String(gzip.length) },
+    });
     if (pathname === '/authored-range') return new Response(gzip, {
       status: 206,
       headers: { ...codedMetadata, 'content-range': range, 'content-length': String(gzip.length) },
@@ -143,7 +147,72 @@ test('decoded metadata describes the bytes sent and valid ranges pass through', 
   assert.equal(unchanged.status, 304);
   for (const response of [head, unchanged]) {
     assert.equal(response.body, null);
+    for (const name of [...Object.keys(codedMetadata), 'content-length']) assert.equal(response.headers.get(name), null, name);
+  }
+  const authoredHead = await fetch(served + '/authored-conditional', { method: 'HEAD' });
+  const authoredUnchanged = await fetch(served + '/authored-conditional');
+  for (const response of [authoredHead, authoredUnchanged]) {
+    assert.equal(response.body, null);
     assert.equal(response.headers.get('content-length'), String(gzip.length));
     for (const [name, value] of Object.entries(codedMetadata)) assert.equal(response.headers.get(name), value, name);
   }
+});
+
+test('a failed first read commits a clean error and an empty stream keeps its headers', async (t) => {
+  const listener = toNodeListener((req) => {
+    if (new URL(req.url).pathname === '/empty') {
+      return new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(new Uint8Array(0));
+        controller.close();
+      } }), {
+        headers: { 'content-length': '0', 'set-cookie': 'empty=1' },
+      });
+    }
+    return new Response(new ReadableStream({
+      pull() { throw new Error('ordinary upstream read failed'); },
+    }), {
+      headers: {
+        'content-length': '100',
+        'content-encoding': 'gzip',
+        'cache-control': 'public, max-age=600',
+        etag: '"success"',
+        'set-cookie': 'upstream=1',
+      },
+    });
+  });
+  const served = await listen(t, (req, res) => {
+    res.setHeader('x-middleware', 'kept');
+    res.setHeader('set-cookie', 'middleware=1');
+    listener(req, res);
+  });
+
+  const error = await fetch(served + '/error');
+  assert.equal(error.status, 500);
+  assert.equal(error.headers.get('content-encoding'), null);
+  assert.equal(error.headers.get('etag'), null);
+  assert.equal(error.headers.get('cache-control'), 'no-store');
+  assert.equal(error.headers.get('x-middleware'), 'kept');
+  assert.deepEqual(error.headers.getSetCookie(), ['middleware=1']);
+  const html = await error.text();
+  assert.match(html, /500/);
+  assert.equal(error.headers.get('content-length'), String(Buffer.byteLength(html)));
+
+  const empty = await fetch(served + '/empty');
+  assert.equal(empty.status, 200);
+  assert.equal(empty.headers.get('content-length'), '0');
+  assert.equal(empty.headers.get('x-middleware'), 'kept');
+  assert.deepEqual(empty.headers.getSetCookie(), ['middleware=1', 'empty=1']);
+  assert.equal(await empty.text(), '');
+});
+
+test('HEAD cancels a handler body without waiting for a first chunk', { timeout: 5000 }, async (t) => {
+  let cancelled = false;
+  const served = await listen(t, toNodeListener(() => new Response(new ReadableStream({
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 }), { headers: { 'content-length': '50' } })));
+  const res = await fetch(served, { method: 'HEAD' });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-length'), '50');
+  assert.equal(res.body, null);
+  assert.equal(cancelled, true);
 });

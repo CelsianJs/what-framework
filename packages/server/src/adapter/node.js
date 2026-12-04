@@ -83,8 +83,8 @@ function drained(res) {
 
 // Node's bundled fetch decodes supported content codings but exposes the
 // origin headers. Constructed Responses (type "default") carry the bytes
-// their caller supplied. Keep the original headers for a bodyless response
-// and when fetch leaves an unsupported coding chain intact.
+// and headers their caller supplied. Fetch leaves unsupported coding chains
+// intact.
 const fetchDecoders = new Set(['gzip', 'x-gzip', 'deflate', 'br']);
 // Undici added its fetch Zstandard decoder in 7.11. Node 22's bundled
 // Undici 6 still passes those bytes through even when node:zlib has Zstd.
@@ -93,8 +93,8 @@ if (typeof zlib.createZstdDecompress === 'function' && (undiciMajor > 7 || (undi
   fetchDecoders.add('zstd');
 }
 
-function hasDecodedFetchBody(response) {
-  if (!response.body || !(response instanceof Response)
+function hasDecodableFetchCoding(response) {
+  if (!(response instanceof Response)
     || (response.type !== 'basic' && response.type !== 'cors') || !/^https?:/.test(response.url)) return false;
   const encoding = response.headers.get('content-encoding');
   return encoding !== null && encoding.toLowerCase().split(',').every((coding) => fetchDecoders.has(coding.trim()));
@@ -107,37 +107,46 @@ const decodedBodyHeaders = new Set([
   'digest', 'content-md5', 'accept-ranges',
 ]);
 
-// Streams the body as it is produced. A streamed page reaches the client
-// shell-first instead of being buffered whole, and write() reporting a full
-// socket pauses reading until it drains.
-async function sendWebResponse(res, webRes, method) {
-  const decoded = method !== 'HEAD' && hasDecodedFetchBody(webRes);
-  if (decoded && webRes.status === 206) {
-    // Content-Range is measured in coded bytes. Fetch no longer exposes those
-    // bytes, so neither their range offsets nor a full response can be sent.
-    webRes.body.cancel().catch(() => {});
-    res.statusCode = 502;
-    res.setHeader('cache-control', 'no-store');
-    res.end();
-    return;
-  }
+function applyWebHeaders(res, webRes, normalized) {
   res.statusCode = webRes.status;
-  // setHeader replaces, and a Headers object yields each Set-Cookie on its own,
-  // so copying them one by one kept only the last cookie.
   webRes.headers.forEach((value, key) => {
-    if (key === 'set-cookie' || (decoded && decodedBodyHeaders.has(key))) return;
+    if (key === 'set-cookie' || (normalized && decodedBodyHeaders.has(key))) return;
     // A weak ETag can identify equivalent content across codings. A strong
     // one identifies the original encoded bytes, including for If-Range.
-    if (decoded && key === 'etag' && !value.startsWith('W/')) return;
+    if (normalized && key === 'etag' && !value.startsWith('W/')) return;
     res.setHeader(key, value);
   });
+  // Preserve every response cookie and any that earlier middleware set.
   const cookies = webRes.headers.getSetCookie();
-  if (cookies.length) res.setHeader('set-cookie', cookies);
-  if (!webRes.body) {
+  if (cookies.length) res.appendHeader('set-cookie', cookies);
+}
+
+// Streams the body as it is produced. Wait for a first chunk (or a successful
+// end) before applying the headers, so a failed stream starts a clean error.
+async function sendWebResponse(res, webRes, method) {
+  const { body, status } = webRes;
+  if (res.destroyed) {
+    body?.cancel().catch(() => {});
+    return;
+  }
+  // HEAD and 304 metadata from Fetch describes the same coded representation
+  // as a GET from that origin. Outbound GET would send the decoded bytes.
+  const normalized = (body !== null || status === 304 || (method === 'HEAD' && status === 200))
+    && hasDecodableFetchCoding(webRes);
+  if (normalized && status === 206) {
+    // Content-Range is measured in coded bytes. Fetch no longer exposes those
+    // bytes, so neither their range offsets nor a full response can be sent.
+    body?.cancel().catch(() => {});
+    sendErrorResponse(res, 502, '');
+    return;
+  }
+  if (method === 'HEAD' || body === null) {
+    body?.cancel().catch(() => {});
+    applyWebHeaders(res, webRes, normalized);
     res.end();
     return;
   }
-  const reader = webRes.body.getReader();
+  const reader = body.getReader();
   // A client that goes away cancels the body, which ends a pending read and
   // lets a streaming renderer stop.
   const onClose = () => {
@@ -145,14 +154,20 @@ async function sendWebResponse(res, webRes, method) {
   };
   res.on('close', onClose);
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done || res.destroyed) break;
-      if (!res.write(value)) await drained(res);
+    let chunk = await reader.read();
+    while (!chunk.done && chunk.value.byteLength === 0 && !res.destroyed) chunk = await reader.read();
+    if (res.destroyed) return;
+    applyWebHeaders(res, webRes, normalized);
+    while (!chunk.done) {
+      if (!res.write(chunk.value)) await drained(res);
+      if (res.destroyed) return;
+      chunk = await reader.read();
+      if (res.destroyed) return;
     }
-    if (!res.destroyed) res.end();
+    res.end();
   } finally {
     res.off('close', onClose);
+    reader.releaseLock();
   }
 }
 
@@ -189,8 +204,20 @@ function failed(res, err) {
     res.destroy();
     return;
   }
-  res.writeHead(500, { 'content-type': 'text/html; charset=utf-8' });
-  res.end('<!DOCTYPE html><html><body><h1>500 — Server Error</h1></body></html>');
+  sendErrorResponse(res, 500, '<!DOCTYPE html><html><body><h1>500 — Server Error</h1></body></html>');
+}
+
+function sendErrorResponse(res, status, html) {
+  // Keep unrelated middleware headers and its cookies, while replacing any
+  // metadata it set for a different body.
+  for (const name of decodedBodyHeaders) res.removeHeader(name);
+  for (const name of ['content-range', 'etag', 'last-modified', 'trailer', 'transfer-encoding']) res.removeHeader(name);
+  res.writeHead(status, {
+    'cache-control': 'no-store',
+    'content-type': 'text/html; charset=utf-8',
+    'content-length': Buffer.byteLength(html),
+  });
+  res.end(html);
 }
 
 /**
@@ -199,6 +226,11 @@ function failed(res, err) {
  * handler's own (`createRequestHandler` sets it on the function it returns),
  * else 1 MB: a handler wrapped in a function of yours (logging, headers) has
  * none, so pass its limit here.
+ *
+ * A native HTTP Fetch response may already expose decoded bytes. The
+ * listener normalizes the origin metadata when forwarding that response.
+ * When a handler constructs a new Response around a fetched body, it owns
+ * the headers of the new response and must make them match its body.
  */
 export function toNodeListener(handler, options = {}) {
   const limit = bodyLimitOf(options.bodyLimit !== undefined ? options : { bodyLimit: handler.bodyLimit });
