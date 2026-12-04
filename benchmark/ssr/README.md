@@ -54,6 +54,25 @@ checkout's compiler has a server target; 0.14's has none, so that entry is
 skipped with a message. React's hydration is not measured: there is no React
 entry. It prints its table and writes nothing outside `dist/`.
 
+`npm run check:hydrate` runs an untimed Chromium check for What and compiled
+What after `node scripts/build.js` from the repository root. It reuses the
+1,000-row table as a hydratable string, a streamed table, and a streamed
+Suspense boundary. It parses the completed stream including the shell and
+late content. It checks that hydration retains the server rows and that a
+row click selects one. A separate two-row form under Suspense reverses the
+keys on hydration and checks both row and input identity, both drafts, and
+a working selection button. Neither the form nor the check is part of the
+latency benchmark.
+
+The check prints raw UTF-8, gzip, and Brotli byte counts for each full HTML
+document, excluding the client bundle. For the row-key marker delta it
+copies that exact document, removes only its complete `<!--k:…-->` comments,
+then subtracts the copy's size from the original at each compression setting.
+This captures the difference in the whole compressed document. It is not
+the size of the comments compressed alone. Fresh render salts can make the
+compressed deltas vary. Chromium always receives the original HTML. The
+counts and retained row totals are in `dist/hydrate-check/results.json`.
+
 `page.mjs` renders an ordinary page instead of the table
 (`frameworks/whatc/page.jsx`: a storefront with a layout, context, a keyed list
 of 48 component rows, reactive text and attributes, `<Show>`, an
