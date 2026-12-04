@@ -123,6 +123,8 @@ export function useForm<TValues extends object = Record<string, any>>(options?: 
   mode?: 'onSubmit' | 'onChange' | 'onBlur';
   /** Forget each field when the component (or scope) that registered it goes, keeping its default for when it is registered again. */
   shouldUnregister?: boolean;
+  /** Focus the first focusable invalid control in the submitted form. Defaults to false. */
+  shouldFocusError?: boolean;
   reValidateMode?: 'onChange' | 'onBlur';
   /**
    * Given every value; for one field's own validation (a keystroke in
@@ -200,11 +202,18 @@ export function zodResolver(schema: { parseAsync: (values: any) => Promise<any> 
 export function yupResolver(schema: { validate: (values: any, options?: any) => Promise<any> }):
   (values: Record<string, any>) => Promise<{ values: Record<string, any>; errors: Record<string, FieldError> }>;
 
-export function Input(props: Record<string, any>): VNode;
-export function Textarea(props: Record<string, any>): VNode;
-export function Select(props: Record<string, any>): VNode;
-export function Checkbox(props: Record<string, any>): VNode;
-export function Radio(props: Record<string, any>): VNode;
+export interface BoundFieldProps extends Record<string, any> {
+  /** Pair with an ErrorMessage for the same form state and name. */
+  formState?: FormState;
+  /** Use the same id as the error message when you supply its id yourself. */
+  errorId?: string;
+}
+
+export function Input(props: BoundFieldProps): VNode;
+export function Textarea(props: BoundFieldProps): VNode;
+export function Select(props: BoundFieldProps): VNode;
+export function Checkbox(props: BoundFieldProps): VNode;
+export function Radio(props: BoundFieldProps): VNode;
 
 /**
  * The field's error message, kept current: it appears, changes and goes away
@@ -212,7 +221,9 @@ export function Radio(props: Record<string, any>): VNode;
  */
 export function ErrorMessage(props: {
   name: string;
+  id?: string;
   formState?: FormState;
   errors?: Record<string, FieldError> | (() => Record<string, FieldError>);
-  render?: (args: { message?: string; type?: string }) => VNodeChild;
+  /** Apply the resolved id to the element you return so the field can describe it. */
+  render?: (args: { message?: string; type?: string; id?: string }) => VNodeChild;
 }): () => VNodeChild;

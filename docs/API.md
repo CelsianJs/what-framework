@@ -277,7 +277,7 @@ The hooks keep React's names and call shapes: `const [count, setCount] = useStat
 
 - `useState` and `useReducer` return `[accessor, setter]`. `count` is a function: read the value by calling it, `count()` or `state().items`. `setCount(5)` and `setCount((c) => c + 1)` write, as in React.
 - `useMemo(fn)` returns an accessor too (`total()`), recomputed when a signal `fn` reads changes. Its dependency array is ignored, and so is `useCallback`'s, which returns your function unchanged. A promise it returns stays a promise (`ERR_ASYNC_MEMO`): fetch with `computed()`.
-- `useEffect(fn)` runs after the component mounts and re-runs when a signal it reads changes; the cleanup it returns runs before the next run and on unmount, and sees the props and state of the run that returned it, as React's does (the compiler keeps them: docs/GOTCHAS.md, section 27). With a dependency array it re-runs only for the accessors listed (`[count]`, never `[count()]`: a plain value reports `ERR_EFFECT_DEP_NOT_FUNCTION`), and `[]` runs it once.
+- `useEffect(fn)` runs after the component mounts and re-runs when a signal it reads changes; the cleanup it returns runs before the next run and on unmount, and sees the props and state of the run that returned it, as React's does (the compiler keeps them: [Effect cleanup](https://github.com/CelsianJs/what-framework/blob/main/docs/GOTCHAS.md#27-a-useeffect-cleanup-sees-the-values-of-its-run)). With a dependency array it re-runs only for the accessors listed (`[count]`, never `[count()]`: a plain value reports `ERR_EFFECT_DEP_NOT_FUNCTION`), and `[]` runs it once.
 - `useContext(Ctx)` returns what the nearest provider passed. Provide a signal for a value that changes (`<Theme value={theme}>`, `<Theme value={store.theme}>`) and call it where you read it; a function you provide is the value, never called by the provider.
 - React's async hooks keep their shapes and hand you accessors too: `const [isPending, start] = useTransition()` (`isPending()`; a rejected action shows in the `<ErrorBoundary>` above), `const [optimistic, addOptimistic] = useOptimistic(state, update)` (pass the accessor `state`, read `optimistic()`), and `const [data, { loading, error, refetch, mutate }] = createResource(fetcher)` (`data()`, `loading()`, `error()`). `use(promise)` and `use(Ctx)` return the value itself, but a transition does not hold a component that suspends on `use(promise)`: make the data an async computed of the state the transition writes.
 - A component is never `async`: one that returns a promise renders it as text (`ERR_ASYNC_COMPONENT`).
@@ -907,11 +907,49 @@ formState.error('email')?.message; // optional field accessor
 
 ### `ErrorMessage`
 
+Pass the same `formState` and field name to a bound control and
+`ErrorMessage`. When validation fails, the control gets
+`aria-invalid="true"` and its `aria-describedby` includes the message id
+alongside any existing help text. The control keeps the id you use for its
+label. Use `shouldFocusError: true` to focus the first focusable invalid
+control in DOM order when `handleSubmit` handles the form's submit event.
+
 ```jsx
-<ErrorMessage name="email" formState={formState} />
+const { register, handleSubmit, formState } = useForm({
+  resolver: simpleResolver({ email: [rules.required('Enter your email')] }),
+  shouldFocusError: true,
+});
+
+<form onSubmit={handleSubmit(save)} noValidate>
+  <label htmlFor="contact-email">Email</label>
+  <Input id="contact-email" name="email" type="email" register={register} formState={formState} />
+  <ErrorMessage name="email" formState={formState} />
+  <button type="submit">Save</button>
+</form>
 ```
 
-Compatibility input is supported:
+A custom `render` callback receives `message`, `type`, and `id`. Set
+that `id` on the returned element so the field's description resolves.
+With a shared `formState`, the callback receives the generated ID.
+
+```jsx
+<ErrorMessage name="email" formState={formState}
+  render={({ id, message }) => <p id={id} role="alert">{message}</p>} />
+```
+
+To use your own ID, pass it as `id` on `ErrorMessage` and `errorId` on
+the field. The callback receives the ID you supplied.
+
+```jsx
+<>
+  <Input name="email" register={register} formState={formState} errorId="email-error" />
+  <ErrorMessage name="email" formState={formState} id="email-error"
+    render={({ id, message }) => <p id={id} role="alert">{message}</p>} />
+</>
+```
+
+Compatibility input is supported. The callback receives an undefined
+ID when you use the `errors` prop alone:
 
 ```jsx
 <ErrorMessage name="email" errors={() => legacyErrors} />

@@ -361,9 +361,20 @@ async function checkReactCompatPage(browser, url, label) {
     // nothing has usually thrown, and the checks below never get to say so.
     const rendered = (await page.innerHTML('#app')).includes('zustand-demo');
     assert(rendered, `${label}: the page renders the app and the zustand demo${rendered ? '' : ` (browser reported: ${errors.join('; ') || 'nothing'})`}`);
-    await page.click('.counter button:last-of-type');
-    await page.click('.counter button:last-of-type');
-    await page.getByRole('button', { name: 'Add bear' }).click();
+    await page.keyboard.press('Tab');
+    assert(await page.getByRole('link', { name: 'Skip to content' }).evaluate(el => el === document.activeElement), `${label}: the skip link is the first Tab stop`);
+    await page.keyboard.press('Enter');
+    assert(await page.getByRole('main').evaluate(el => el === document.activeElement), `${label}: the skip link focuses main`);
+    await page.keyboard.press('Tab');
+    assert(await page.getByRole('button', { name: 'Decrease count' }).evaluate(el => el === document.activeElement), `${label}: the decrease button is named and reachable`);
+    await page.keyboard.press('Tab');
+    assert(await page.getByRole('button', { name: 'Increase count' }).evaluate(el => el === document.activeElement), `${label}: the increase button is named and reachable`);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Tab');
+    assert(await page.getByRole('button', { name: 'Add bear' }).evaluate(el => el === document.activeElement), `${label}: Add bear follows the native controls`);
+    await page.keyboard.press('Enter');
+    assert(await page.locator('output[aria-live="polite"][aria-atomic="true"]').count() === 2, `${label}: both counts announce politely`);
     await page.waitForFunction(() => document.querySelector('.zustand-count')?.textContent === '1 bears', null, { timeout: 5000 });
     const count = await page.textContent('.counter output');
     assert(count === '2', `${label}: the signal counter updates (0 -> ${count})`);
@@ -475,7 +486,7 @@ export function render() {
 async function smokeReactCompat(workDir, tarballs, browser) {
   log('--- SPA + React compat (dev server, production build) ---');
   // React compat is a prompt, not a flag: yes to it, then 1 (vanilla CSS).
-  const appDir = scaffoldApp(workDir, 'smoke-react', tarballs, ['--template=spa'], 'y\n1\n');
+  const appDir = scaffoldApp(workDir, 'smoke-react', tarballs, ['--template=spa', '--react']);
   const pkg = JSON.parse(readFileSync(join(appDir, 'package.json'), 'utf8'));
   assert(Boolean(pkg.dependencies['what-react'] && pkg.dependencies.zustand), 'the scaffold depends on what-react and zustand');
   const viteBin = join(appDir, 'node_modules', 'vite', 'bin', 'vite.js');

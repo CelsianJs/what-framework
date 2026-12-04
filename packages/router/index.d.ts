@@ -241,6 +241,8 @@ export interface LinkProps {
   prefetch?: boolean;
   activeClass?: string;
   exactActiveClass?: string;
+  /** Defaults to "page" when href matches the current route's path exactly. */
+  'aria-current'?: string | boolean;
   transition?: boolean;
   children?: VNodeChild;
   [key: string]: any;

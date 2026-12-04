@@ -6,6 +6,7 @@ import { getCurrentComponent, _isEventProp, _markProps } from './dom.js';
 import { h } from './h.js';
 import { applyRef } from './render.js';
 import { report } from './diagnostics.js';
+import { useId } from './a11y.js';
 
 // --- Registration plumbing ---
 
@@ -135,6 +136,7 @@ function unsetIn(obj, segments) {
 // Complete form state management with validation
 
 const KEEP_DEFAULT = { keepDefaultValue: true };
+const formIds = /* @__PURE__ */ new WeakMap();
 
 // One instance per call site of a component, made on its first run.
 function hookStable(make) {
@@ -155,6 +157,7 @@ function createFormController(options = {}) {
     reValidateMode = 'onChange',
     resolver,
     shouldUnregister = false,
+    shouldFocusError = false,
   } = options;
   // The values a field starts from and dirtyFields measures from: useForm's
   // defaultValues, then the values a reset() was last given (React Hook
@@ -686,10 +689,14 @@ function createFormController(options = {}) {
   function handleSubmit(onValid, onInvalid) {
     return async (e) => {
       if (e) e.preventDefault();
+      // Event.currentTarget is cleared once dispatch returns, before the
+      // resolver finishes.
+      const fields = shouldFocusError ? e?.currentTarget?.elements : undefined;
 
       isSubmitting.set(true);
       isSubmitted.set(true);
       submitCount.set((n) => n + 1);
+      const submission = submitCount.peek();
 
       // try/finally, because anything that throws between here and the release
       // leaves isSubmitting stuck true forever, which in practice means a submit
@@ -701,8 +708,10 @@ function createFormController(options = {}) {
 
         if (isFormValid) {
           await onValid(untrack(getAllValues));
-        } else if (onInvalid) {
-          onInvalid(untrack(getAllErrors));
+        } else if (fields || onInvalid) {
+          const errors = untrack(getAllErrors);
+          if (fields && submitCount.peek() === submission) focusInvalidField(fields, errors);
+          if (onInvalid) onInvalid(errors);
         }
       } finally {
         isSubmitting.set(false);
@@ -721,7 +730,7 @@ function createFormController(options = {}) {
     return computed(getAllValues);
   }
 
-  return {
+  const form = {
     register,
     unregister,
     handleSubmit,
@@ -764,6 +773,16 @@ function createFormController(options = {}) {
       dirtyFields,
     },
   };
+  formIds.set(form.formState, useId('what-form'));
+  return form;
+}
+
+function focusInvalidField(fields, errors) {
+  for (const field of fields) {
+    if (!/^(input|select|textarea)$/.test(field.localName) || !own(errors, field.name)) continue;
+    field.focus();
+    if (field.getRootNode().activeElement === field) return;
+  }
 }
 
 // --- useFieldArray Hook ---
@@ -1253,26 +1272,58 @@ export function useField(name, options = {}) {
 
 // --- Controlled Input Components ---
 
+function fieldError(formState, name, errors) {
+  if (typeof formState?.error === 'function') return formState.error(name);
+  return own(formState?.errors ?? (typeof errors === 'function' ? errors() : errors), name);
+}
+
+function errorMessageId(formState, name) {
+  const prefix = formIds.get(formState);
+  return prefix === undefined ? undefined : prefix + '-' + encodeURIComponent(name);
+}
+
+// Keep the field's own id and help text. The caller opts into the error
+// description by pairing formState and name with an ErrorMessage.
+function fieldAccessibility(props) {
+  const error = () => {
+    const written = props.error;
+    return (typeof written === 'function' ? written() : written) ?? fieldError(props.formState, props.name);
+  };
+  return {
+    'aria-invalid': () => {
+      const written = props['aria-invalid'];
+      return error() ? 'true' : typeof written === 'function' ? written() : written;
+    },
+    'aria-describedby': () => {
+      const written = props['aria-describedby'];
+      const description = typeof written === 'function' ? written() : written;
+      const id = error() && (props.errorId ?? errorMessageId(props.formState, props.name));
+      if (!id || (description && String(description).split(/\s+/).includes(id))) return description;
+      return description ? description + ' ' + id : id;
+    },
+  };
+}
+
 // The registration is merged into the caller's props (_mergeRegistration), so
 // a handler of the caller's for an event the registration listens for runs
 // too: an `onChange` of <Select> with the registration's `onchange`.
 export function Input(props) {
-  const { register, error, ...rest } = props;
+  const { register, error, formState, errorId, ...rest } = props;
   const registered = register ? register(props.name) : {};
 
   return h('input', {
     ..._mergeRegistration(rest, registered),
-    'aria-invalid': error ? 'true' : undefined,
+    ...fieldAccessibility(props),
   });
 }
 
 export function Textarea(props) {
-  const { register, error, ...rest } = props;
+  const { register, error, formState, errorId, ...rest } = props;
   const registered = register ? register(props.name) : {};
 
   return h('textarea', {
     ..._mergeRegistration(rest, registered),
-    'aria-invalid': error ? 'true' : undefined,
+    ...fieldAccessibility(props),
   });
 }
 
@@ -1281,12 +1332,12 @@ export function Textarea(props) {
 // options built while Select runs would claim the server's nodes before the
 // select does.
 export const Select = /* @__PURE__ */ Object.assign(function Select(props) {
-  const { register, error, children, ...rest } = props;
+  const { register, error, formState, errorId, children, ...rest } = props;
   const registered = register ? register(props.name) : {};
 
   return h('select', {
     ..._mergeRegistration(rest, registered),
-    'aria-invalid': error ? 'true' : undefined,
+    ...fieldAccessibility(props),
   }, children);
 }, { _deferChildren: true });
 
@@ -1295,13 +1346,13 @@ export const Select = /* @__PURE__ */ Object.assign(function Select(props) {
 // so the form submits "on". An unregistered Checkbox takes `checked` from its
 // props.
 export function Checkbox(props) {
-  const { register, ...rest } = props;
-  if (!register) return h('input', { type: 'checkbox', ...rest });
-  return h('input', { type: 'checkbox', ..._mergeRegistration(rest, register(props.name, { type: 'checkbox' })) });
+  const { register, error, formState, errorId, ...rest } = props;
+  const registered = register ? register(props.name, { type: 'checkbox' }) : {};
+  return h('input', { type: 'checkbox', ..._mergeRegistration(rest, registered), ...fieldAccessibility(props) });
 }
 
 export function Radio(props) {
-  const { register, value: radioValue, ...rest } = props;
+  const { register, error, formState, errorId, value: radioValue, ...rest } = props;
 
   // A radio with no `value` is a programming error, not a default. The group's
   // field holds the SELECTED option's value, and the DOM reports the default
@@ -1310,7 +1361,7 @@ export function Radio(props) {
   // Render a plain unregistered input instead: inert, but honest.
   if (radioValue === undefined) {
     if (__DEV__) report('ERR_FORM_RADIO_WITHOUT_VALUE', { data: { name: props.name } });
-    return h('input', { type: 'radio', ...rest });
+    return h('input', { type: 'radio', ...rest, ...fieldAccessibility(props) });
   }
 
   // The registration has to carry THIS radio's value: radios in a group share
@@ -1330,11 +1381,11 @@ export function Radio(props) {
   // the registration always carries onBlur/onFocus/onchange. onBlur is the one
   // that hurts — it is what marks the field touched and drives mode:'onBlur'
   // validation — and it disappeared without a trace.
-  return h('input', _mergeRegistration({
+  return h('input', { ..._mergeRegistration({
     type: 'radio',
     value: radioValue,
     ...rest,
-  }, registered));
+  }, registered), ...fieldAccessibility(props) });
 }
 
 // --- Form Error Display ---
@@ -1342,24 +1393,17 @@ export function Radio(props) {
 // The component runs once, so what it renders is a reactive function: the
 // field's error is read inside it, and the message appears, changes and goes
 // away with the error.
-export function ErrorMessage({ name, formState, errors, render }) {
+export function ErrorMessage(props) {
   return () => {
-    const fieldError = formState && typeof formState.error === 'function'
-      ? formState.error(name)
-      : (
-        own(
-          formState?.errors != null
-            ? formState.errors
-            : (typeof errors === 'function' ? errors() : errors),
-          name,
-        ) || null
-      );
-    if (!fieldError) return null;
+    const { name, formState, errors, render, id } = props;
+    const error = fieldError(formState, name, errors);
+    if (!error) return null;
 
+    const resolvedId = id ?? errorMessageId(formState, name);
     if (render) {
-      return render({ message: fieldError.message, type: fieldError.type });
+      return render({ message: error.message, type: error.type, id: resolvedId });
     }
 
-    return h('span', { class: 'what-error', role: 'alert' }, fieldError.message);
+    return h('span', { id: resolvedId, class: 'what-error', role: 'alert' }, error.message);
   };
 }

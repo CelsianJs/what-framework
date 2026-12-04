@@ -59,12 +59,12 @@ test('the StyleX scaffold uses a StyleX plugin npm installs next to its Vite', a
 });
 
 test('the React scaffold is a native app with a React file inside it', async () => {
-  const { cwd, root } = await scaffoldSpa('compat-app', 'y\n1\n');
+  const { cwd, root } = await scaffold('compat-app', ['--template=spa', '--react']);
   try {
     const main = await readFile(join(root, 'src', 'main.jsx'), 'utf8');
     assert.match(main, /^import \{ BearCounter \} from '\.\/react\/BearCounter';$/m);
     assert.match(main, /^ {2}const count = signal\(0, 'count'\);$/m, 'the native component owns its signal');
-    assert.match(main, /<output>\{count\(\)\}<\/output>/, 'and reads it as native JSX does');
+    assert.match(main, /<output aria-live="polite" aria-atomic="true">\{count\(\)\}<\/output>/, 'and reads it as native JSX does');
     assert.match(main, /<BearCounter \/>/);
     assert.doesNotMatch(main, /from 'zustand'|useStore\(/, 'no React hook in the native file');
     const counter = await readFile(join(root, 'src', 'react', 'BearCounter.tsx'), 'utf8');
@@ -86,6 +86,22 @@ test('the React scaffold is a native app with a React file inside it', async () 
       const text = await readFile(join(root, doc), 'utf8');
       assert.match(text, /a file is a React file when it imports `react`/, `${doc} describes the mixed authoring model`);
       assert.doesNotMatch(text, /JSX goes through `what-react`/, `${doc} does not describe the old all-React setup`);
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('--react appears in help and rejects non-SPA templates before writing files', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'create-what-tooling-'));
+  try {
+    const help = spawnSync(process.execPath, [createWhat, '--help'], { cwd, encoding: 'utf8' });
+    assert.match(help.stdout, /--react .*SPA/);
+    for (const template of ['--fullstack', '--template=islands']) {
+      const result = spawnSync(process.execPath, [createWhat, 'invalid', template, '--react', '-y'], { cwd, encoding: 'utf8' });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /--react requires the SPA template/);
+      await assert.rejects(readFile(join(cwd, 'invalid', 'package.json')), { code: 'ENOENT' });
     }
   } finally {
     await rm(cwd, { recursive: true, force: true });
@@ -166,6 +182,7 @@ test('CLAUDE.md and AGENTS.md point at the skills and catalogue what-framework s
     const whatPkg = JSON.parse(await readFile(resolve(repoRoot, 'packages/what/package.json'), 'utf8'));
     for (const doc of ['CLAUDE.md', 'AGENTS.md']) {
       const text = await readFile(join(root, doc), 'utf8');
+      assert.doesNotMatch(text, /: docs\/GOTCHAS\.md/);
       const paths = [...text.matchAll(/node_modules\/what-framework\/([\w./-]+[\w])/g)].map((m) => m[1]);
       assert.deepEqual(
         [...new Set(paths)].sort(),

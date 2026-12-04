@@ -25,6 +25,9 @@ describe('a relative <Link> that stays mounted', () => {
         h(Link, { href: '#top', id: 'top' }, 'Top'),
         h(Link, { href: 'setup', id: 'setup' }, 'Setup'),
         h(Link, { href: '/docs/setup', id: 'abs' }, 'Setup (absolute)'),
+        h(Link, { href: '/docs', id: 'parent' }, 'Docs'),
+        h(Link, { href: '/docs/setup', id: 'explicit', 'aria-current': 'step' }, 'Step'),
+        h(Link, { href: 'https://example.com/docs/setup', id: 'external' }, 'External'),
       ),
       children,
     );
@@ -35,12 +38,25 @@ describe('a relative <Link> that stays mounted', () => {
     assert.equal(cls('top'), 'active exact-active', 'on /docs/intro, #top is this page');
     assert.equal(cls('setup'), null);
     assert.equal(cls('abs'), null);
+    const current = (id) => document.getElementById(id).getAttribute('aria-current');
+    assert.equal(current('setup'), null);
+    assert.equal(current('abs'), null);
 
     await navigate('/docs/setup', { transition: false });
     await flush();
     assert.equal(cls('top'), 'active exact-active', '#top is the page on screen, /docs/setup');
     assert.equal(cls('setup'), 'active exact-active', 'setup resolves to /docs/setup');
     assert.equal(cls('abs'), 'active exact-active');
+    assert.equal(current('setup'), 'page');
+    assert.equal(current('abs'), 'page');
+    assert.equal(cls('parent'), 'active');
+    assert.equal(current('parent'), null);
+    assert.equal(current('explicit'), 'step');
+    assert.equal(current('external'), null);
+    await navigate('/docs/intro', { transition: false });
+    await flush();
+    assert.equal(current('setup'), null);
+    assert.equal(current('abs'), null);
     unmount();
   });
 });

@@ -1555,6 +1555,7 @@ export const Link = /* @__PURE__ */ Object.assign(function Link(props) {
   };
   const fixed = !liveHref && !RELATIVE.test(safeHref());
   const fixedPath = fixed ? pathTo() : null;
+  const hrefPath = () => fixed ? fixedPath : pathTo();
 
   // Use a reactive function for class so active states update on navigation.
   // In the run-once model, reading route.path directly would snapshot it. A
@@ -1562,11 +1563,11 @@ export const Link = /* @__PURE__ */ Object.assign(function Link(props) {
   const baseClass = cls || className;
   const reactiveClass = () => {
     const currentPath = _comparable(route.path);
-    const hrefPath = fixed ? fixedPath : pathTo();
-    const isActive = hrefPath === null ? false : hrefPath === '/'
+    const path = hrefPath();
+    const isActive = path === null ? false : path === '/'
       ? currentPath === '/'
-      : currentPath === hrefPath || currentPath.startsWith(hrefPath + '/');
-    const isExactActive = currentPath === hrefPath;
+      : currentPath === path || currentPath.startsWith(path + '/');
+    const isExactActive = currentPath === path;
 
     return [
       typeof baseClass === 'function' ? baseClass() : baseClass,
@@ -1579,6 +1580,8 @@ export const Link = /* @__PURE__ */ Object.assign(function Link(props) {
     href: liveHref ? () => outward(safeHref()) : outward(safeHref()),
     class: reactiveClass,
     ...rest,
+    'aria-current': Object.hasOwn(rest, 'aria-current') ? rest['aria-current']
+      : () => _comparable(route.path) === hrefPath() ? 'page' : undefined,
     onclick: (e) => {
       if (ownClick) ownClick(e);
       // Only intercept left-clicks without modifiers

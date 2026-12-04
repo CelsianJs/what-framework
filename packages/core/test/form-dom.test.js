@@ -127,4 +127,63 @@ describe('form DOM integration', () => {
     assert.equal(message(), null);
     assert.equal(custom(), null);
   });
+
+  it('associates live errors and focuses the first usable invalid field of the submitted form', async () => {
+    const container = getContainer();
+    const renderError = ({ id, message, type }) => h('p', { id, role: 'alert', 'data-type': type }, message);
+    function ContactForm({ id }) {
+      const { register, handleSubmit, formState } = useForm({
+        shouldFocusError: true,
+        // The resolver reports errors in the opposite order from the controls.
+        resolver: simpleResolver({
+          name: [rules.required('Name required')],
+          email: [rules.required('Email required')],
+          hidden: [rules.required('Hidden required')],
+        }),
+      });
+      return h('form', { id, onSubmit: handleSubmit(() => {}) },
+        h(Input, { name: 'hidden', register, type: 'hidden' }),
+        h('label', { for: id + '-email' }, 'Email'),
+        h(Input, { name: 'email', id: id + '-email', register, formState, 'aria-describedby': id + '-hint' }),
+        h('p', { id: id + '-hint' }, 'Use your work address'),
+        h(ErrorMessage, { name: 'email', formState, render: renderError }),
+        h(Input, { name: 'name', register, formState, errorId: id + '-custom' }),
+        h(ErrorMessage, { name: 'name', formState, id: id + '-custom', render: renderError }),
+        h('button', { type: 'submit' }, 'Save'),
+      );
+    }
+    const unmount = mount(h('div', null, h(ContactForm, { id: 'first' }), h(ContactForm, { id: 'second' })), container);
+    const submit = (id) => document.getElementById(id).dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    const email = document.getElementById('second-email');
+    assert.equal(email.labels[0].textContent, 'Email');
+    assert.equal(email.getAttribute('aria-describedby'), 'second-hint');
+    assert.equal(email.getAttribute('aria-invalid'), null);
+    submit('second');
+    await flush();
+    assert.equal(document.activeElement, email);
+    assert.equal(email.getAttribute('aria-invalid'), 'true');
+    const [hint, error] = email.getAttribute('aria-describedby').split(' ');
+    assert.equal(hint, 'second-hint');
+    assert.equal(document.getElementById(error).textContent, 'Email required');
+    assert.equal(document.getElementById(error).localName, 'p');
+    const explicit = document.querySelector('#second input[name="name"]').getAttribute('aria-describedby');
+    assert.equal(explicit, 'second-custom');
+    assert.equal(document.getElementById(explicit).textContent, 'Name required');
+    assert.equal(document.getElementById(explicit).localName, 'p');
+    assert.equal(document.getElementById('first-email').getAttribute('aria-invalid'), null);
+
+    email.value = 'ada@example.com';
+    email.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    await flush();
+    assert.equal(email.getAttribute('aria-invalid'), null);
+    assert.equal(email.getAttribute('aria-describedby'), 'second-hint');
+    assert.equal(document.getElementById(error), null);
+
+    submit('first');
+    await flush();
+    const otherError = document.getElementById('first-email').getAttribute('aria-describedby').split(' ')[1];
+    assert.notEqual(error, otherError);
+    assert.equal(document.getElementById(otherError).textContent, 'Email required');
+    unmount();
+  });
 });

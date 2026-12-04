@@ -127,7 +127,7 @@ mount(
   );
 }</code></pre>
 
-          <p>Link automatically adds an <code>active</code> class when the current path is the href or one of its sub-paths (<code>/</code> is the exception: it is active only on <code>/</code>). When the path and the href are identical it also adds <code>exact-active</code>:</p>
+          <p>Link automatically adds an <code>active</code> class when the current path is the href or one of its sub-paths (<code>/</code> is the exception: it is active only on <code>/</code>). When the path and the href are identical it also adds <code>exact-active</code> and defaults to <code>aria-current="page"</code>:</p>
 
 <pre><code>&lt;nav&gt;
   {<span class="comment">/* Customize active class names */</span>}
