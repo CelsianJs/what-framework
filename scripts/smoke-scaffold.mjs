@@ -3,22 +3,22 @@
 // with the LOCAL packages (not whatever is on npm):
 //
 //   1. `npm pack` every workspace package into a temp dir.
-//   2. Scaffold EVERY template (default SPA, SPA + React compat, SPA + StyleX,
-//      --fullstack, --template=islands) with the local create-what, pointing
+//   2. Scaffold EVERY template (default SPA, SPA + React compat, SPA + StyleX, SPA + Tailwind,
+//      --fullstack, --template=islands) with the packed create-what, pointing
 //      all what-* deps at the local tarballs.
 //   3. `npm install` each app, then run it like a user would:
 //        SPA       -> `npm run build` + `vite preview`  (production bundle)
 //        React     -> `vite` dev server, then `npm run build` + `vite preview`
-//        StyleX    -> `npm run build` + `vite preview`
+//        Styled SPA -> `npm run build` + `vite preview`
 //        fullstack -> `node server.js`                  (real SSR + ISR server)
 //                     then `npm run build` (Vura output) and its Function
 //        islands   -> `vite` dev server, then `npm run build` + `vite preview`
 //   4. Assert over HTTP (and with a headless browser when available):
-//        SPA       -> prod page renders the counter and it increments on click
+//        SPA       -> the named counter controls work via Tab, Space and Enter
 //        React     -> dev and prod pages render, the signal counter and the
 //                     zustand store both update, with no errors or warnings
-//        StyleX    -> installs without --legacy-peer-deps, the built CSS has
-//                     the StyleX rules, and the counter increments
+//        Styled SPA -> installs without --legacy-peer-deps, builds its CSS,
+//                     and passes the same keyboard checks as the default SPA
 //        fullstack -> / returns SSR HTML, /src/entry-client.js is served,
 //                     second request is an ISR HIT, and the page HYDRATES
 //                     (Like button increments; zero page errors)
@@ -200,7 +200,7 @@ export default function Pair() {
 }
 
 function scaffoldApp(workDir, name, tarballs, extraFlags = [], answers = null) {
-  const createWhat = join(REPO, 'packages/create-what/index.js');
+  const createWhat = join(workDir, 'cli', 'node_modules', 'create-what', 'index.js');
   if (answers === null) run(process.execPath, [createWhat, name, '--yes', ...extraFlags], { cwd: workDir });
   else run(process.execPath, [createWhat, name, ...extraFlags], { cwd: workDir, input: answers, stdio: ['pipe', 'pipe', 'inherit'] });
   const appDir = join(workDir, name);
@@ -285,6 +285,27 @@ function distText(appDir) {
     .join('\n');
 }
 
+async function checkPlainCounter(page, errors) {
+  const output = page.getByRole('status');
+  const decrease = page.getByRole('button', { name: 'Decrease count', exact: true });
+  const increase = page.getByRole('button', { name: 'Increase count', exact: true });
+  assert(await output.textContent() === '0', 'the counter starts at zero');
+  assert(await output.getAttribute('aria-live') === 'polite' && await output.getAttribute('aria-atomic') === 'true',
+    'the count is a polite, atomic live region');
+
+  await page.keyboard.press('Tab');
+  assert(await decrease.evaluate(el => el === document.activeElement), 'Tab reaches Decrease count');
+  await page.keyboard.press('Space');
+  assert(await output.textContent() === '-1', 'Space decreases the count');
+  await page.keyboard.press('Tab');
+  assert(await increase.evaluate(el => el === document.activeElement), 'Tab reaches Increase count');
+  await page.keyboard.press('Enter');
+  assert(await output.textContent() === '0', 'Enter increases the count');
+  await increase.click();
+  assert(await output.textContent() === '1', 'clicking still increases the count');
+  assert(errors.length === 0, `no browser errors (got: ${errors.join('; ') || 'none'})`);
+}
+
 // --- 3a. Default (SPA) template -------------------------------------------
 
 async function smokeSpa(workDir, tarballs, browser) {
@@ -319,15 +340,7 @@ async function smokeSpa(workDir, tarballs, browser) {
   assert((await fetch(base + asset)).ok, `built asset ${asset} is served`);
 
   if (browser) {
-    await withPage(browser, base + '/', async (page, errors) => {
-      const appHtml = await page.innerHTML('#app');
-      assert(appHtml.includes('<button'), 'prod page RENDERS the counter markup (no blank screen)');
-      const before = await page.textContent('.counter output');
-      await page.click('.counter button:last-of-type'); // the "+" button
-      const after = await page.textContent('.counter output');
-      assert(before === '0' && after === '1', `counter increments on click (${before} -> ${after})`);
-      assert(errors.length === 0, `no browser errors (got: ${errors.join('; ') || 'none'})`);
-    });
+    await withPage(browser, base + '/', checkPlainCounter);
   } else {
     // HTTP-only fallback: prove the bundle contains the counter app.
     assert(/counter/.test(js) && /signal|mount/.test(html + js), 'built bundle contains the counter app (marker check)');
@@ -556,32 +569,32 @@ async function smokeReactCompat(workDir, tarballs, browser) {
   assert(/<h3>card: <\/h3>/.test(html.replace(/<!--.*?-->/g, '')), 'server build: the TypeScript React component is in the server\'s HTML');
 }
 
-// --- 3c. SPA + StyleX ---------------------------------------------------------
+// --- 3c. SPA + StyleX or Tailwind ----------------------------------------------
 
-async function smokeStylex(workDir, tarballs, browser) {
-  log('--- SPA + StyleX (install, production build) ---');
-  // No to React compat, then 3 (StyleX). scaffoldApp's plain `npm install`
+async function smokeStyledSpa(workDir, tarballs, browser, style) {
+  log(`--- SPA + ${style} (install, production build) ---`);
+  const isTailwind = style === 'tailwind';
+  // No to React compat, then 2 for Tailwind or 3 for StyleX. Plain `npm install`
   // fails with ERESOLVE if the StyleX packages disagree on their peers.
-  const appDir = scaffoldApp(workDir, 'smoke-stylex', tarballs, ['--template=spa'], 'n\n3\n');
+  const appDir = scaffoldApp(workDir, `smoke-${style}`, tarballs, ['--template=spa'], isTailwind ? 'n\n2\n' : 'n\n3\n');
   const viteBin = join(appDir, 'node_modules', 'vite', 'bin', 'vite.js');
 
   run('npm', ['run', 'build'], { cwd: appDir });
   const css = readdirSync(join(appDir, 'dist', 'assets')).filter((f) => f.endsWith('.css'))
     .map((f) => readFileSync(join(appDir, 'dist', 'assets', f), 'utf8')).join('\n');
-  assert(/place-items:\s*center/.test(css), 'the built CSS carries the StyleX rules');
+  const expectedCss = isTailwind ? /display:\s*flex/ : /place-items:\s*center/;
+  assert(expectedCss.test(css), `the built CSS carries the ${style} rules`);
 
-  const port = PORT_BASE + 50;
+  const port = PORT_BASE + (isTailwind ? 51 : 50);
   await assertPortFree(port);
   const preview = startProcess(process.execPath, [viteBin, 'preview', '--port', String(port), '--strictPort'], { cwd: appDir });
   const base = `http://localhost:${port}`;
   await waitForHttp(base + '/', { child: preview });
   if (browser) {
     await withPage(browser, base + '/', async (page, errors) => {
-      assert((await page.evaluate(() => getComputedStyle(document.querySelector('main')).display)) === 'grid', 'prod: StyleX styles apply');
-      await page.getByRole('button', { name: '+' }).click();
-      const after = await page.textContent('output');
-      assert(after === '1', `prod: the counter increments (0 -> ${after})`);
-      assert(errors.length === 0, `prod: no browser errors (got: ${errors.join('; ') || 'none'})`);
+      const display = await page.locator('main').evaluate(el => getComputedStyle(el).display);
+      assert(display === (isTailwind ? 'flex' : 'grid'), `prod: ${style} styles apply`);
+      await checkPlainCounter(page, errors);
     });
   }
   preview.kill('SIGTERM');
@@ -989,12 +1002,21 @@ try {
   }
 
   const tarballs = packLocalPackages(join(workDir, 'tarballs'));
+  const cliTarball = run('npm', ['pack', join(REPO, 'packages/create-what'), '--pack-destination', workDir, '--silent']).trim();
+  run('npm', ['install', '--prefix', join(workDir, 'cli'), '--no-audit', '--no-fund', join(workDir, cliTarball)]);
   browser = await launchBrowser();
 
   // --only=react,islands runs some of the templates (all of them by default).
   const onlyArg = process.argv.find((a) => a.startsWith('--only='));
   const only = onlyArg ? onlyArg.slice('--only='.length).split(',') : null;
-  const templates = { spa: smokeSpa, react: smokeReactCompat, stylex: smokeStylex, fullstack: smokeFullstack, islands: smokeIslands };
+  const templates = {
+    spa: smokeSpa,
+    react: smokeReactCompat,
+    stylex: (dir, packages, browser) => smokeStyledSpa(dir, packages, browser, 'stylex'),
+    tailwind: (dir, packages, browser) => smokeStyledSpa(dir, packages, browser, 'tailwind'),
+    fullstack: smokeFullstack,
+    islands: smokeIslands,
+  };
   for (const name of only || []) if (!templates[name]) fail(`--only=${name}: expected ${Object.keys(templates).join(', ')}`);
   for (const [name, smoke] of Object.entries(templates)) {
     if (only === null || only.includes(name)) await smoke(workDir, tarballs, browser);
