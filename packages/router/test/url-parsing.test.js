@@ -60,8 +60,8 @@ describe('a server <Router> reads any URL without throwing', () => {
 describe('a relative <Link> on the server', () => {
   it('resolves against the URL the render shows, and is active there as in the browser', async () => {
     const html = await render('/docs/setup');
-    assert.match(html, /<a href="setup" class="active exact-active" id="rel">/);
-    assert.match(html, /<a href="\/docs\/setup" class="active exact-active" id="abs">/);
+    assert.match(html, /<a href="setup" class="active exact-active" id="rel" aria-current="page">/);
+    assert.match(html, /<a href="\/docs\/setup" class="active exact-active" id="abs" aria-current="page">/);
     assert.doesNotMatch(await render('/docs/other'), /<a href="setup" class="active/);
   });
 
