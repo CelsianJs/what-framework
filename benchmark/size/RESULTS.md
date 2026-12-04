@@ -15,7 +15,7 @@ What ships 13969 fewer raw JS bytes than Solid 2 for hello and 5824 more for tod
 | todo | solid2 | 34502 | 14264 | 13018 | 32828 |
 | todo | react | 223682 | 69638 | 60060 | 221616 |
 | krausest | react | 196314 | 61526 | 53062 | — |
-| krausest | react-compat | 60736 | 21364 | 19256 | — |
+| krausest | react-compat | 60730 | 21376 | 19239 | — |
 | krausest | react-translate | 35896 | 13168 | 11876 | — |
 | krausest | solid | 13224 | 5441 | 4921 | — |
 | krausest | solid-rows | 13325 | 5476 | 4956 | — |
@@ -40,8 +40,8 @@ Krausest rows use the existing sibling builds as-is, including their own toolcha
 - When the existing Krausest What and Solid 2 assets have no maps, the runner attempts to rebuild them with hidden maps and the sibling toolchain. The original artifacts supply all headline sizes. The reports use the rebuilt attribution only when all JS asset hashes match.
 - Both Solid majors emitted mapped bytes from their expected production browser modules. The script asserts the package versions and rejects the other major’s modules. `results.json` includes the verified module paths and per-asset SHA-256 digests.
 - Machine `linux / 7.2.8-9-omarchy / x64 / AMD RYZEN AI MAX+ 395 w/ Radeon 8060S`.
-- Toolchain `node v24.22.3`, `npm 11.19.1`, `zlib 1.3.2.1-motley-285e94b`, `brotli 1.2.1`, `solid1 1.9.20`, `solid-js 2.0.3`, `@solidjs/web 2.0.3`, `@solidjs/signals 2.0.3`, `react 19.3.1`, `react-dom 19.3.1`, `vite 7.3.8`, `esbuild 0.28.2`, `rollup 4.68.7`, `@babel/core 7.29.0`, `babel-preset-solid 1.9.19`, `@solidjs/babel-plugin 2.0.2`, `playwright 1.64.0`, `what-compiler 0.15.0`, `chromium 156.0.8078.4`.
-- What working-tree build at `fc5dd5c6b0cda70fecf79e3972729abf07c2e523`. Git reported no local core or compiler changes.
+- Toolchain `node v24.22.3`, `npm 11.19.1`, `zlib 1.3.2.1-motley-285e94b`, `brotli 1.2.1`, `solid1 1.9.20`, `solid-js 2.0.3`, `@solidjs/web 2.0.3`, `@solidjs/signals 2.0.3`, `react 19.3.1`, `react-dom 19.3.1`, `vite 7.3.8`, `esbuild 0.28.2`, `rollup 4.68.7`, `@babel/core 7.29.0`, `babel-preset-solid 1.9.19`, `@solidjs/babel-plugin 2.0.2`, `playwright 1.64.0`, `what-compiler 0.15.1`, `chromium 156.0.8078.4`.
+- What working-tree build at `222d70dad07af0f38940b91950e0513b65d790f9`. Git reported no local core or compiler changes.
 
 ## Krausest package provenance
 
@@ -53,12 +53,12 @@ These are the sibling harness’s own package-level, pre-minifier Rollup totals.
 | react | `react-dom@19.2.7` | 561127 |
 | react | `scheduler@0.27.0` | 11360 |
 | react | `what-krausest-benchmark@0.0.0` | 5452 |
-| react-compat | `what-core@0.15.0` | 155287 |
+| react-compat | `what-core@0.15.1` | 155287 |
 | react-compat | `what-krausest-benchmark@0.0.0` | 4360 |
-| react-compat | `what-react@0.15.0` | 165125 |
-| react-translate | `what-core@0.15.0` | 246300 |
+| react-compat | `what-react@0.15.1` | 165297 |
+| react-translate | `what-core@0.15.1` | 246300 |
 | react-translate | `what-krausest-benchmark@0.0.0` | 5545 |
-| react-translate | `what-react@0.15.0` | 5003 |
+| react-translate | `what-react@0.15.1` | 5003 |
 | solid | `solid-js@1.9.20` | 22362 |
 | solid | `what-krausest-benchmark@0.0.0` | 4372 |
 | solid-rows | `solid-js@1.9.20` | 22362 |
@@ -72,9 +72,9 @@ These are the sibling harness’s own package-level, pre-minifier Rollup totals.
 | solid2-rows | `solid-js@2.0.3` | 850 |
 | solid2-rows | `what-krausest-solid2@0.0.0` | 4576 |
 | vanilla | `what-krausest-benchmark@0.0.0` | 4723 |
-| what | `what-core@0.15.0` | 227653 |
+| what | `what-core@0.15.1` | 227653 |
 | what | `what-krausest-benchmark@0.0.0` | 4687 |
-| what-rows | `what-core@0.15.0` | 244681 |
+| what-rows | `what-core@0.15.1` | 244681 |
 | what-rows | `what-krausest-benchmark@0.0.0` | 4938 |
 
 
