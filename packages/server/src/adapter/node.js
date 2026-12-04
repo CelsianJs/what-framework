@@ -3,6 +3,7 @@
 // (Node 18+ ships global Request/Response/Headers).
 
 import { createRequire } from 'node:module';
+import * as zlib from 'node:zlib';
 import { createRequestHandler } from './core.js';
 import { bodyLimitOf, tooLargeResponse } from '../action-handler.js';
 import { nodeRequestHost, requestScheme, requestUrl } from '../request-url.js';
@@ -80,15 +81,55 @@ function drained(res) {
   });
 }
 
+// Node's bundled fetch decodes supported content codings but exposes the
+// origin headers. Constructed Responses (type "default") carry the bytes
+// their caller supplied. Keep the original headers for a bodyless response
+// and when fetch leaves an unsupported coding chain intact.
+const fetchDecoders = new Set(['gzip', 'x-gzip', 'deflate', 'br']);
+// Undici added its fetch Zstandard decoder in 7.11. Node 22's bundled
+// Undici 6 still passes those bytes through even when node:zlib has Zstd.
+const [undiciMajor, undiciMinor] = (process.versions.undici ?? '').split('.').map(Number);
+if (typeof zlib.createZstdDecompress === 'function' && (undiciMajor > 7 || (undiciMajor === 7 && undiciMinor >= 11))) {
+  fetchDecoders.add('zstd');
+}
+
+function hasDecodedFetchBody(response) {
+  if (!response.body || !(response instanceof Response)
+    || (response.type !== 'basic' && response.type !== 'cors') || !/^https?:/.test(response.url)) return false;
+  const encoding = response.headers.get('content-encoding');
+  return encoding !== null && encoding.toLowerCase().split(',').every((coding) => fetchDecoders.has(coding.trim()));
+}
+
+// These fields describe the coded bytes or the origin's ability to serve
+// ranges of those bytes. A decoded body cannot carry their original values.
+const decodedBodyHeaders = new Set([
+  'content-encoding', 'content-length', 'content-digest', 'repr-digest',
+  'digest', 'content-md5', 'accept-ranges',
+]);
+
 // Streams the body as it is produced. A streamed page reaches the client
 // shell-first instead of being buffered whole, and write() reporting a full
 // socket pauses reading until it drains.
-async function sendWebResponse(res, webRes) {
+async function sendWebResponse(res, webRes, method) {
+  const decoded = method !== 'HEAD' && hasDecodedFetchBody(webRes);
+  if (decoded && webRes.status === 206) {
+    // Content-Range is measured in coded bytes. Fetch no longer exposes those
+    // bytes, so neither their range offsets nor a full response can be sent.
+    webRes.body.cancel().catch(() => {});
+    res.statusCode = 502;
+    res.setHeader('cache-control', 'no-store');
+    res.end();
+    return;
+  }
   res.statusCode = webRes.status;
   // setHeader replaces, and a Headers object yields each Set-Cookie on its own,
   // so copying them one by one kept only the last cookie.
   webRes.headers.forEach((value, key) => {
-    if (key !== 'set-cookie') res.setHeader(key, value);
+    if (key === 'set-cookie' || (decoded && decodedBodyHeaders.has(key))) return;
+    // A weak ETag can identify equivalent content across codings. A strong
+    // one identifies the original encoded bytes, including for If-Range.
+    if (decoded && key === 'etag' && !value.startsWith('W/')) return;
+    res.setHeader(key, value);
   });
   const cookies = webRes.headers.getSetCookie();
   if (cookies.length) res.setHeader('set-cookie', cookies);
@@ -163,7 +204,7 @@ export function toNodeListener(handler, options = {}) {
   const limit = bodyLimitOf(options.bodyLimit !== undefined ? options : { bodyLimit: handler.bodyLimit });
   return async function listener(req, res) {
     try {
-      await sendWebResponse(res, await respond(handler, req, res, limit));
+      await sendWebResponse(res, await respond(handler, req, res, limit), req.method);
     } catch (err) {
       failed(res, err);
     }
@@ -190,7 +231,7 @@ export function whatMiddleware(options = {}) {
     }
     if (webRes.status === 404 && typeof next === 'function') return next();
     try {
-      await sendWebResponse(res, webRes);
+      await sendWebResponse(res, webRes, req.method);
     } catch (err) {
       failed(res, err);
     }
