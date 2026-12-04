@@ -101,9 +101,10 @@ Every other file is a **native file**. `/** @jsxImportSource what-framework */`
 makes a file native whatever it imports.
 
 In the dev server, an edit that turns a file from one kind into the other
-(adding or removing its `react` import, say) reloads the page, but the files
-that import it stay compiled for what it was. Restart the dev server after
-such an edit (a known issue in 0.15.0).
+recompiles its importers and reloads the page. This includes an edit to a
+JavaScript or TypeScript helper that changes whether a JSX file calls a
+React hook, including calls through a barrel. With 0.15.0, restart the dev
+server after such an edit to clear the importers' old transforms.
 
 ## In a native file
 
