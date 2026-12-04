@@ -8,7 +8,7 @@ export const flows = {
     { action: 'enter', target: '.new-todo', value: 'Smoke task', selector: '.todo-list li', expected: /Smoke task/, max: 28 },
   ],
   'what-starter': [{ action: 'link', target: 'a[href="/add"]', selector: 'form', expected: /Add Contact/, max: 80 }],
-  'scaffold-spa': [click('+', 'output', /^1$/)],
+  'scaffold-spa': [click('Increase count', 'output', /^1$/)],
   'scaffold-islands': [click('Increase', '.counter output', /^4$/)],
   'scaffold-fullstack': [click('Like', '.like-demo output', /^1$/)],
   // sites/showcase, served by its serve.js from the workspace source.
