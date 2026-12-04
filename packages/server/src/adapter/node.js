@@ -109,6 +109,10 @@ const decodedBodyHeaders = new Set([
 
 function applyWebHeaders(res, webRes, normalized) {
   res.statusCode = webRes.status;
+  if (normalized) {
+    for (const name of decodedBodyHeaders) res.removeHeader(name);
+    res.removeHeader('etag');
+  }
   webRes.headers.forEach((value, key) => {
     if (key === 'set-cookie' || (normalized && decodedBodyHeaders.has(key))) return;
     // A weak ETag can identify equivalent content across codings. A strong
@@ -131,8 +135,8 @@ async function sendWebResponse(res, webRes, method) {
   }
   // HEAD and 304 metadata from Fetch describes the same coded representation
   // as a GET from that origin. Outbound GET would send the decoded bytes.
-  const normalized = (body !== null || status === 304 || (method === 'HEAD' && status === 200))
-    && hasDecodableFetchCoding(webRes);
+  const headWithRepresentation = method === 'HEAD' && status >= 200 && status !== 204 && status !== 205;
+  const normalized = (body !== null || status === 304 || headWithRepresentation) && hasDecodableFetchCoding(webRes);
   if (normalized && status === 206) {
     // Content-Range is measured in coded bytes. Fetch no longer exposes those
     // bytes, so neither their range offsets nor a full response can be sent.

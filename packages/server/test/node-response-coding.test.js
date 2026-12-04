@@ -216,3 +216,41 @@ test('HEAD cancels a handler body without waiting for a first chunk', { timeout:
   assert.equal(res.body, null);
   assert.equal(cancelled, true);
 });
+
+test('normalized Fetch successes clear staged coding and match HEAD metadata to GET', async (t) => {
+  const text = 'An ordinary HTTP response';
+  const gzip = zlib.gzipSync(text);
+  const upstream = await listen(t, (req, res) => {
+    const status = req.url === '/missing' ? 404 : req.url === '/range' ? 206 : 200;
+    const headers = { 'content-encoding': 'gzip', 'content-length': String(gzip.length) };
+    if (status === 206) headers['content-range'] = `bytes 0-${gzip.length - 1}/${gzip.length}`;
+    res.writeHead(status, headers);
+    res.end(req.method === 'HEAD' ? undefined : gzip);
+  });
+  const listener = toNodeListener((req) => fetch(upstream + new URL(req.url).pathname, {
+    method: req.method,
+    signal: req.signal,
+  }));
+  const served = await listen(t, (req, res) => {
+    res.setHeader('content-encoding', 'br');
+    res.setHeader('content-length', '100');
+    res.setHeader('content-digest', 'sha-256=:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=:');
+    res.setHeader('etag', '"staged"');
+    res.setHeader('x-middleware', 'kept');
+    listener(req, res);
+  });
+
+  for (const [path, status] of [['/ok', 200], ['/missing', 404], ['/range', 502]]) {
+    for (const method of ['GET', 'HEAD']) {
+      const response = await fetch(served + path, { method });
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get('content-encoding'), null);
+      assert.equal(response.headers.get('content-digest'), null);
+      assert.equal(response.headers.get('etag'), null);
+      assert.equal(response.headers.get('content-range'), null);
+      assert.equal(response.headers.get('content-length'), status === 502 ? '0' : null);
+      assert.equal(response.headers.get('x-middleware'), 'kept');
+      assert.equal(await response.text(), method === 'GET' && status !== 502 ? text : '');
+    }
+  }
+});
