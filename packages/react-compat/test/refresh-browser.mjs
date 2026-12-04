@@ -4,13 +4,15 @@
 // a full-compat one (reactCompat() alone: createRoot at the top). The test
 // edits their React files on disk and checks that each edit renders in place
 // with the state kept or started again as Fast Refresh's rules say, with no
-// reload (a value set on `window` survives).
+// reload (a value set on `window` survives). Other apps change a component's
+// JSX runtime and check that a reload picks up its importer's new transform.
 //
 //   node packages/react-compat/test/refresh-browser.mjs                 Chromium, WebKit and Firefox
 //   node packages/react-compat/test/refresh-browser.mjs --browser=webkit
 //   WHAT_REFRESH_PORT=12600 ...   the dev servers' ports, counting up from it (default: any free port)
 import path from 'node:path';
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -307,6 +309,51 @@ const COMPAT = {
   'src/App.jsx': app(),
 };
 
+const nativeSwitch = `import { signal } from 'what-framework';
+import { useCount } from './useCount.js';
+export function Switch() {
+  const n = signal(0);
+  return <button id="switch" onClick={() => n(n() + 1)}>native {n()}</button>;
+}
+`;
+const reactSwitch = `import { useState } from 'react';
+export function Switch() {
+  const [n, setN] = useState(0);
+  return <button id="switch" onClick={() => setN(n + 1)}>React {n}</button>;
+}
+`;
+const hookSwitch = nativeSwitch.replace('const n = signal(0);', 'const [n, setN] = useCount();')
+  .replace('n(n() + 1)}>native {n()}', 'setN(n + 1)}>React {n}');
+
+function switchApp(from, to, before, after) {
+  return {
+    files: {
+      'index.html': html,
+      'src/main.jsx': `import { mount } from 'what-framework';
+import { Switch } from './barrel.js';
+mount(<Switch />, '#main');
+window.ready = true;
+`,
+      'src/barrel.js': "export { Switch } from './Switch.jsx';\n",
+      'src/Switch.jsx': before,
+      'src/useCount.js': "import { useState } from 'react';\nexport const useCount = () => useState(0);\n",
+    },
+    plugins: () => [what(), reactCompat()],
+    clicks: ['switch'],
+    ready: shows({ switch: `${from} 1` }),
+    steps: [{
+      name: `a file switches from ${from} to ${to} through a barrel`,
+      file: 'src/Switch.jsx',
+      source: after,
+      reload: true,
+      island: to === 'React',
+      until: shows({ switch: `${to} 0` }),
+      clicksAfter: ['switch'],
+      then: shows({ switch: `${to} 1` }),
+    }],
+  };
+}
+
 // =====================================================================
 // The steps: an edit, and what the page shows once it has taken it.
 // =====================================================================
@@ -315,7 +362,7 @@ const text = (id) => `document.getElementById(${JSON.stringify(id)})?.textConten
 const shows = (expected) => Object.entries(expected).map(([id, value]) => `${text(id)} === ${JSON.stringify(value)}`).join(' && ');
 
 /**
- * @typedef {{ name: string, file?: string, source?: string, clicks?: string[], until?: string, logged?: RegExp, errors?: RegExp, clicksAfter?: string[], then?: string }} Step
+ * @typedef {{ name: string, file?: string, source?: string, clicks?: string[], until?: string, logged?: RegExp, errors?: RegExp, clicksAfter?: string[], then?: string, reload?: boolean, island?: boolean }} Step
  * `logged`: what the page logs once it has taken the edit, when nothing on it changes.
  * `errors`: the errors the edit makes the page report (accepted while it and the next step run).
  * Firefox writes an Error that Vite's client logs as `[vite] Error` or `[vite] JSHandle@object`.
@@ -353,6 +400,9 @@ const laterSteps = (top, counted) => [
 ];
 
 const APPS = {
+  'native-to-react': switchApp('native', 'React', nativeSwitch, reactSwitch),
+  'native-to-react-hook': switchApp('native', 'React', nativeSwitch, hookSwitch),
+  'react-to-native': switchApp('React', 'native', reactSwitch, nativeSwitch),
   mixed: {
     files: MIXED,
     plugins: () => [what(), reactCompat()],
@@ -424,8 +474,13 @@ async function runOnce(browserName, appName, attempt) {
     plugins: spec.plugins(),
     cacheDir: path.join(dir, '.vite'),
     optimizeDeps: { noDiscovery: true, include: [] },
-    // The page's errors are checked here, the ones the steps cause included.
-    server: { host: '127.0.0.1', port, strictPort: port !== 0, forwardConsole: false },
+    server: {
+      host: '127.0.0.1', port, strictPort: port !== 0,
+      // The runner checks browser errors. Chokidar's default change throttle
+      // can drop the next scripted save when the browser reacts within 50 ms.
+      forwardConsole: false,
+      watch: { awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 } },
+    },
   }).finally(() => { console.log = log; });
   if (port !== 0) port++;
   const browser = await playwright[browserName].launch();
@@ -478,7 +533,9 @@ async function runOnce(browserName, appName, attempt) {
       try {
         for (const id of step.clicks || []) await page.click('#' + id, { timeout: TIMEOUT });
         const logged = messages.length;
+        const reloaded = step.reload && page.waitForEvent('load', { timeout: TIMEOUT });
         if (step.file) fs.writeFileSync(path.join(dir, step.file), step.source);
+        if (reloaded) await reloaded;
         if (step.logged) {
           const pattern = step.logged;
           for (const end = Date.now() + TIMEOUT; !messages.slice(logged).some((m) => pattern.test(m)); await new Promise((r) => setTimeout(r, 50))) {
@@ -488,8 +545,16 @@ async function runOnce(browserName, appName, attempt) {
         if (step.until) await page.waitForFunction(step.until, null, { timeout: TIMEOUT });
         for (const id of step.clicksAfter || []) await page.click('#' + id, { timeout: TIMEOUT });
         if (step.then) await page.waitForFunction(step.then, null, { timeout: TIMEOUT });
+        if (step.island !== undefined) {
+          const { code } = await server.transformRequest('/src/main.jsx');
+          assert.equal(/\bReactIsland\b/.test(code), step.island, 'the unchanged importer uses the new runtime');
+        }
         const kept = await page.evaluate(() => window.__kept);
-        if (kept !== 'no reload' || loads !== started) throw new Error(`the page reloaded (${loads - started} loads)`);
+        if (step.reload) {
+          if (kept !== undefined || loads !== started + 1) throw new Error(`expected one reload (${loads - started} loads)`);
+        } else if (kept !== 'no reload' || loads !== started) {
+          throw new Error(`the page reloaded (${loads - started} loads)`);
+        }
         console.log('ok  ', name);
         results.push({ name, ok: true });
       } catch (e) {

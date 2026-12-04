@@ -1047,6 +1047,16 @@ export function mixedJsx(options = {}) {
   let cacheDir = null;
   // A module Vite pre-bundled (its dependency cache, node_modules/.vite by default).
   const isOptimized = (id) => (cacheDir !== null && id.startsWith(cacheDir)) || id.includes('/node_modules/.vite/');
+  const importResolver = (ctx, resolve) => async (source, importer) => {
+    const r = await resolve(source, importer, { skipSelf: true });
+    if (!r || r.external) return null;
+    if (!isOptimized(r.id)) return r.id;
+    // Resolve a pre-bundled dependency to the package it came from.
+    const known = optimizedSource(ctx, r.id);
+    if (known) return known;
+    const scanned = await resolve(source, importer, { skipSelf: true, scan: true }).catch(() => null);
+    return scanned && !scanned.external && !isOptimized(scanned.id) ? scanned.id : r.id;
+  };
   const signatures = new Map();
   /** @type {Map<string, boolean>} Whether each file was a React file when it was last compiled. */
   const kinds = new Map();
@@ -1086,19 +1096,7 @@ export function mixedJsx(options = {}) {
       const file = id.split('?')[0];
       if (!matches(include, file)) return null;
       const c = ensure();
-      const ctx = this;
-      const resolveImport = async (source, importer) => {
-        const r = await ctx.resolve(source, importer, { skipSelf: true });
-        if (!r || r.external) return null;
-        if (!isOptimized(r.id)) return r.id;
-        // A dependency Vite pre-bundles in development resolves to its bundle;
-        // the package it comes from is what decides. Resolve as Vite's own
-        // dependency scan does, which never answers with a bundle.
-        const known = optimizedSource(ctx, r.id);
-        if (known) return known;
-        const scanned = await ctx.resolve(source, importer, { skipSelf: true, scan: true }).catch(() => null);
-        return scanned && !scanned.external && !isOptimized(scanned.id) ? scanned.id : r.id;
-      };
+      const resolveImport = importResolver(this, this.resolve.bind(this));
       // From here on, and in what the classification awaits.
       resolving.enterWith(resolveImport);
       // Whether `source` imported by `importer` is a file of the app (not a package).
@@ -1113,7 +1111,8 @@ export function mixedJsx(options = {}) {
       const t = babel.types;
 
       const reactFile = await c.fileIsReact(file, code);
-      kinds.set(file, reactFile === true);
+      kinds.set(file, reactFile);
+      translatedIn.delete(file);
       // TypeScript knows one thing about a file's JSX: the tsconfig's
       // jsxImportSource (What's, for native files) or the file's own pragma.
       // A React file in TypeScript without the pragma compiles here, and tsc
@@ -1281,28 +1280,30 @@ export function mixedJsx(options = {}) {
       if (classifier.parseFile(file, code) === null) return;
       const prev = signatures.get(file);
       const next = classifier.signature(file, code);
-      // Translate mode: a component that translated and now stays React (or
-      // the other way) is rendered another way by the files that import it
-      // (an island or not, a React root or a native one): start over.
-      if (translatedIn.has(file)) {
-        const names = await classifier.fileIsReact(file, code) ? (await classifier.translation(file, code)).names : new Set();
-        if ([...names].sort().join(',') !== translatedIn.get(file)) {
-          signatures.set(file, next);
-          // Vite keeps a module's compiled code until that module changes:
-          // the page loads again with every module compiled again.
-          server.moduleGraph.invalidateAll();
-          server.ws.send({ type: 'full-reload' });
-          return [];
-        }
+      // Adding or removing a call to an already-imported React hook can
+      // switch the file's runtime even when the signature is unchanged.
+      const previousKind = kinds.get(file);
+      const previousTranslation = translatedIn.get(file);
+      const environment = server.environments?.client;
+      const container = environment?.pluginContainer ?? server.pluginContainer;
+      const resolveImport = importResolver({ environment }, container.resolveId.bind(container));
+      const reactFile = await resolving.run(resolveImport, () => classifier.fileIsReact(file, code));
+      const kindChanged = reactFile !== previousKind;
+      let translationChanged = false;
+      if (!kindChanged && previousTranslation !== undefined) {
+        const { names } = await classifier.translation(file, code);
+        translationChanged = [...names].sort().join(',') !== previousTranslation;
       }
-      if (next === prev) return;
       signatures.set(file, next);
-      // A React file that stays one, exporting what it did: what the files
-      // that import it decided stands, and the edit is a hot update (Fast
-      // Refresh). A new hook import (useReducer) is such an edit.
-      if (refresh && kinds.get(file) === true && reexports(prev) === reexports(next) && await classifier.fileIsReact(file, code)) return;
-      // Which tags are React components may have changed in the files that
-      // import this one: start over.
+      if (!kindChanged && !translationChanged) {
+        if (next === prev) return;
+        // A React file that stays one, exporting what it did: what the files
+        // that import it decided stands, and the edit is a Fast Refresh.
+        if (refresh && reactFile && reexports(prev) === reexports(next)) return;
+      }
+      // Vite can reuse an importer's old transform on a reload. Discard those
+      // transforms too, including importers that reach this file via barrels.
+      server.moduleGraph.invalidateAll();
       server.ws.send({ type: 'full-reload' });
       return [];
     },
