@@ -26,6 +26,15 @@ bun create what@latest my-app
 npm create what@latest my-app -- --yes
 ```
 
+### SPA with React library support
+
+```bash
+npm create what@latest my-app -- --yes --template=spa --react
+```
+
+`--react` adds a React island to the native What SPA. Omit `--yes` to choose
+the CSS approach interactively.
+
 ### Full-stack template
 
 ```bash

@@ -26,6 +26,7 @@ for (let i = 0; i < args.length; i += 1) {
 }
 const flags = new Set(args.filter(a => a.startsWith('-')));
 const skipPrompts = flags.has('--yes') || flags.has('-y');
+const enableReact = flags.has('--react');
 const showHelp = flags.has('--help') || flags.has('-h');
 let templateFlag = flags.has('--fullstack') ? 'fullstack' : null;
 for (const f of flags) { const m = f.match(/^--template=(.*)$/); if (m) templateFlag = m[1].trim(); }
@@ -62,6 +63,7 @@ if (showHelp) {
                         actions, origin-first ISR) instead of an SPA
     --template=<name>   'spa' (default), 'fullstack', or 'islands' (JSX pages
                         prerendered to static HTML, with interactive islands)
+    --react             Add React library support to the SPA template
     -y, --yes           Skip prompts and use defaults
     -h, --help          Show this help message
 `);
@@ -147,7 +149,7 @@ function createPrompter() {
 // ---------------------------------------------------------------------------
 async function gatherOptions() {
   let projectName = positional[0];
-  let reactCompat = false;
+  let reactCompat = enableReact;
   let cssApproach = 'none'; // 'none' | 'tailwind' | 'stylex'
 
   if (skipPrompts) {
@@ -173,7 +175,7 @@ async function gatherOptions() {
   // The full-stack template is buildless and the islands template renders
   // every page on the server, so neither applies to them.
   if (template === 'spa') {
-    reactCompat = await prompter.confirm('Add React library support? (what-react)');
+    reactCompat ||= await prompter.confirm('Add React library support? (what-react)');
 
     cssApproach = await prompter.select('CSS approach:', [
       { label: 'None (vanilla CSS)', value: 'none' },
@@ -615,6 +617,7 @@ mount(<App />, '#app');
 // native App becomes a React island (what-react's MIXED.md).
 function generateMainWithReactCompat({ cssApproach }) {
   const header = `import { mount, signal } from 'what-framework';
+import { SkipLink } from 'what-framework/a11y';
 import { BearCounter } from './react/BearCounter';
 `;
   const note = `// App is a native What component: it runs once, and {count()} updates only
@@ -629,30 +632,33 @@ function App() {
   const count = signal(0, 'count');
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-slate-50">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-8 shadow-lg">
-        <h1 className="text-2xl font-bold text-slate-900">What Framework</h1>
-        <p className="mt-1 text-slate-500">Native What + a React library, with Tailwind CSS.</p>
+    <>
+      <SkipLink />
+      <main id="main" tabIndex={-1} className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-8 shadow-lg">
+          <h1 className="text-2xl font-bold text-slate-900">What Framework</h1>
+          <p className="mt-1 text-slate-500">Native What + a React library, with Tailwind CSS.</p>
 
-        <section className="mt-6 inline-flex items-center gap-3">
-          <button
-            className="w-9 h-9 rounded-lg border border-slate-300 bg-white text-slate-900 hover:border-blue-600 cursor-pointer"
-            onClick={() => count(c => c - 1)}
-          >
-            -
-          </button>
-          <output className="min-w-[2ch] text-center font-bold">{count()}</output>
-          <button
-            className="w-9 h-9 rounded-lg border border-slate-300 bg-white text-slate-900 hover:border-blue-600 cursor-pointer"
-            onClick={() => count(c => c + 1)}
-          >
-            +
-          </button>
-        </section>
+          <section className="mt-6 inline-flex items-center gap-3">
+            <button
+              className="w-9 h-9 rounded-lg border border-slate-300 bg-white text-slate-900 hover:border-blue-600 cursor-pointer"
+              type="button" aria-label="Decrease count" onClick={() => count(c => c - 1)}
+            >
+              -
+            </button>
+            <output aria-live="polite" aria-atomic="true" className="min-w-[2ch] text-center font-bold">{count()}</output>
+            <button
+              className="w-9 h-9 rounded-lg border border-slate-300 bg-white text-slate-900 hover:border-blue-600 cursor-pointer"
+              type="button" aria-label="Increase count" onClick={() => count(c => c + 1)}
+            >
+              +
+            </button>
+          </section>
 
-        <BearCounter />
-      </div>
-    </main>
+          <BearCounter />
+        </div>
+      </main>
+    </>
   );
 }
 
@@ -705,20 +711,23 @@ function App() {
   const count = signal(0, 'count');
 
   return (
-    <main {...stylex.props(styles.page)}>
-      <div {...stylex.props(styles.shell)}>
-        <h1 {...stylex.props(styles.heading)}>What Framework</h1>
-        <p {...stylex.props(styles.subtitle)}>Native What + a React library, with StyleX.</p>
+    <>
+      <SkipLink />
+      <main id="main" tabIndex={-1} {...stylex.props(styles.page)}>
+        <div {...stylex.props(styles.shell)}>
+          <h1 {...stylex.props(styles.heading)}>What Framework</h1>
+          <p {...stylex.props(styles.subtitle)}>Native What + a React library, with StyleX.</p>
 
-        <section {...stylex.props(styles.counter)}>
-          <button {...stylex.props(styles.button)} onClick={() => count(c => c - 1)}>-</button>
-          <output {...stylex.props(styles.output)}>{count()}</output>
-          <button {...stylex.props(styles.button)} onClick={() => count(c => c + 1)}>+</button>
-        </section>
+          <section {...stylex.props(styles.counter)}>
+            <button {...stylex.props(styles.button)} type="button" aria-label="Decrease count" onClick={() => count(c => c - 1)}>-</button>
+            <output aria-live="polite" aria-atomic="true" {...stylex.props(styles.output)}>{count()}</output>
+            <button {...stylex.props(styles.button)} type="button" aria-label="Increase count" onClick={() => count(c => c + 1)}>+</button>
+          </section>
 
-        <BearCounter />
-      </div>
-    </main>
+          <BearCounter />
+        </div>
+      </main>
+    </>
   );
 }
 
@@ -732,18 +741,21 @@ function App() {
   const count = signal(0, 'count');
 
   return (
-    <main className="app-shell">
-      <h1>What Framework</h1>
-      <p>Native What components, with a React library inside.</p>
+    <>
+      <SkipLink />
+      <main id="main" tabIndex={-1} className="app-shell">
+        <h1>What Framework</h1>
+        <p>Native What components, with a React library inside.</p>
 
-      <section className="counter">
-        <button onClick={() => count(c => c - 1)}>-</button>
-        <output>{count()}</output>
-        <button onClick={() => count(c => c + 1)}>+</button>
-      </section>
+        <section className="counter">
+          <button type="button" aria-label="Decrease count" onClick={() => count(c => c - 1)}>-</button>
+          <output aria-live="polite" aria-atomic="true">{count()}</output>
+          <button type="button" aria-label="Increase count" onClick={() => count(c => c + 1)}>+</button>
+        </section>
 
-      <BearCounter />
-    </main>
+        <BearCounter />
+      </main>
+    </>
   );
 }
 
@@ -778,7 +790,7 @@ export function BearCounter() {
   return (
     <div className="mt-6 p-4 bg-amber-50 border border-amber-200 rounded-xl">
       <p className="text-sm text-amber-700 font-medium">Zustand store (React library)</p>
-      <p className="mt-1 text-2xl font-bold text-amber-900">{bears} bears</p>
+      <output aria-live="polite" aria-atomic="true" className="block mt-1 text-2xl font-bold text-amber-900">{bears} bears</output>
       <div className="mt-2 flex gap-2">
         <button
           className="px-3 py-1 rounded-lg border border-amber-300 bg-white text-amber-800 hover:border-amber-500 cursor-pointer text-sm"
@@ -810,7 +822,7 @@ const styles = stylex.create({
     borderRadius: 12,
   },
   label: { fontSize: '0.875rem', color: '#92400e', fontWeight: 500 },
-  count: { marginTop: '0.25rem', fontSize: '1.5rem', fontWeight: 700, color: '#78350f' },
+  count: { display: 'block', marginTop: '0.25rem', fontSize: '1.5rem', fontWeight: 700, color: '#78350f' },
   buttons: { marginTop: '0.5rem', display: 'flex', gap: '0.5rem' },
   button: {
     padding: '0.25rem 0.75rem',
@@ -832,7 +844,7 @@ export function BearCounter() {
   return (
     <div {...stylex.props(styles.box)}>
       <p {...stylex.props(styles.label)}>Zustand store (React library)</p>
-      <p {...stylex.props(styles.count)}>{bears} bears</p>
+      <output aria-live="polite" aria-atomic="true" {...stylex.props(styles.count)}>{bears} bears</output>
       <div {...stylex.props(styles.buttons)}>
         <button {...stylex.props(styles.button)} onClick={increase}>Add bear</button>
         <button {...stylex.props(styles.button)} onClick={reset}>Reset</button>
@@ -851,7 +863,7 @@ export function BearCounter() {
   return (
     <div className="zustand-demo">
       <p className="zustand-label">Zustand store (React library)</p>
-      <p className="zustand-count">{bears} bears</p>
+      <output aria-live="polite" aria-atomic="true" className="zustand-count">{bears} bears</output>
       <div className="zustand-buttons">
         <button className="zustand-btn" onClick={increase}>Add bear</button>
         <button className="zustand-btn" onClick={reset}>Reset</button>
@@ -934,6 +946,8 @@ output {
 }
 
 .zustand-count {
+  display: block;
+  text-align: left;
   margin: 0.25rem 0 0;
   font-size: 1.5rem;
   font-weight: 700;
@@ -980,6 +994,7 @@ function generateReadme(packageName, { reactCompat, cssApproach, template }) {
 
   if (reactCompat) {
     notes += `
+- The compatibility runtime reports React version \`18.3.1\`. The included React 19 types check JSX and library APIs. Libraries that require a React 19 runtime version may reject the shim.
 - React libraries work through \`what-react\`. Your files stay native What; a file that imports \`react\` or calls a React library's hook (like \`src/react/BearCounter.tsx\`) is a React file, and its components render as React islands inside native ones. See what-react's MIXED.md.
 - The \`what-react/vite\` plugin points every \`react\` import at what-react, in \`vite\`, \`vite build\` and a server build. A React library needs no entry in \`vite.config.js\`.
 - TypeScript: put React .tsx files under \`src/react/\` and run \`npm run typecheck\`. TypeScript checks that directory with React's JSX types and other files with What's.`;
@@ -2563,6 +2578,10 @@ a {
 async function main() {
   const options = await gatherOptions();
   const { projectName, reactCompat, cssApproach } = options;
+  if (reactCompat && options.template !== 'spa') {
+    console.error('\nError: --react requires the SPA template (--template=spa).');
+    process.exit(1);
+  }
 
   const root = resolve(process.cwd(), projectName);
   const packageName = basename(root);
