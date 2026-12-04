@@ -325,7 +325,7 @@ export function Switch() {
 const hookSwitch = nativeSwitch.replace('const n = signal(0);', 'const [n, setN] = useCount();')
   .replace('n(n() + 1)}>native {n()}', 'setN(n + 1)}>React {n}');
 
-function switchApp(from, to, before, after) {
+function switchApp(from, to, before, after, edited = 'src/Switch.jsx') {
   return {
     files: {
       'index.html': html,
@@ -343,7 +343,7 @@ window.ready = true;
     ready: shows({ switch: `${from} 1` }),
     steps: [{
       name: `a file switches from ${from} to ${to} through a barrel`,
-      file: 'src/Switch.jsx',
+      file: edited,
       source: after,
       reload: true,
       island: to === 'React',
@@ -352,6 +352,53 @@ window.ready = true;
       then: shows({ switch: `${to} 1` }),
     }],
   };
+}
+
+const nativeHook = `import { signal } from 'what-framework';
+export function useCount() {
+  const n = signal(0);
+  return [() => 'native ' + n(), () => n(n() + 1)];
+}
+`;
+const reactHook = `import { useState } from 'react';
+export function useCount() {
+  const [n, setN] = useState(0);
+  return [() => 'React ' + n, () => setN(n + 1)];
+}
+`;
+
+function helperSwitchApp(from, to, before, after, extension) {
+  const helper = `src/useCount.${extension}`;
+  const spec = switchApp(from, to, '', after, helper);
+  Object.assign(spec.files, {
+    'src/Switch.jsx': `import { useCount } from './hooks.js';
+export function Switch() {
+  const [label, increment] = useCount();
+  return <button id="switch" onClick={increment}>{label()}</button>;
+}
+`,
+    'src/hooks.js': `export { useCount } from './useCount.${extension}';\n`,
+    [helper]: before,
+  });
+  if (from === 'React') {
+    spec.files['src/main.jsx'] = spec.files['src/main.jsx']
+      .replace('mount(<Switch />', "import { Unrelated } from './Unrelated.jsx';\nmount(<main><Switch /><Unrelated /></main>");
+    spec.files['src/Unrelated.jsx'] = 'export function Unrelated() { return <p id="unrelated">before</p>; }';
+    spec.steps.unshift({
+      name: 'an unrelated native component edit leaves React state intact',
+      file: 'src/Unrelated.jsx',
+      source: spec.files['src/Unrelated.jsx'].replace('>before<', '>after<'),
+      until: shows({ unrelated: 'after', switch: 'React 1' }),
+    }, {
+      name: 'a same-runtime edit to the hook keeps React state',
+      file: helper,
+      source: reactHook.replace("'React '", "'tally '"),
+      until: shows({ switch: 'tally 1' }),
+      clicksAfter: ['switch'],
+      then: shows({ switch: 'tally 2' }),
+    });
+  }
+  return spec;
 }
 
 // =====================================================================
@@ -403,6 +450,8 @@ const APPS = {
   'native-to-react': switchApp('native', 'React', nativeSwitch, reactSwitch),
   'native-to-react-hook': switchApp('native', 'React', nativeSwitch, hookSwitch),
   'react-to-native': switchApp('React', 'native', reactSwitch, nativeSwitch),
+  'js-helper-to-react': helperSwitchApp('native', 'React', nativeHook, reactHook, 'js'),
+  'ts-helper-to-native': helperSwitchApp('React', 'native', reactHook, nativeHook, 'ts'),
   mixed: {
     files: MIXED,
     plugins: () => [what(), reactCompat()],

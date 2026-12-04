@@ -1270,17 +1270,27 @@ export function mixedJsx(options = {}) {
       return { code: reactFile && !nativeCode ? out.code + REACT_SOURCE_TAIL : out.code, map: out.map };
     },
 
-    async handleHotUpdate({ file, server }) {
+    /** @param {import('vite').HmrContext} ctx */
+    async handleHotUpdate({ file, modules, server }) {
       const c = classifier;
-      if (!signatures.has(file) || c === null) return;
+      if (c === null || !SCRIPT_RE.test(file)) return;
+      const prev = signatures.get(file);
+      // A plain JS/TS helper can change the runtime of JSX files that call
+      // its hooks. Follow Vite's importers through barrels to find them.
+      const importers = new Map();
+      const visited = new Set(modules);
+      for (const mod of visited) {
+        if (mod.file && mod.file !== file && kinds.has(mod.file)) importers.set(mod.file, kinds.get(mod.file));
+        for (const importer of mod.importers) visited.add(importer);
+      }
+      if (prev === undefined && importers.size === 0) return;
       let code;
       try { code = fs.readFileSync(file, 'utf8'); } catch { return; }
       c.invalidate(file);
       // Code that does not parse: the compile reports it (Vite's overlay),
       // and what the file is stays what it was until it parses again.
       if (c.parseFile(file, code) === null) return;
-      const prev = signatures.get(file);
-      const next = c.signature(file, code);
+      const next = prev === undefined ? undefined : c.signature(file, code);
       // Adding or removing a call to an already-imported React hook can
       // switch the file's runtime even when the signature is unchanged.
       const previousKind = kinds.get(file);
@@ -1288,16 +1298,22 @@ export function mixedJsx(options = {}) {
       const environment = server.environments?.client;
       const container = environment?.pluginContainer ?? server.pluginContainer;
       const resolveImport = importResolver({ environment }, container.resolveId.bind(container));
-      const reactFile = (await resolving.run(resolveImport, () => c.fileIsReact(file, code))) === true;
-      const kindChanged = reactFile !== previousKind;
+      const { reactFile, kindChanged } = await resolving.run(resolveImport, async () => {
+        const reactFile = previousKind !== undefined && await c.fileIsReact(file, code) === true;
+        if (previousKind !== undefined && reactFile !== previousKind) return { reactFile, kindChanged: true };
+        for (const [importer, kind] of importers) {
+          if ((await c.fileIsReact(importer) === true) !== kind) return { reactFile, kindChanged: true };
+        }
+        return { reactFile, kindChanged: false };
+      });
       let translationChanged = false;
       if (!kindChanged && previousTranslation !== undefined) {
         const { names } = await c.translation(file, code);
         translationChanged = [...names].sort().join(',') !== previousTranslation;
       }
-      signatures.set(file, next);
+      if (next !== undefined) signatures.set(file, next);
       if (!kindChanged && !translationChanged) {
-        if (next === prev) return;
+        if (prev === undefined || next === undefined || next === prev) return;
         // A React file that stays one, exporting what it did: what the files
         // that import it decided stands, and the edit is a Fast Refresh.
         if (refresh && reactFile && reexports(prev) === reexports(next)) return;

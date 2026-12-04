@@ -710,15 +710,15 @@ test('mixed mode: a React file takes same-kind edits as hot updates and invalida
   };
 
   write("import { useState, useReducer } from 'react';\nexport function Counter() { const [n] = useState(0); useReducer((s) => s, 0); return <b>{n}</b>; }\n");
-  assert.equal(await plugin.handleHotUpdate({ file, server }), undefined);
+  assert.equal(await plugin.handleHotUpdate({ file, modules: [], server }), undefined);
   assert.deepEqual(events, [], 'no reload or invalidation');
 
   write("import { useState } from 'react';\nexport function Counter() { return <b>{</b>; }\n");
-  assert.equal(await plugin.handleHotUpdate({ file, server }), undefined, 'code that does not parse is left to the compile, which reports it');
+  assert.equal(await plugin.handleHotUpdate({ file, modules: [], server }), undefined, 'code that does not parse is left to the compile, which reports it');
   assert.deepEqual(events, [], 'no reload for a syntax error');
 
   write("export function Counter() { return <b>native now</b>; }\n");
-  assert.deepEqual(await plugin.handleHotUpdate({ file, server }), []);
+  assert.deepEqual(await plugin.handleHotUpdate({ file, modules: [], server }), []);
   assert.deepEqual(events, ['invalidate', { type: 'full-reload' }], 'invalidate before reloading the page');
 
   const ssr = await plugin.transform.call(ctx, "import { useState } from 'react';\nexport function Counter() { return <b />; }\n", file, { ssr: true });
