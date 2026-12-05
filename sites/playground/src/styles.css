@@ -449,6 +449,24 @@ button {
   background: #0a0a0f; /* Preview always dark — shows user's code output */
 }
 
+#shared-code-notice {
+  position: absolute;
+  inset: 1rem 1rem auto;
+  padding: 0.75rem 1rem;
+  background: #1b1b29;
+  color: #ececef;
+  border-radius: 8px;
+}
+
+#shared-code-notice p {
+  margin: 0 0 0.75rem;
+}
+
+#btn-run:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
 #preview-container {
   height: 100%;
   width: 100%;

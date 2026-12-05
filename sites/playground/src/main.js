@@ -10,6 +10,7 @@ import './styles.css';
 // --- State ---
 let currentExampleId = 'hello-world';
 let currentCode = '';
+let pendingSharedCode = false;
 let isDark = true;
 let editor = null;
 let preview = null;
@@ -25,7 +26,8 @@ const $$ = (sel) => document.querySelectorAll(sel);
 function init() {
   // Check for shared code in URL
   const hash = readHash();
-  if (hash.code) {
+  if (hash.code !== null) {
+    pendingSharedCode = true;
     currentCode = hash.code;
     currentExampleId = hash.exampleId || 'custom';
   } else {
@@ -59,8 +61,8 @@ function init() {
     }
   );
 
-  // Initial run
-  preview.run(currentCode);
+  updateSharedCodeControls();
+  if (!pendingSharedCode) preview.run(currentCode);
 
   // Wire up controls
   setupControls();
@@ -71,19 +73,42 @@ function init() {
   // Highlight active example
   updateActiveExample();
 
+  window.addEventListener('hashchange', loadSharedCode);
+
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     // Cmd/Ctrl+S — run code
     if ((e.metaKey || e.ctrlKey) && e.key === 's') {
       e.preventDefault();
-      preview.run(currentCode);
+      if (!pendingSharedCode) preview.run(currentCode);
     }
   });
 }
 
+function loadSharedCode() {
+  const { code, exampleId } = readHash();
+  if (code === null) return;
+
+  pendingSharedCode = true;
+  currentExampleId = exampleId || 'custom';
+  lastCompiled = null;
+  preview.pause();
+  editor.setCode(code);
+  consolePanel.clear();
+  updateSharedCodeControls();
+  renderCompiledOutput();
+  updateActiveExample();
+  $('#example-selector').value = currentExampleId;
+}
+
+function updateSharedCodeControls() {
+  $('#btn-run').disabled = pendingSharedCode;
+  $('#shared-code-notice').hidden = !pendingSharedCode;
+}
+
 function handleCodeChange(code) {
   currentCode = code;
-  preview.run(code);
+  if (!pendingSharedCode) preview.run(code);
   updateHash(code, currentExampleId);
 }
 
@@ -125,6 +150,8 @@ function loadExample(id) {
   const example = examples.find((e) => e.id === id);
   if (!example) return;
 
+  pendingSharedCode = false;
+  updateSharedCodeControls();
   currentExampleId = id;
   currentCode = example.code;
   editor.setCode(example.code);
@@ -161,7 +188,9 @@ function renderCompiledOutput() {
   if (!showCompiled) return;
   const codeEl = document.querySelector('#compiled-container code');
   if (!codeEl) return;
-  if (!lastCompiled) {
+  if (pendingSharedCode) {
+    codeEl.textContent = '// Run shared code to see the compiled output.';
+  } else if (!lastCompiled) {
     codeEl.textContent = '// Compiling…';
   } else if (lastCompiled.ok) {
     codeEl.textContent = lastCompiled.code;
@@ -207,19 +236,25 @@ function setupControls() {
 
   // Reset button
   $('#btn-reset')?.addEventListener('click', () => {
-    const example = examples.find((e) => e.id === currentExampleId);
-    if (example) {
-      currentCode = example.code;
-      editor.setCode(example.code);
-      consolePanel.clear();
-      preview.run(example.code);
+    if (pendingSharedCode && !examples.some((e) => e.id === currentExampleId)) {
+      loadExample('hello-world');
+      return;
     }
+    loadExample(currentExampleId);
   });
 
-  // Run button
-  $('#btn-run')?.addEventListener('click', () => {
+  // Shared code stays paused until the preview notice is activated.
+  const runCode = () => {
     consolePanel.clear();
     preview.run(currentCode);
+  };
+  $('#btn-run').addEventListener('click', runCode);
+  $('#btn-run-shared').addEventListener('click', () => {
+    pendingSharedCode = false;
+    updateSharedCodeControls();
+    renderCompiledOutput();
+    $('#btn-run').focus();
+    runCode();
   });
 
   // Theme toggle
