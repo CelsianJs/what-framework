@@ -1,5 +1,16 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "installCommand": "i=0;until npm install 2>/tmp/e;do cat /tmp/e;grep -q ETARGET /tmp/e||exit 1;i=$((i+1));[ $i -ge 10 ]&&exit 1;echo \"[what] pinned what-* version not on npm yet; retry $i/10 in 20s\";sleep 20;done"
+  "installCommand": "i=0;until npm install 2>/tmp/e;do cat /tmp/e;grep -q ETARGET /tmp/e||exit 1;i=$((i+1));[ $i -ge 10 ]&&exit 1;echo \"[what] pinned what-* version not on npm yet; retry $i/10 in 20s\";sleep 20;done",
+  "headers": [
+    {
+      "source": "/vendor/:module(what-framework(?:-render)?\\.js|chunk-[A-Za-z0-9_-]+\\.js)",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    }
+  ]
 }

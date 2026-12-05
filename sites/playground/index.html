@@ -116,8 +116,13 @@
         <div class="pane-label">
           <div class="pane-label-dot" style="background: var(--success);"></div>
           Preview
+          <span class="preview-limits">Native form submissions disabled</span>
         </div>
         <div class="preview-wrap">
+          <div id="shared-code-notice" hidden>
+            <p>Review the code from this link in the editor before starting the preview.</p>
+            <button type="button" class="toolbar-btn primary" id="btn-run-shared">Run shared code</button>
+          </div>
           <div id="preview-container"></div>
         </div>
         <!-- Console -->
