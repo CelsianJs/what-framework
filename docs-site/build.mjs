@@ -55,9 +55,9 @@ function stampVersion(html) {
     .replace(/(<span class="logo-badge">)v[^<]+(<\/span>)/g, `$1${BADGE}$2`)
     .replace(/(<div class="footer-meta">)v[^\s<&]+/g, `$1${BADGE}`);
 }
-const SEARCH_BOX = `<button class="search-placeholder" type="button" aria-label="Search docs">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        Search docs...
+const SEARCH_BOX = `<button class="search-placeholder" type="button" aria-label="Search docs" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span class="search-label">Search docs...</span>
         <span class="search-shortcut">/</span>
       </button>`;
 const THEME_TOGGLE = `<button class="theme-toggle" aria-label="Toggle theme">
@@ -72,7 +72,17 @@ const NAV_ITEMS = [
   ['templates', '/templates', 'Templates'],
 ];
 
-function navInner(activeSection) {
+function mobileNav(links, sidebar = '') {
+  return `<details class="docs-menu">
+        <summary>Docs menu</summary>
+        <div class="docs-menu-panel">
+          <div class="docs-menu-links">${links}</div>
+          ${sidebar}
+        </div>
+      </details>`;
+}
+
+function navInner(activeSection, layoutInner) {
   const links = NAV_ITEMS.map(([key, href, label]) =>
     `        <a href="${href}"${key === activeSection ? ' class="active"' : ''}>${label}</a>`
   ).join('\n');
@@ -84,6 +94,7 @@ ${links}
       </div>
     </div>
     <div class="nav-right">
+      ${mobileNav(links, layoutInner.match(/<aside class="sidebar">([\s\S]*?)<\/aside>/)?.[1])}
       ${SEARCH_BOX}
       ${THEME_TOGGLE}
     </div>
@@ -227,7 +238,7 @@ function stripTocSpy(html) {
 }
 
 function renderPage({ title, navSection, layoutInner, trailing }) {
-  const nav = renderToString(h('nav', { dangerouslySetInnerHTML: { __html: navInner(navSection) } }));
+  const nav = renderToString(h('nav', { 'aria-label': 'Documentation', dangerouslySetInnerHTML: { __html: navInner(navSection, layoutInner) } }));
   const layout = renderToString(h('div', { class: 'layout', dangerouslySetInnerHTML: { __html: layoutInner } }));
   const tocSpy = layoutInner.includes('toc-links') ? '\n\n  ' + TOC_SPY : '';
   const body = `  ${nav}\n\n  ${layout}${trailing ? '\n\n  ' + trailing : ''}${tocSpy}`;
@@ -389,6 +400,8 @@ buildStandalone({
   bodyReplaces: [
     [/href="\.\/(learn|reference|tutorial)\//g, 'href="/docs/$1/'],
     [/href="\.\.\/"/g, 'href="/"'],
+    [/<div class="nav-links">([\s\S]*?)<\/div>(\s*<\/div>\s*<div class="nav-right">)/,
+      (_, links, right) => `<div class="nav-links">${links}</div>${right}${mobileNav(links)}`],
   ],
 });
 total++;
