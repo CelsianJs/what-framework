@@ -4,10 +4,12 @@ import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLi
 import { EditorState } from '@codemirror/state';
 import { javascript } from '@codemirror/lang-javascript';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { syntaxHighlighting, defaultHighlightStyle, bracketMatching, foldGutter, indentOnInput } from '@codemirror/language';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
+
+const editorLabel = EditorView.contentAttributes.of({ 'aria-label': 'Code editor' });
 
 // Custom theme to match What Framework brand colors
 const whatTheme = EditorView.theme({
@@ -146,12 +148,12 @@ export function createEditor(parent, initialCode, onChange, isDark = true) {
       ...defaultKeymap,
       ...searchKeymap,
       ...historyKeymap,
-      indentWithTab,
     ]),
     javascript({ jsx: true }),
     isDark ? whatTheme : whatLightTheme,
     isDark ? oneDark : syntaxHighlighting(defaultHighlightStyle),
     updateListener,
+    editorLabel,
     EditorView.lineWrapping,
     EditorState.tabSize.of(2),
   ];
@@ -198,12 +200,12 @@ export function createEditor(parent, initialCode, onChange, isDark = true) {
         ...defaultKeymap,
         ...searchKeymap,
         ...historyKeymap,
-        indentWithTab,
       ]),
       javascript({ jsx: true }),
       dark ? whatTheme : whatLightTheme,
       dark ? oneDark : syntaxHighlighting(defaultHighlightStyle),
       updateListener,
+      editorLabel,
       EditorView.lineWrapping,
       EditorState.tabSize.of(2),
     ];
