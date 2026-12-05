@@ -2,6 +2,14 @@
 
 All notable changes to What Framework will be documented in this file.
 
+## [0.15.1] - Unreleased
+
+- Recompile mixed What and React importers when a component changes runtime,
+  including changes reached through JavaScript or TypeScript hooks and barrels.
+- Keep the compiler's smaller function helper for known What components
+  with current Babel versions.
+- Improve the plain and mixed SPA starters' accessibility and form examples.
+
 ## [0.15.0] - Unreleased
 
 Minor release with breaking changes. All 13 maintained packages move to 0.15.0

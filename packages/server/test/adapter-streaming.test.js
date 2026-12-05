@@ -5,9 +5,10 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { h, Suspense, createResource } from 'what-core';
 import { createRequestHandler } from '../src/index.js';
-import { createServer } from '../src/node.js';
+import { createServer, whatMiddleware } from '../src/node.js';
 import { content, settle, stableIds } from './stream-helpers.js';
 
 // The error-comment assertion below reads the error's message, which a page
@@ -111,5 +112,41 @@ describe('the Node adapter delivers the shell first', () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe('Node middleware backpressure', () => {
+  it('whatMiddleware waits for socket drain between the shell and the rest', { timeout: 10000 }, async () => {
+    const data = gate();
+    const shell = gate();
+    const chunks = [];
+    const req = { method: 'GET', url: '/', headers: { host: 'x' } };
+    const res = Object.assign(new EventEmitter(), {
+      ended: false,
+      setHeader() {},
+      write(chunk) {
+        chunks.push(new TextDecoder().decode(chunk));
+        shell.open();
+        return chunks.length > 1;
+      },
+      end() { this.ended = true; },
+    });
+    const done = whatMiddleware({ routes: routeWith(data), csrf: false })(req, res);
+    await shell.promise;
+    try {
+      assert.match(chunks[0], /class="loading"/);
+      data.open();
+      // Let the server stream produce the resolved boundary while the
+      // response double reports a full socket.
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(chunks.length, 1);
+      assert.equal(res.ended, false);
+    } finally {
+      data.open();
+      res.emit('drain');
+      await done;
+    }
+    assert.match(content(chunks.slice(1).join('')), /<ul><li>a<\/li><li>b<\/li><\/ul>/);
+    assert.equal(res.ended, true);
   });
 });

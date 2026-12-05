@@ -12,6 +12,9 @@ import type { RequestHandlerOptions, RenderRequestContext, DocumentOptions } fro
  * request body before the handler, up to `options.bodyLimit`, else the
  * handler's own (createRequestHandler sets it), else 1 MB: pass the limit here
  * when you wrap the handler in a function of yours.
+ *
+ * When wrapping a fetched body in a new Response, pass headers that match
+ * the new body. The listener can normalize native Fetch responses directly.
  */
 export function toNodeListener(
   handler: ((request: Request) => Promise<Response> | Response) & { bodyLimit?: number },

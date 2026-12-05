@@ -338,7 +338,15 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
       - name: Install the compat tests' own dependencies
-        run: npm install --prefix examples/compat-tests --no-package-lock --ignore-scripts
+        run: |
+          set -euo pipefail
+          TARS="$(mktemp -d)"
+          trap 'rm -rf "$TARS"' EXIT
+          # Use the candidate builds before publication. Installing both tarballs
+          # together also satisfies what-react's what-core peer from the candidate.
+          npm pack ./packages/core ./packages/react-compat --pack-destination "$TARS" --ignore-scripts --silent
+          npm install --prefix examples/compat-tests --no-package-lock --ignore-scripts --no-save \
+            "$TARS"/what-core-*.tgz "$TARS"/what-react-*.tgz
       - name: App smoke suite
         run: npm run -s smoke:apps
       - name: Server round trips in Chromium

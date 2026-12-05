@@ -23,10 +23,10 @@
     "babel-preset-solid": "1.9.19",
     "@solidjs/babel-plugin": "2.0.2",
     "playwright": "1.64.0",
-    "what-compiler": "0.15.0",
+    "what-compiler": "0.15.1",
     "chromium": "156.0.8078.4"
   },
-  "whatRevision": "fc5dd5c6b0cda70fecf79e3972729abf07c2e523",
+  "whatRevision": "222d70dad07af0f38940b91950e0513b65d790f9",
   "whatSourceChanges": "",
   "results": [
     {
@@ -4251,25 +4251,25 @@
     {
       "app": "krausest",
       "framework": "react-compat",
-      "raw": 60736,
-      "gzip": 21364,
-      "brotli": 19256,
+      "raw": 60730,
+      "gzip": 21376,
+      "brotli": 19239,
       "frameworkBytes": null,
-      "unmappedBytes": 60736,
+      "unmappedBytes": 60730,
       "assets": [
         {
-          "file": "assets/index-D_kCEmrQ.js",
-          "sha256": "3ad1ba1f35ecd34e66166d69621b90fb788531cb0607c2206f96c5a5c450059d",
-          "raw": 60736,
-          "gzip": 21364,
-          "brotli": 19256
+          "file": "assets/index-D2zLd9bo.js",
+          "sha256": "1cb7a5d2ee73ae69fe6d7304826ab5b5bae427e4fa8ab63815ad48bb78401947",
+          "raw": 60730,
+          "gzip": 21376,
+          "brotli": 19239
         }
       ],
       "modules": [],
       "runtimePackages": [
         {
           "name": "what-core",
-          "version": "0.15.0",
+          "version": "0.15.1",
           "dir": "../../packages/core",
           "renderedBytes": 155287
         },
@@ -4281,9 +4281,9 @@
         },
         {
           "name": "what-react",
-          "version": "0.15.0",
+          "version": "0.15.1",
           "dir": "../../packages/react-compat",
-          "renderedBytes": 165125
+          "renderedBytes": 165297
         }
       ]
     },
@@ -4308,7 +4308,7 @@
       "runtimePackages": [
         {
           "name": "what-core",
-          "version": "0.15.0",
+          "version": "0.15.1",
           "dir": "../../packages/core",
           "renderedBytes": 246300
         },
@@ -4320,7 +4320,7 @@
         },
         {
           "name": "what-react",
-          "version": "0.15.0",
+          "version": "0.15.1",
           "dir": "../../packages/react-compat",
           "renderedBytes": 5003
         }
@@ -5190,7 +5190,7 @@
       "runtimePackages": [
         {
           "name": "what-core",
-          "version": "0.15.0",
+          "version": "0.15.1",
           "dir": "../../packages/core",
           "renderedBytes": 227653
         },
@@ -5291,7 +5291,7 @@
       "runtimePackages": [
         {
           "name": "what-core",
-          "version": "0.15.0",
+          "version": "0.15.1",
           "dir": "../../packages/core",
           "renderedBytes": 244681
         },
