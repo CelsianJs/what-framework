@@ -449,6 +449,12 @@ button {
   background: #0a0a0f; /* Preview always dark — shows user's code output */
 }
 
+.preview-limits {
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 #shared-code-notice {
   position: absolute;
   inset: 1rem 1rem auto;

@@ -30,6 +30,7 @@ function frameDocument(body) {
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="no-referrer">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -65,7 +66,8 @@ export function createPreview(container, onConsole, onError, onCompile) {
   function showFrame(body) {
     const frame = document.createElement('iframe');
     frame.title = 'Playground preview';
-    frame.setAttribute('sandbox', 'allow-scripts');
+    // Allow submit events for local handlers. The document policy blocks form requests.
+    frame.setAttribute('sandbox', 'allow-scripts allow-forms');
     frame.referrerPolicy = 'no-referrer';
     frame.style.cssText = 'width: 100%; height: 100%; border: none; background: #0a0a0f;';
     frame.srcdoc = body;
