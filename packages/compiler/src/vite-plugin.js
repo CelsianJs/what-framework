@@ -371,7 +371,8 @@ export default function whatVitePlugin(options = {}) {
   let hydratableOutput = hydratable === true;
   const actionIdRegistry = new Map();
   // Production builds: the compile pool (src/compile-pool.js), started once a
-  // build has compiled WORKER_THRESHOLD modules inline, ended by buildEnd.
+  // build has compiled WORKER_THRESHOLD modules inline, used once a worker
+  // has loaded the compiler, ended by buildEnd.
   let poolSize = 0;
   /** @type {ReturnType<typeof createCompilePool> | null} */
   let pool = null;
@@ -682,6 +683,9 @@ export default function whatVitePlugin(options = {}) {
         && (pool !== null || ++compiledInline > WORKER_THRESHOLD);
       if (!pooled) return compileInline();
       const active = pool ??= createCompilePool(poolSize);
+      // Until a worker has loaded the compiler the main thread keeps
+      // compiling: a module never waits for a worker to start.
+      if (!active.warm) return compileInline();
       const pluginOptions = { ...whatOptions, onActionId: undefined };
       return active.compile({ code, filename: id, sourceMaps, pluginOptions }).then((out) => {
         // The main thread compiles a failed module again: it throws the

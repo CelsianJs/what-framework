@@ -1,7 +1,7 @@
 // In `vite build` the plugin compiles in worker threads once a build has
-// compiled WORKER_THRESHOLD modules inline (src/compile-pool.js). What a
-// pooled compile returns, throws and prints must be what the inline compile
-// returns, throws and prints.
+// compiled WORKER_THRESHOLD modules inline and a worker has loaded the
+// compiler (src/compile-pool.js). What a pooled compile returns, throws and
+// prints must be what the inline compile returns, throws and prints.
 
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,14 +18,27 @@ import { WORKER_THRESHOLD, createCompilePool, workerCount } from '../src/compile
 const ROOT = '/proj';
 const filler = (i) => [`export function C${i}() { return <div class="c">{${i}}</div>; }`, `${ROOT}/src/filler/c${i}.jsx`];
 
+// The hook returns a promise only for a pooled compile, and compiles inline
+// until a worker has loaded the compiler. Feeds it filler modules, from
+// number `from`, until the pool takes one.
+function untilPooled(plugin, from) {
+  for (let i = from; i < from + 20_000; i++) {
+    const out = plugin.transform.call({}, ...filler(i));
+    if (out instanceof Promise) return out;
+  }
+  throw new Error('the compile pool never took a module');
+}
+
 // A production build of `plugin`: buildStart, the filler modules that make
-// the build large enough for the pool, then `files`, all in flight at once.
+// the build large enough for the pool and keep the main thread compiling
+// until a worker is ready, then `files`, all in flight at once.
 async function build(options, files, config = {}) {
   const plugin = whatVitePlugin(options);
   plugin.configResolved({ root: ROOT, command: 'build', ...config });
   plugin.buildStart();
   try {
     const fill = Array.from({ length: WORKER_THRESHOLD }, (_, i) => plugin.transform.call({}, ...filler(i)));
+    if (options.workers !== false) await untilPooled(plugin, WORKER_THRESHOLD);
     const results = files.map(([code, id, transformOptions]) => {
       try {
         return Promise.resolve(plugin.transform.call({}, code, id, transformOptions)).then(
@@ -133,17 +146,38 @@ describe('vite plugin: compile workers', () => {
     assert.deepEqual(await capture({ workers: 2 }), inline);
   });
 
-  it('compiles inline with workers: false or WHAT_COMPILER_WORKERS=0, and below the threshold', async () => {
-    // The hook returns a promise only for a pooled compile.
-    const plugin = (options, env) => {
+  it('compiles inline below the threshold, and on until a worker has loaded the compiler', async () => {
+    delete process.env.WHAT_COMPILER_WORKERS;
+    const plugin = whatVitePlugin({ workers: 2 });
+    plugin.configResolved({ root: ROOT, command: 'build' });
+    plugin.buildStart();
+    try {
+      // The module after the threshold starts the pool. No worker can have
+      // loaded the compiler yet, so that module does not wait for one.
+      for (let i = 0; i <= WORKER_THRESHOLD; i++) assert.ok(!(plugin.transform.call({}, ...filler(i)) instanceof Promise), `module ${i}`);
+      const pooled = await untilPooled(plugin, WORKER_THRESHOLD + 1);
+      assert.match(pooled.code, /_\$template\("<div class=c>"\)/);
+    } finally {
+      await plugin.buildEnd();
+    }
+  });
+
+  it('never pools with workers: false or WHAT_COMPILER_WORKERS=0', async () => {
+    const pools = async (options, env) => {
       if (env === undefined) delete process.env.WHAT_COMPILER_WORKERS;
       else process.env.WHAT_COMPILER_WORKERS = env;
       const p = whatVitePlugin(options);
       p.configResolved({ root: ROOT, command: 'build' });
       p.buildStart();
-      for (let i = 0; i < WORKER_THRESHOLD; i++) assert.ok(!(p.transform.call({}, ...filler(i)) instanceof Promise));
-      const last = p.transform.call({}, ...filler(WORKER_THRESHOLD));
-      return { pooled: last instanceof Promise, last, end: () => p.buildEnd() };
+      try {
+        if (workerCount(options.workers) > 0) return (await untilPooled(p, 0)) !== undefined;
+        // Off: nothing is pooled, however long the build runs. The real
+        // builds below count the workers such a build starts: none.
+        for (let i = 0; i < WORKER_THRESHOLD + 300; i++) assert.ok(!(p.transform.call({}, ...filler(i)) instanceof Promise), `module ${i}`);
+        return false;
+      } finally {
+        await p.buildEnd();
+      }
     };
     for (const [options, env, expected] of [
       [{ workers: 2 }, undefined, true],
@@ -151,10 +185,7 @@ describe('vite plugin: compile workers', () => {
       [{ workers: 2 }, '0', false],
       [{ workers: false }, '2', true],
     ]) {
-      const run = plugin(options, env);
-      assert.equal(run.pooled, expected, `${JSON.stringify(options)} WHAT_COMPILER_WORKERS=${env}`);
-      await run.last;
-      await run.end();
+      assert.equal(await pools(options, env), expected, `${JSON.stringify(options)} WHAT_COMPILER_WORKERS=${env}`);
     }
     assert.equal(workerCount(undefined, '3'), 3);
     assert.equal(workerCount(4, '0'), 0);
@@ -224,7 +255,9 @@ describe('compile pool: a worker that stops', () => {
 describe('vite build with compile workers', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const repo = path.resolve(here, '../../..');
-  const count = WORKER_THRESHOLD + 40;
+  // Enough modules past the threshold that some are still to compile when
+  // the workers have loaded the compiler.
+  const count = WORKER_THRESHOLD + 600;
   const component = (i, cls = `c${i}`) => `import { signal } from 'what-framework';\nexport function C${i}() { const n = signal(${i}); return <button class="${cls}" onClick={() => n(n() + 1)}>{n()}</button>; }\n`;
 
   function makeApp() {
@@ -241,7 +274,8 @@ describe('vite build with compile workers', () => {
   }
 
   // The head of each build script. It counts the compile workers the process
-  // starts and the ones still running, then loads Vite and the plugin.
+  // starts, the ones still running and the modules sent to them, then loads
+  // Vite and the plugin.
   const head = (app) => `
     import fs from 'node:fs';
     import { syncBuiltinESMExports } from 'node:module';
@@ -249,6 +283,7 @@ describe('vite build with compile workers', () => {
     const RealWorker = workerThreads.Worker;
     const running = new Set();
     let started = 0;
+    let sent = 0;
     workerThreads.Worker = class extends RealWorker {
       constructor(file, options) {
         super(file, options);
@@ -256,6 +291,10 @@ describe('vite build with compile workers', () => {
         started++;
         running.add(this);
         this.on('exit', () => running.delete(this));
+      }
+      postMessage(...args) {
+        if (running.has(this)) sent++;
+        return super.postMessage(...args);
       }
     };
     syncBuiltinESMExports();
@@ -281,13 +320,13 @@ describe('vite build with compile workers', () => {
     try {
       const script = `${head(app)}
         for (const outDir of ['dist-a', 'dist-b']) await build(config(outDir));
-        console.log(JSON.stringify({ started, running: running.size }));
+        console.log(JSON.stringify({ started, running: running.size, pooled: sent > 0 }));
       `;
-      assert.deepEqual(report(run(script, '2')), { started: 4, running: 0 }, 'each build starts its own two workers and ends them');
+      assert.deepEqual(report(run(script, '2')), { started: 4, running: 0, pooled: true }, 'each build starts its own two workers, compiles in them and ends them');
       const inlineDir = path.join(app, 'dist-a');
       const pooledFiles = snapshot(inlineDir);
       assert.deepEqual(snapshot(path.join(app, 'dist-b')), pooledFiles, 'the second build in the process writes the same output');
-      assert.deepEqual(report(run(script, '0')), { started: 0, running: 0 });
+      assert.deepEqual(report(run(script, '0')), { started: 0, running: 0, pooled: false });
       assert.deepEqual(snapshot(inlineDir), pooledFiles, 'pooled output equals inline output');
     } finally {
       fs.rmSync(app, { recursive: true, force: true });
@@ -310,7 +349,7 @@ describe('vite build with compile workers', () => {
             if (event.code === 'ERROR') reject(event.error);
             if (event.code === 'START') clearInterval(poke);
             if (event.code !== 'END' || builds.length === 2) return;
-            builds.push({ started, running: running.size });
+            builds.push({ started, running: running.size, sent });
             fs.cpSync(root + '/dist', root + '/dist-' + builds.length, { recursive: true });
             if (builds.length === 2) return resolve();
             // Written again until the watcher reports the rebuild: an edit
@@ -325,7 +364,7 @@ describe('vite build with compile workers', () => {
         console.log(JSON.stringify(builds));
       `;
       const pooled = report(run(script, '2'));
-      assert.equal(pooled[0].started, 2, 'the first build compiled in the pool');
+      assert.ok(pooled[0].started === 2 && pooled[0].sent > 0, 'the first build compiled in the pool');
       assert.deepEqual(pooled.map((b) => b.running), [0, 0], 'no worker outlives the build that started it');
       const first = snapshot(path.join(app, 'dist-1'));
       const second = snapshot(path.join(app, 'dist-2'));
@@ -345,11 +384,11 @@ describe('vite build with compile workers', () => {
   it('fails with another plugin\'s error, ends its workers and exits', () => {
     const app = makeApp();
     try {
-      // The other plugin throws on the first module it sees once the pool
-      // has started, while pooled compiles are in flight.
+      // The other plugin throws on the first module it sees once a module
+      // has gone to a worker, while pooled compiles are in flight.
       const script = `${head(app)}
         let thrown = false;
-        const failing = { name: 'fails', transform() { if (started > 0 && !thrown) { thrown = true; throw new Error('not the compiler'); } } };
+        const failing = { name: 'fails', transform() { if (sent > 0 && !thrown) { thrown = true; throw new Error('not the compiler'); } } };
         let message = null;
         try {
           await build(config('dist', { plugins: [failing] }));
