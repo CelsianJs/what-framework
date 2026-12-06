@@ -51,6 +51,7 @@ npm run bench
 npm run bench:dx
 npm run bench:gate
 npm run smoke:scaffold   # scaffold both templates from local tarballs and verify hydration
+npm run smoke:fresh-install   # install the packed packages by version range, no lockfile, with the running npm
 ```
 
 Notes:

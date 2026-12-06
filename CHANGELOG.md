@@ -4,6 +4,11 @@ All notable changes to What Framework will be documented in this file.
 
 ## [0.15.1] - Unreleased
 
+- CI installs the packed packages into an empty project by version range,
+  with no lockfile and no overrides, on npm 10 (Node 22) and npm 11
+  (Node 24): `npm run smoke:fresh-install`. The existing scaffold check
+  points dependencies at tarballs through `overrides`, which skips the peer
+  resolution a first install does.
 - Recompile mixed What and React importers when a component changes runtime,
   including changes reached through JavaScript or TypeScript hooks and barrels.
 - Keep the compiler's smaller function helper for known What components
