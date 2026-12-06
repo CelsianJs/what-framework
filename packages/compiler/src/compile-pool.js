@@ -4,9 +4,11 @@
  * In `vite build` the plugin's transform hook hands the Babel compile of each
  * module to a pool of worker threads once the build has compiled
  * WORKER_THRESHOLD modules inline, so a large app compiles on several cores
- * while a small one never starts a worker. This one file is both sides: the
- * pool on the main thread, and the worker, which runs this module again with
- * WORKER_FLAG as its workerData.
+ * while a small one never starts a worker. A worker takes a few hundred
+ * milliseconds to load the compiler, so the hook keeps compiling inline until
+ * one has (`pool.warm`): no module waits for a worker to start. This one file
+ * is both sides: the pool on the main thread, and the worker, which runs this
+ * module again with WORKER_FLAG in its workerData.
  *
  * A worker returns the compile's code and map, `metadata.whatBuildsDom`, the
  * server action ids the compile reported (in order) and every line the
@@ -27,7 +29,7 @@ const WORKER_FLAG = 'what-compiler:compile-worker';
 
 // Modules a build compiles inline before it starts the pool, so a small
 // build (the starter compiles a handful) never pays for starting workers.
-export const WORKER_THRESHOLD = 64;
+export const WORKER_THRESHOLD = 128;
 // Default pool size cap. With the compile off it, the main thread spends a
 // pooled build in the bundler (90% busy on the 1,063-module benchmark app), so
 // workers past the first few wait for it: 4 built that app as fast as 7, and
@@ -75,10 +77,13 @@ export function productionCompileOptions(filename, sourceMaps, pluginOptions) {
   };
 }
 
-/** Starts one compile worker: this module again, as the worker. */
-function startCompileWorker() {
+/**
+ * Starts one compile worker: this module again, as the worker.
+ * @param {{ flag: string, ready: Int32Array }} workerData
+ */
+function startCompileWorker(workerData) {
   return new Worker(new URL(import.meta.url), {
-    workerData: WORKER_FLAG,
+    workerData,
     // A worker inherits the process's flags but refuses --input-type (a
     // build started with `node --input-type=module -e`). A list passed
     // here is checked strictly, so pass one only to drop that flag.
@@ -90,9 +95,13 @@ function startCompileWorker() {
 
 /**
  * @param {number} size
- * @param {() => Worker} [startWorker]  how the pool starts a worker
+ * @param {(workerData: { flag: string, ready: Int32Array }) => Worker} [startWorker]  how the pool starts a worker
  */
 export function createCompilePool(size, startWorker = startCompileWorker) {
+  // How many workers have loaded the compiler. Shared memory, because the
+  // main thread reads it between compiles, when its event loop is not
+  // running and a message from a worker would not arrive.
+  const ready = new Int32Array(new SharedArrayBuffer(4));
   /** @type {{ worker: Worker, task: any }[]} */
   const slots = [];
   /** @type {any[]} */
@@ -127,7 +136,7 @@ export function createCompilePool(size, startWorker = startCompileWorker) {
   };
 
   for (let i = 0; i < size; i++) {
-    const worker = startWorker();
+    const worker = startWorker({ flag: WORKER_FLAG, ready });
     /** @type {{ worker: Worker, task: any }} */
     const slot = { worker, task: null };
     worker.unref();
@@ -144,6 +153,10 @@ export function createCompilePool(size, startWorker = startCompileWorker) {
   }
 
   return {
+    /** True once a worker has loaded the compiler: a compile sent now starts at once. */
+    get warm() {
+      return Atomics.load(ready, 0) > 0;
+    },
     /**
      * @param {{ code: string, filename: string, sourceMaps: any, pluginOptions: object }} job
      * @returns {Promise<{ failed: true } | { failed: false, code: string | null, map: any, whatBuildsDom: boolean, actionIds: any[], diagnostics: [string, string][] }>}
@@ -168,7 +181,7 @@ export function createCompilePool(size, startWorker = startCompileWorker) {
 }
 
 // --- The worker ---
-if (!isMainThread && workerData === WORKER_FLAG && parentPort) {
+if (!isMainThread && workerData && workerData.flag === WORKER_FLAG && parentPort) {
   const port = parentPort;
   /** @type {[string, string][]} */
   let printed = [];
@@ -200,4 +213,13 @@ if (!isMainThread && workerData === WORKER_FLAG && parentPort) {
       diagnostics: printed,
     });
   });
+  // Babel sets itself up on its first compile. Do that before saying ready,
+  // so the first module sent here does not pay for it.
+  try {
+    transformSync('export const Warm = () => <div class="warm">{1}</div>;', productionCompileOptions('/warm.jsx', false, {}));
+  } catch {
+    // A compile that fails here fails for a real module too, which reports it.
+  }
+  printed = [];
+  Atomics.add(workerData.ready, 0, 1);
 }
