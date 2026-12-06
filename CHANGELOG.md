@@ -2,13 +2,10 @@
 
 All notable changes to What Framework will be documented in this file.
 
-## [0.15.1] - Unreleased
+## [Unreleased]
 
-- Recompile mixed What and React importers when a component changes runtime,
-  including changes reached through JavaScript or TypeScript hooks and barrels.
-- Keep the compiler's smaller function helper for known What components
-  with current Babel versions.
-- Improve the plain and mixed SPA starters' accessibility and form examples.
+### Performance
+
 - Compile a module with no JSX (one the Vite plugin compiles for its server
   actions or development names) about 20% faster: the compiler no longer runs
   its JSX-only passes and call analysis on it. The output is unchanged.
@@ -16,6 +13,14 @@ All notable changes to What Framework will be documented in this file.
   reading each key in the moved range once instead of three times: the rows
   the move shifts hold the same items, so their keys are not read. A key that
   builds a string (`key={`${a}-${b}`}`) makes such a move about 40% faster.
+
+## [0.15.1] - Unreleased
+
+- Recompile mixed What and React importers when a component changes runtime,
+  including changes reached through JavaScript or TypeScript hooks and barrels.
+- Keep the compiler's smaller function helper for known What components
+  with current Babel versions.
+- Improve the plain and mixed SPA starters' accessibility and form examples.
 
 ## [0.15.0] - Unreleased
 
