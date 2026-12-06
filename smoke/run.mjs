@@ -15,6 +15,7 @@
 //   node smoke/run.mjs --keep                   # keep the workdir to inspect
 //   WHAT_SMOKE_BROWSER=webkit node smoke/run.mjs  # webkit or firefox; chromium by default
 //   WHAT_SMOKE_MODE=dev node smoke/run.mjs      # the Vite apps on their dev servers
+//   node smoke/run.mjs --mode=production        # the buildless apps' servers in production
 //
 // Exits non-zero if any check fails, any capability is uncovered, or any
 // declared capability never reported a passing check.
@@ -36,6 +37,7 @@ import {
   smokeMode,
   verifyInstalledSource,
   watchDiagnostics,
+  watchRequests,
 } from './harness/index.mjs';
 import { CAPABILITIES, auditResults, coverageReport, validateCoverage } from './harness/capabilities.mjs';
 import { WORKDIR_PREFIX, markWorkdir } from '../scripts/lib/smoke-workdir.mjs';
@@ -61,9 +63,21 @@ const KEEP = !!flag('keep', false);
 const ONLY = flag('apps', null);
 const BROWSER = smokeBrowserName();
 const MODE = smokeMode();
+const SERVER_MODE = flag('mode', 'development');
+if (!['development', 'production'].includes(SERVER_MODE)) {
+  console.error(`--mode must be "development" or "production" (got "${SERVER_MODE}")`);
+  process.exit(2);
+}
+// The app servers read it through appServerEnv (smoke/harness/index.mjs).
+process.env.WHAT_SMOKE_SERVER_MODE = SERVER_MODE;
+const PRODUCTION = SERVER_MODE === 'production';
 
 if (!['workspace', 'npm'].includes(SOURCE)) {
   console.error(`--source must be "workspace" or "npm" (got "${SOURCE}")`);
+  process.exit(2);
+}
+if (PRODUCTION && MODE === 'dev') {
+  console.error('--mode=production serves production servers; it cannot run with WHAT_SMOKE_MODE=dev');
   process.exit(2);
 }
 
@@ -99,7 +113,7 @@ if (isFullRun && coverageProblems.length) {
   process.exit(1);
 }
 
-log(`source=${SOURCE}${SOURCE === 'npm' ? ` version=${VERSION}` : ''} browser=${BROWSER} mode=${MODE} apps=${apps.map((a) => a.name).join(',')}`);
+log(`source=${SOURCE}${SOURCE === 'npm' ? ` version=${VERSION}` : ''} browser=${BROWSER} mode=${MODE}${PRODUCTION ? ' server=production' : ''} apps=${apps.map((a) => a.name).join(',')}`);
 
 // --- Run -------------------------------------------------------------------
 
@@ -107,7 +121,7 @@ const workRoot = mkdtempSync(join(tmpdir(), WORKDIR_PREFIX));
 // smoke:clean reaps only the servers of runs this checkout started.
 markWorkdir(workRoot, REPO);
 const allResults = [];
-const devRan = [];
+const ranApps = [];
 let browser = null;
 
 try {
@@ -134,7 +148,15 @@ try {
       allResults.push(...reporter.results.map((r) => ({ ...r, capability: null })));
       continue;
     }
-    devRan.push(app);
+    // Production mode runs the buildless apps (`production: true`), whose own
+    // servers it can start with NODE_ENV=production.
+    if (PRODUCTION && app.production !== true) {
+      const reporter = createReporter(app.name);
+      reporter.skip('production mode', 'not covered in production mode: only the buildless apps (`production: true`) run there');
+      allResults.push(...reporter.results.map((r) => ({ ...r, capability: null })));
+      continue;
+    }
+    ranApps.push(app);
     await assertPortFree(appPort);
 
     // Copy to a workdir so the checked-in app stays pristine and demoable:
@@ -162,6 +184,8 @@ try {
 
     // On a dev server every page is watched for development diagnostics.
     const watched = MODE === 'dev' ? watchDiagnostics(browser) : null;
+    // In production every request is recorded, for the tier check below.
+    const requests = PRODUCTION ? watchRequests(browser) : null;
     let timer;
     let timedOut = false;
     try {
@@ -169,7 +193,7 @@ try {
         workDir,
         port,
         appPort,
-        browser: watched ? watched.browser : browser,
+        browser: watched ? watched.browser : requests ? requests.browser : browser,
         browserName: BROWSER,
         mode: MODE,
         check,
@@ -203,6 +227,17 @@ try {
       reporter.assert(lines.length === 0, 'no development diagnostic reached the console on the dev server',
         lines.length ? `${lines.length} distinct: ${lines.slice(0, 6).join(' | ')}` : 'none');
     }
+    if (requests) {
+      // The production tier is the buildless bundle, never the per-file
+      // *.min.js build or the source: a page that loaded either did not get
+      // the tier clientPackages({ production: true }) is meant to serve.
+      const core = [...new Set(requests.urls.map((u) => new URL(u).pathname).filter((p) => p.includes('/what-core/')))];
+      const minified = core.filter((p) => /\/what-core\/dist\/[^/]+\.min\.js$/.test(p));
+      const source = core.filter((p) => p.includes('/what-core/src/'));
+      reporter.assert(core.some((p) => p.endsWith('/what-core/dist/buildless/core.js')) && !minified.length && !source.length,
+        'production: the page loaded what-core/dist/buildless/core.js and no what-core/dist/*.min.js or what-core/src/ file',
+        `${core.length} what-core files${minified.length ? `, min.js: ${minified.slice(0, 3).join(' ')}` : ''}${source.length ? `, src: ${source.slice(0, 3).join(' ')}` : ''}`);
+    }
     // A fresh browser for the next app: closing this one ends the abandoned
     // checks' pages, so they stop where they waited.
     if (timedOut) {
@@ -227,8 +262,8 @@ try {
 
 const failures = allResults.filter((r) => !r.passed);
 const skipped = allResults.filter((r) => r.skipped);
-// In dev mode only the apps that ran there owe their capabilities.
-const unproven = isFullRun ? auditResults(MODE === 'dev' ? devRan : apps, allResults) : [];
+// In dev and production mode only the apps that ran there owe their capabilities.
+const unproven = isFullRun ? auditResults(MODE === 'dev' || PRODUCTION ? ranApps : apps, allResults) : [];
 
 console.log('\n──────────── coverage ────────────');
 const report = coverageReport(covered);
@@ -237,7 +272,7 @@ for (const [area, { total, covered: c }] of Object.entries(report)) {
   console.log(`  ${mark} ${area.padEnd(12)} ${c}/${total}`);
 }
 const ran = allResults.length - skipped.length;
-console.log(`\nchecks (${BROWSER}${MODE === 'dev' ? ', dev' : ''}): ${ran - failures.length}/${ran} passed across ${apps.length} app(s)${skipped.length ? `, ${skipped.length} skipped` : ''}`);
+console.log(`\nchecks (${BROWSER}${MODE === 'dev' ? ', dev' : ''}${PRODUCTION ? ', production' : ''}): ${ran - failures.length}/${ran} passed across ${apps.length} app(s)${skipped.length ? `, ${skipped.length} skipped` : ''}`);
 for (const s of skipped) console.log(`  skipped ${s.app}: ${s.name}: ${s.detail}`);
 
 const artifact = {
@@ -245,6 +280,7 @@ const artifact = {
   version: VERSION,
   browser: BROWSER,
   mode: MODE,
+  server: SERVER_MODE,
   apps: apps.map((a) => a.name),
   capabilities: Object.keys(CAPABILITIES).length,
   results: allResults,
@@ -253,8 +289,8 @@ const artifact = {
   unproven,
 };
 mkdirSync(join(REPO, 'artifacts'), { recursive: true });
-// A dev-mode run writes its own file, so it never replaces a build run's.
-writeFileSync(join(REPO, 'artifacts', MODE === 'dev' ? 'smoke-apps-dev.json' : 'smoke-apps.json'), `${JSON.stringify(artifact, null, 2)}\n`);
+// A dev-mode or production run writes its own file, so it never replaces a build run's.
+writeFileSync(join(REPO, 'artifacts', MODE === 'dev' ? 'smoke-apps-dev.json' : PRODUCTION ? 'smoke-apps-production.json' : 'smoke-apps.json'), `${JSON.stringify(artifact, null, 2)}\n`);
 
 if (failures.length) {
   console.error('\nFailed checks:');
