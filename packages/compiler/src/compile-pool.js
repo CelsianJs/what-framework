@@ -121,6 +121,7 @@ export function createCompilePool(size) {
         ? process.execArgv.filter((arg) => !arg.startsWith('--input-type'))
         : undefined,
     });
+    /** @type {{ worker: Worker, task: any }} */
     const slot = { worker, task: null };
     worker.unref();
     worker.on('message', (result) => {
@@ -130,7 +131,7 @@ export function createCompilePool(size) {
       if (task) task.resolve(result);
       pump();
     });
-    worker.on('error', (error) => stop(slot, error && error.message ? error.message : String(error)));
+    worker.on('error', (/** @type {any} */ error) => stop(slot, error && error.message ? error.message : String(error)));
     worker.on('exit', (code) => stop(slot, `exit code ${code}`));
     slots.push(slot);
   }

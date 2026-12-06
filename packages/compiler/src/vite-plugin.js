@@ -373,6 +373,7 @@ export default function whatVitePlugin(options = {}) {
   // Production builds: the compile pool (src/compile-pool.js), started once a
   // build has compiled WORKER_THRESHOLD modules inline, ended by buildEnd.
   let poolSize = 0;
+  /** @type {ReturnType<typeof createCompilePool> | null} */
   let pool = null;
   let compiledInline = 0;
   let activeBuilds = 0;
@@ -680,9 +681,9 @@ export default function whatVitePlugin(options = {}) {
       const pooled = poolSize > 0 && !isDevMode && !hotModule && typeScriptPlugin === null && whatOptions.sourceLoc === undefined
         && (pool !== null || ++compiledInline > WORKER_THRESHOLD);
       if (!pooled) return compileInline();
-      pool ??= createCompilePool(poolSize);
+      const active = pool ??= createCompilePool(poolSize);
       const pluginOptions = { ...whatOptions, onActionId: undefined };
-      return pool.compile({ code, filename: id, sourceMaps, pluginOptions }).then((out) => {
+      return active.compile({ code, filename: id, sourceMaps, pluginOptions }).then((out) => {
         // The main thread compiles a failed module again: it throws the
         // error the inline path throws, with its code frame and log line.
         if (out.failed) return compileInline();
@@ -781,7 +782,8 @@ export default function whatVitePlugin(options = {}) {
                   build.onLoad({ filter: SCRIPT_MODULE_RE }, async ({ path: id }) => {
                     const file = id.replace(/\\/g, '/');
                     if (!dependencyPackage(file, rootDir, dependencyPackages)) return undefined;
-                    const result = optimizeDependency.call(undefined, await fs.promises.readFile(id, 'utf8'), file);
+                    // The dev server never compiles in the pool, so this settles at once.
+                    const result = await optimizeDependency.call(undefined, await fs.promises.readFile(id, 'utf8'), file);
                     if (result === null) return undefined;
                     const ext = /\.([jt]sx?)$/.exec(id)?.[1];
                     return { contents: result.code, loader: ext ?? (/\.[cm]ts$/.test(id) ? 'ts' : 'js') };
