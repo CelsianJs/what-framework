@@ -61,7 +61,7 @@ const TOOLS = [
   'what_errors', 'what_events', 'what_cache', 'what_set_signal', 'what_invalidate_cache',
   'what_dependency_graph', 'what_eval', 'what_dom_inspect', 'what_route', 'what_diagnose',
   'what_navigate', 'what_explain', 'what_why', 'what_signal_trace', 'what_look', 'what_page_map', 'what_screenshot',
-  'what_lint', 'what_scaffold', 'what_fix',
+  'what_lint', 'what_scaffold', 'what_docs', 'what_fix',
 ];
 
 // Removed in the consolidation: component_tree -> what_components {tree},
@@ -92,8 +92,34 @@ describe('the real server registers exactly the documented tool set', () => {
     }
 
     const { available } = describeToolAvailability(false);
-    assert.deepEqual(available.map((t) => t.name).sort(), ['what_connection_status', 'what_fix', 'what_lint', 'what_scaffold']);
+    assert.deepEqual(available.map((t) => t.name).sort(), ['what_connection_status', 'what_docs', 'what_fix', 'what_lint', 'what_scaffold']);
     const { requiresBrowser } = describeToolAvailability(false);
     assert.ok(requiresBrowser.length > 0, 'most tools genuinely need a live page');
+  });
+});
+
+// A client decides from the annotations which tools it may run without asking
+// and in parallel: only the four that change the page may claim to.
+describe('every tool carries MCP annotations', () => {
+  it('a title, and readOnlyHint false only for the tools that act on the page', async () => {
+    __resetToolRegistry();
+    const seen = new Map();
+    const server = instrumentServer({ tool: (name, _desc, _schema, annotations, handler) => seen.set(name, { annotations, handler }) });
+    const bridge = { isConnected: () => false };
+    const { registerTools } = await import('../src/tools.js');
+    const { registerExtendedTools } = await import('../src/tools-extended.js');
+    const { registerAgentTools } = await import('../src/tools-agent.js');
+    registerTools(server, bridge);
+    registerExtendedTools(server, bridge);
+    registerAgentTools(server, bridge);
+    assert.deepEqual([...seen.keys()].sort(), [...TOOLS].sort());
+    for (const [name, { annotations, handler }] of seen) {
+      assert.equal(typeof handler, 'function', `${name}: the handler is still the last argument`);
+      assert.equal(typeof annotations?.title, 'string', `${name} has a title`);
+      assert.equal(annotations.openWorldHint, false, name);
+    }
+    const acting = [...seen].filter(([, { annotations }]) => annotations.readOnlyHint === false).map(([name]) => name).sort();
+    assert.deepEqual(acting, ['what_eval', 'what_invalidate_cache', 'what_navigate', 'what_set_signal']);
+    assert.equal(seen.get('what_eval').annotations.destructiveHint, true, 'what_eval runs arbitrary code with --unsafe-eval');
   });
 });

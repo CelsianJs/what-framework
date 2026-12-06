@@ -7,6 +7,7 @@ import { HYDRATION_FIXES } from './hydration-fixes.js';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { createResponder } from './respond.js';
 import { lookup } from './catalogue.js';
@@ -18,9 +19,20 @@ function projectTemplate(root) {
   return 'spa';
 }
 
-function lintResult(messages, plugin) {
+// Code ESLint could not parse was not linted: an answer with no issues would
+// read as clean, so the failure is an issue of its own.
+function lintResult(messages, plugin, filename) {
   const fatal = messages.find((m) => m.fatal);
-  if (fatal) return { lint: 'not parsed', issues: [], note: fatal.message };
+  if (fatal) {
+    const typescript = /\.[cm]?tsx?$/.test(filename);
+    return {
+      lint: 'not parsed',
+      issues: [{ severity: 'error', code: 'NOT_LINTED', rule: 'eslint', line: fatal.line, message: `ESLint could not parse the code, so no lint rule ran: ${fatal.message}` }],
+      note: typescript
+        ? 'Linting TypeScript needs a project ESLint config with typescript-eslint\'s parser (the one create-what writes). The compile check still ran.'
+        : 'Fix the syntax error and lint again.',
+    };
+  }
   return {
     lint: true,
     issues: messages.filter((m) => m.ruleId || m.severity).map((m) => {
@@ -57,7 +69,7 @@ async function lintRules(code, ruleFilter, root, filename) {
       const eslint = new eslintModule.ESLint({ cwd: root });
       if (await eslint.findConfigFile(filename)) {
         const [result] = await eslint.lintText(code, { filePath: filename });
-        return lintResult(result.messages, plugin);
+        return lintResult(result.messages, plugin, filename);
       }
     } catch (e) {
       return {
@@ -80,12 +92,148 @@ async function lintRules(code, ruleFilter, root, filename) {
       return [`what/${n}`, level && level !== 'off' ? setting : 'warn'];
     }));
   }
+  // The intended path, so a message names it and a .ts file is not read as
+  // JSX; the preset's rules apply to every script extension.
+  const snippet = relative(root, filename).split(sep).join('/');
   return lintResult(new eslintModule.Linter().verify(code, [{
-    files: ['**/*.jsx'],
+    files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
     languageOptions: preset.languageOptions,
     plugins: { what: plugin },
     rules,
-  }], { filename: 'snippet.jsx' }), plugin);
+  }], { filename: snippet }), plugin, filename);
+}
+
+// --- Missing imports ---
+// A name What exports, used and never imported or declared, is the most common
+// slip in generated code, and neither the preset nor the compiler reports it:
+// the bundler does, at the next dev-server load. The table is read from the
+// What entries installed in the project, so it is never stale.
+
+const IMPORT_ENTRIES = [
+  'what-framework', 'what-framework/router', 'what-framework/data', 'what-framework/form',
+  'what-framework/server', 'what-framework/ui', 'what-framework/a11y', 'what-framework/motion', 'what-framework/dom',
+];
+/** @type {Map<string, Map<string, string[]>>} */
+const exportTables = new Map();
+
+/**
+ * Every public name the installed What entries export, with the entries that
+ * export it (the root entry first). Empty when what-framework is not
+ * installed where the project or the MCP server can resolve it.
+ * @param {string} root
+ * @returns {Promise<Map<string, string[]>>}
+ */
+export async function whatExportEntries(root) {
+  const cached = exportTables.get(root);
+  if (cached) return cached;
+  /** @type {Map<string, string[]>} */
+  const table = new Map();
+  const load = createRequire(resolve(root, 'package.json'));
+  for (const entry of IMPORT_ENTRIES) {
+    let mod;
+    try {
+      mod = await import(pathToFileURL(load.resolve(entry)).href);
+    } catch {
+      try { mod = await import(entry); } catch { continue; }
+    }
+    for (const name of Object.keys(mod)) {
+      if (name.startsWith('_')) continue;
+      if (!table.has(name)) table.set(name, []);
+      /** @type {string[]} */ (table.get(name)).push(entry);
+    }
+  }
+  exportTables.set(root, table);
+  return table;
+}
+
+/**
+ * Every public What export and the first entry that exports it.
+ * @param {string} root
+ * @returns {Promise<Map<string, string>>}
+ */
+export async function whatExports(root) {
+  return new Map([...(await whatExportEntries(root))].map(([name, entries]) => [name, entries[0]]));
+}
+
+// --- Docs search ---
+// The what://docs/* resources, split at their headings, for what_docs: a
+// client that cannot read MCP resources (or an agent that does not think to)
+// still finds the section it needs with one call.
+
+/** @param {{ uri: string, text: () => string }[]} resources */
+function docSections(resources) {
+  const sections = [];
+  for (const r of resources) {
+    /** @type {{ uri: string, heading: string, lines: string[] } | null} */
+    let current = null;
+    let fence = false;
+    for (const line of r.text().split('\n')) {
+      if (/^```/.test(line)) fence = !fence;
+      const heading = !fence && /^(#{1,4})\s+(.*)$/.exec(line);
+      if (heading) {
+        current = { uri: r.uri, heading: heading[2].trim(), lines: [line] };
+        sections.push(current);
+      } else if (current) {
+        current.lines.push(line);
+      }
+    }
+  }
+  return sections.map((sec) => ({ uri: sec.uri, heading: sec.heading, text: sec.lines.join('\n').trim() }));
+}
+
+const SECTION_CHARS = 1800;
+const STOP_WORDS = new Set('a an and are as at be by can do does for from how i in is it my of on or the to what when where which why with you'.split(' '));
+
+/**
+ * The doc sections that best match `query`: a heading that names a word of it
+ * counts most, then a code mention of an identifier (`useQuery(`), then plain
+ * mentions.
+ * @param {{ uri: string, heading: string, text: string }[]} sections
+ * @param {string} query
+ */
+export function searchDocs(sections, query) {
+  const words = [...new Set(query.toLowerCase().split(/[^a-z0-9_$/-]+/).filter((w) => w.length > 1 && !STOP_WORDS.has(w)))];
+  const exact = query.trim().toLowerCase();
+  const identifier = /^[A-Za-z_$][\w$]*$/.test(query.trim()) ? query.trim() : null;
+  const scored = [];
+  for (const sec of sections) {
+    const heading = sec.heading.toLowerCase();
+    const body = sec.text.toLowerCase();
+    let score = heading.replace(/[`*]/g, '') === exact ? 20 : 0;
+    for (const w of words) {
+      if (heading.includes(w)) score += 8;
+      score += Math.min(body.split(w).length - 1, 5);
+    }
+    if (identifier && new RegExp(`(\`|<)${identifier.replace(/\$/g, '\\$')}\\b`).test(sec.text)) score += 10;
+    if (score > 0) scored.push({ ...sec, score });
+  }
+  return scored.sort((a, b) => b.score - a.score);
+}
+
+// Names a page may use as globals: never reported as a missing import.
+const PAGE_GLOBALS = new Set(['window', 'document', 'navigator', 'location', 'history', 'screen', 'Image', 'Option', 'Event', 'Request', 'Response', 'Headers', 'fetch', 'name', 'status', 'close', 'open', 'print', 'focus', 'blur', 'stop', 'scroll']);
+
+/**
+ * A Babel plugin that records, before any other plugin changes the program,
+ * each What export the code references without a binding, with its first line.
+ * @param {Map<string, string>} exportsTable
+ * @param {Map<string, number | undefined>} found
+ */
+function missingImportsPlugin(exportsTable, found) {
+  return () => ({
+    visitor: {
+      Program(path) {
+        path.traverse({
+          ReferencedIdentifier(ref) {
+            const name = ref.node.name;
+            if (typeof name !== 'string' || found.has(name) || !exportsTable.has(name) || PAGE_GLOBALS.has(name) || name in globalThis) return;
+            if (ref.scope.hasBinding(name, true)) return;
+            found.set(name, ref.node.loc?.start.line);
+          },
+        });
+      },
+    },
+  });
 }
 
 // --- Scaffold Templates ---
@@ -312,14 +460,34 @@ async function compileCheck(code, filename, root) {
     const line = Number(text.match(/:(\d+):\d+\b/)?.[1]) || undefined;
     issues.push({ severity: 'warning', code: reported || 'COMPILER_WARNING', message: text.replace(/^\[what-compiler\]\s*/, '').replace(/ at [^\n]+?:\d+:\d+/, ''), line, rule: 'compiler' });
   };
+  const exportsTable = await whatExports(root);
+  /** @type {Map<string, number | undefined>} */
+  const missing = new Map();
   try {
     babel.transformSync(code, {
       filename,
       configFile: false,
       babelrc: false,
-      plugins: [[plugin, { projectRoot: root }]],
+      plugins: [missingImportsPlugin(exportsTable, missing), [plugin, { projectRoot: root }]],
       parserOpts: { plugins: ['jsx', 'typescript'] },
     });
+    // One line per entry, naming every missing name it should import.
+    const byEntry = new Map();
+    for (const [name, line] of missing) {
+      const entry = /** @type {string} */ (exportsTable.get(name));
+      if (!byEntry.has(entry)) byEntry.set(entry, []);
+      byEntry.get(entry).push({ name, line });
+    }
+    for (const [entry, names] of byEntry) {
+      const list = names.map((n) => n.name);
+      issues.push({
+        severity: 'error',
+        code: 'MISSING_IMPORT',
+        rule: 'imports',
+        line: names[0].line,
+        message: `${list.join(', ')} ${list.length === 1 ? 'is' : 'are'} used but not imported. Add: import { ${list.join(', ')} } from '${entry}';`,
+      });
+    }
     return { compiled: true, issues };
   } catch (e) {
     const message = String(e.message || e).replace(`${filename}: `, '').split('\n')[0];
@@ -332,6 +500,10 @@ async function compileCheck(code, filename, root) {
   }
 }
 
+// Words a variable cannot be named (strict mode, as every module is).
+const RESERVED = new Set(('break case catch class const continue debugger default delete do else enum export extends false finally for function if import in '
+  + 'instanceof new null return super switch this throw true try typeof var void while with yield let static implements interface package private protected public await arguments eval').split(' '));
+
 // --- Register Agent Tools ---
 
 export function registerAgentTools(server, bridge, { root = process.cwd() } = {}) {
@@ -339,7 +511,7 @@ export function registerAgentTools(server, bridge, { root = process.cwd() } = {}
 
   server.tool(
     'what_lint',
-    'Check code offline with the project ESLint config (compiler preset if absent) and the What compiler. Pass the intended file path for path-specific rules.',
+    'Check code offline before saving it: the project ESLint config (eslint-plugin-what\'s compiler preset if there is none), a compile with the What compiler, and What names used without an import (MISSING_IMPORT, with the import line). Code ESLint cannot parse is reported as NOT_LINTED, never as clean. Pass the intended file path for path-specific rules.',
     {
       code: z.string().describe('The What Framework code to check'),
       filePath: z.string().optional().describe('Intended path relative to the MCP project root'),
@@ -362,6 +534,8 @@ export function registerAgentTools(server, bridge, { root = process.cwd() } = {}
         out.compiled = result.compiled;
         if (result.note) notes.push(result.note);
       }
+      // A syntax error the compiler names needs no second "not linted" issue.
+      if (issues.some((i) => i.code === 'PARSE_ERROR')) issues.splice(0, issues.length, ...issues.filter((i) => i.code !== 'NOT_LINTED'));
       issues.sort((a, b) => (a.line || 0) - (b.line || 0));
 
       out.errors = issues.filter((i) => i.severity === 'error').length;
@@ -377,22 +551,66 @@ export function registerAgentTools(server, bridge, { root = process.cwd() } = {}
     'Idiomatic What Framework code for a component, page, form, store or island, written against the current APIs (each template is compiled, run and linted in the test suite). No browser needed.',
     {
       type: z.enum(['component', 'page', 'form', 'store', 'island']).describe('What to generate'),
-      name: z.string().describe('Name (PascalCase for components)'),
+      name: z.string().describe('PascalCase name, e.g. "TodoList". A store is exported as use<Name>, so "Cart" (or "useCart") gives useCart'),
       props: z.array(z.string()).optional().describe('Prop names the component reads (component, island)'),
       signals: z.array(z.string()).optional().describe('Signal names (component, page, island), field names (form) or state keys (store)'),
     },
-    async ({ type, name, props, signals }) => {
+    async ({ type, name: given, props, signals }) => {
+      // A store is exported as use<Name>: "useCart" and "cart" both mean Cart.
+      const name = type === 'store' ? titled(given.trim().replace(/^use(?=[A-Z])/, '')) : given.trim();
+      const suggestion = titled(name.replace(/[^A-Za-z0-9]/g, '').replace(/^[0-9]+/, ''));
       if (!/^[A-Z][A-Za-z0-9]*$/.test(name)) {
-        return fail(`Name "${name}" should be PascalCase`, `Use "${name.charAt(0).toUpperCase() + name.slice(1).replace(/[^A-Za-z0-9]/g, '')}": a lowercase JSX tag is treated as an HTML element.`);
+        const hint = !suggestion
+          ? 'Pass a name such as "TodoList".'
+          : type === 'store'
+            ? `Use "${suggestion}"; the store is exported as use${suggestion}.`
+            : `Use "${suggestion}": a lowercase JSX tag is treated as an HTML element.`;
+        return fail(`Name "${given}" should be PascalCase letters and digits`, hint);
       }
       const identifiers = [...(props || []), ...(signals || [])];
-      const bad = identifiers.find((n) => !/^[A-Za-z_$][\w$]*$/.test(n));
-      if (bad) return fail(`"${bad}" is not a JavaScript identifier`);
+      const bad = identifiers.find((n) => !/^[A-Za-z_$][\w$]*$/.test(n) || RESERVED.has(n));
+      if (bad) return fail(`"${bad}" is not a name a variable can have`, RESERVED.has(bad) ? `"${bad}" is a reserved word in JavaScript; use another name, such as "${bad}Value".` : 'Use letters, digits, _ and $, not starting with a digit.');
       const template = projectTemplate(root);
       const code = scaffold(type, { name, props, signals, template });
       const path = type === 'store' ? `src/stores/${name.charAt(0).toLowerCase()}${name.slice(1)}.js`
         : `src/${type === 'page' ? 'pages' : type === 'island' && template === 'islands' ? 'islands' : 'components'}/${template === 'fullstack' && type === 'page' ? camel(name) : name}.${template === 'fullstack' ? 'js' : 'jsx'}`;
       return ok({ type, name, path, code });
+    }
+  );
+
+  server.tool(
+    'what_docs',
+    'Look up the What Framework docs and APIs offline: the import line for any What export (from the packages installed here) and the best-matching sections of the what://docs/* guides. Pass an API name (useQuery, Show, createServer), a topic ("nested routes", "hydration", "islands") or a question. For an ERR_* code, what_fix has the worked fix.',
+    {
+      query: z.string().min(1).describe('An API name, a topic or a question, e.g. "useQuery", "route guards", "server actions"'),
+      limit: z.number().int().min(1).max(10).optional().default(3).describe('Sections to return (default 3, max 10)'),
+    },
+    async ({ query, limit }) => {
+      const { RESOURCES } = await import('./resources.js');
+      const q = query.trim();
+      const table = await whatExportEntries(root);
+      const entries = table.get(q);
+      const exported = entries ? { name: q, from: entries, import: `import { ${q} } from '${entries[0]}';` } : null;
+      const lower = q.toLowerCase();
+      const similar = exported || !/^[\w$]+$/.test(q) ? [] : [...table.keys()].filter((n) => n.toLowerCase() === lower || (lower.length > 3 && n.toLowerCase().includes(lower))).slice(0, 8);
+      const found = searchDocs(docSections(RESOURCES), q);
+      const shown = found.slice(0, limit).map((sec) => ({
+        uri: sec.uri,
+        heading: sec.heading,
+        text: sec.text.length > SECTION_CHARS ? `${sec.text.slice(0, SECTION_CHARS)}…(+${sec.text.length - SECTION_CHARS} chars; read ${sec.uri} for the rest)` : sec.text,
+      }));
+      const hints = [];
+      if (/^ERR_[A-Z0-9_]+$/.test(q)) hints.push(`what_fix({ error: "${q}" }) gives this code's fix and a worked example.`);
+      if (!shown.length && !exported) hints.push(`Nothing matches "${q}". Try an API name or a shorter topic; the guides are ${RESOURCES.map((r) => r.uri).join(', ')}.`);
+      if (!table.size) hints.push('what-framework is not installed where this server runs, so no import lines.');
+      return ok({
+        query: q,
+        ...(exported ? { export: exported } : {}),
+        ...(similar.length ? { similar: similar.map((n) => ({ name: n, import: `import { ${n} } from '${/** @type {string[]} */ (table.get(n))[0]}';` })) } : {}),
+        sections: shown,
+        ...(found.length > shown.length ? { more: found.length - shown.length } : {}),
+        ...(hints.length ? { hint: hints.join(' ') } : {}),
+      });
     }
   );
 

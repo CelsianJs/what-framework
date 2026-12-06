@@ -10,6 +10,7 @@
     ".": {
       "types": "./index.d.ts",
       "development": "./src/index.js",
+      "buildless": "./dist/buildless/index.js",
       "production": "./dist/index.min.js",
       "node": "./src/index.js",
       "module": "./dist/index.js",
@@ -19,6 +20,7 @@
     "./jsx-runtime": {
       "types": "./jsx-runtime.d.ts",
       "development": "./src/jsx-runtime.js",
+      "buildless": "./dist/buildless/jsx-runtime.js",
       "production": "./dist/jsx-runtime.min.js",
       "node": "./src/jsx-runtime.js",
       "module": "./dist/jsx-runtime.js",
@@ -28,6 +30,7 @@
     "./jsx-dev-runtime": {
       "types": "./jsx-dev-runtime.d.ts",
       "development": "./src/jsx-dev-runtime.js",
+      "buildless": "./dist/buildless/jsx-dev-runtime.js",
       "production": "./dist/jsx-dev-runtime.min.js",
       "node": "./src/jsx-dev-runtime.js",
       "module": "./dist/jsx-dev-runtime.js",
@@ -37,6 +40,7 @@
     "./render": {
       "types": "./render.d.ts",
       "development": "./src/render.js",
+      "buildless": "./dist/buildless/render.js",
       "production": "./dist/render.min.js",
       "node": "./src/render.js",
       "module": "./dist/render.js",
@@ -46,6 +50,7 @@
     "./a11y": {
       "types": "./a11y.d.ts",
       "development": "./src/entries/a11y.js",
+      "buildless": "./dist/buildless/a11y.js",
       "production": "./dist/entries/a11y.min.js",
       "node": "./src/entries/a11y.js",
       "module": "./dist/entries/a11y.js",
@@ -55,6 +60,7 @@
     "./ui": {
       "types": "./ui.d.ts",
       "development": "./src/entries/ui.js",
+      "buildless": "./dist/buildless/ui.js",
       "production": "./dist/entries/ui.min.js",
       "node": "./src/entries/ui.js",
       "module": "./dist/entries/ui.js",
@@ -64,6 +70,7 @@
     "./motion": {
       "types": "./motion.d.ts",
       "development": "./src/entries/motion.js",
+      "buildless": "./dist/buildless/motion.js",
       "production": "./dist/entries/motion.min.js",
       "node": "./src/entries/motion.js",
       "module": "./dist/entries/motion.js",
@@ -73,6 +80,7 @@
     "./dom": {
       "types": "./dom.d.ts",
       "development": "./src/entries/dom.js",
+      "buildless": "./dist/buildless/dom.js",
       "production": "./dist/entries/dom.min.js",
       "node": "./src/entries/dom.js",
       "module": "./dist/entries/dom.js",
@@ -82,6 +90,7 @@
     "./form": {
       "types": "./form.d.ts",
       "development": "./src/entries/form.js",
+      "buildless": "./dist/buildless/form.js",
       "production": "./dist/entries/form.min.js",
       "node": "./src/entries/form.js",
       "module": "./dist/entries/form.js",
@@ -91,6 +100,7 @@
     "./data": {
       "types": "./data.d.ts",
       "development": "./src/entries/data.js",
+      "buildless": "./dist/buildless/data.js",
       "production": "./dist/entries/data.min.js",
       "node": "./src/entries/data.js",
       "module": "./dist/entries/data.js",
@@ -100,6 +110,7 @@
     "./testing": {
       "types": "./testing.d.ts",
       "development": "./src/testing.js",
+      "buildless": "./dist/buildless/testing.js",
       "production": "./dist/testing.min.js",
       "node": "./src/testing.js",
       "module": "./dist/testing.js",
@@ -109,6 +120,7 @@
     "./hot": {
       "types": "./hot.d.ts",
       "development": "./src/hot.js",
+      "buildless": "./dist/buildless/hot.js",
       "production": "./dist/hot.min.js",
       "node": "./src/hot.js",
       "module": "./dist/hot.js",
@@ -118,6 +130,7 @@
     "./internal": {
       "types": "./internal.d.ts",
       "development": "./src/entries/internal.js",
+      "buildless": "./dist/buildless/internal.js",
       "production": "./dist/entries/internal.min.js",
       "node": "./src/entries/internal.js",
       "module": "./dist/entries/internal.js",
@@ -127,6 +140,7 @@
     "./internal/markup-rules": {
       "types": "./markup-rules.d.ts",
       "development": "./src/markup-rules.js",
+      "buildless": "./dist/buildless/internal-markup-rules.js",
       "production": "./dist/markup-rules.min.js",
       "node": "./src/markup-rules.js",
       "module": "./dist/markup-rules.js",

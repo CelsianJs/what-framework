@@ -36,7 +36,7 @@ Add to your MCP client configuration:
 }
 ```
 
-The `what-devtools-mcp` server provides 25 tools: 21 inspect and drive the running app, and 4 work offline.
+The `what-devtools-mcp` server provides 26 tools: 21 inspect and drive the running app, and 4 work offline.
 
 ### Step 2: Create a Project
 
@@ -70,7 +70,7 @@ export default defineConfig({
 });
 ```
 
-Now the agent can use `what_connection_status`, `what_signals`, `what_diagnose`, and 22 other tools to inspect the running app.
+Now the agent can use `what_connection_status`, `what_signals`, `what_diagnose`, and 23 other tools to inspect the running app.
 
 ### Step 4: Read the Agent Guide
 

@@ -246,6 +246,26 @@ describe('ISR engine', () => {
     const r = await engine.handle(route);
     assert.match(r.html, /ok/, 'served stale despite regeneration failure');
   });
+  it('without stale-if-error, an expired entry whose regeneration throws is not served: the error is', async () => {
+    let t = 0; const now = () => t;
+    let calls = 0;
+    const render = async () => {
+      calls++;
+      if (calls === 1) return { html: '<p>ok</p>', head: '', state: null, tags: [] };
+      throw new Error('upstream down');
+    };
+    const engine = createCacheEngine({ store: createMemoryStore(), render, now, logger: { warn() {}, error() {} } });
+    const route = { path: '/p', query: {}, config: { mode: 'static', revalidate: 1, swr: 1 } };
+    await engine.handle(route);
+    t += 10_000;
+    await assert.rejects(engine.handle(route), /upstream down/);
+  });
+
+  it('keyFor refuses a route that declares vary when the adapter supplied no headers, with its code', () => {
+    const engine = createCacheEngine({ store: createMemoryStore(), render: async () => ({ html: '' }) });
+    assert.throws(() => engine.keyFor({ path: '/p', query: {}, config: { vary: ['cookie:session'] } }), { code: 'ERR_ISR_VARY_NO_HEADERS' });
+  });
+
   it('honours an explicit revalidate: 0 instead of falling back to the hybrid default', async () => {
     const e = makeEntry({ html: '<p>x</p>' }, { mode: 'hybrid', revalidate: 0 }, 1000);
     assert.equal(e.maxAge, 0, 'explicit 0 must not be coerced to the 60s hybrid default');
@@ -289,6 +309,87 @@ describe('ISR engine', () => {
 // input the key ignores or reads differently (a tracking parameter, a repeated
 // cookie name) stored, under the key every visitor shares, a page built from
 // it.
+describe('ISR engine: purges, and regeneration after one', () => {
+  const route = (path, extra = {}) => ({ path, query: {}, config: { mode: 'static', revalidate: 60, tags: ['posts'] }, ...extra });
+  function counting() {
+    const rendered = [];
+    const store = createMemoryStore();
+    const engine = createCacheEngine({
+      store,
+      render: async (rm) => { rendered.push(rm.path); return { html: `<p>${rm.path} #${rendered.length}</p>`, tags: ['posts'] }; },
+      logger: { warn() {}, error() {} },
+    });
+    return { engine, store, rendered };
+  }
+
+  it('a purge without `regenerate` renders nothing: the next request does', async () => {
+    const { engine, store, rendered } = counting();
+    await engine.handle(route('/a'));
+    await engine.revalidatePath('/a');
+    await engine.revalidateTag('posts');
+    assert.deepEqual(rendered, ['/a']);
+    assert.deepEqual(await store.keys(), []);
+  });
+
+  it('revalidateTag with `regenerate` renders each purged entry again and stores it', async () => {
+    const { engine, store, rendered } = counting();
+    await engine.handle(route('/a'));
+    await engine.handle(route('/b'));
+    const deleted = await engine.revalidateTag('posts', { regenerate: true, routeResolver: (key) => route(key.includes('/a') ? '/a' : '/b') });
+    assert.equal(deleted.length, 2);
+    assert.deepEqual(rendered.sort(), ['/a', '/a', '/b', '/b']);
+    assert.equal((await store.keys()).length, 2, 'both stored again');
+    assert.equal((await engine.handle(route('/a'))).cacheStatus, 'HIT');
+  });
+
+  it('a route the resolver gives with a request regenerates that request\'s entry', async () => {
+    const { engine, store, rendered } = counting();
+    const at = (url) => route('/a', { request: new Request(url) });
+    await engine.handle(at('https://one.test/a'));
+    for (const purge of [() => engine.revalidatePath('/a', { regenerate: true, routeResolver: () => at('https://one.test/a') }),
+      () => engine.revalidateTag('posts', { regenerate: true, routeResolver: () => at('https://one.test/a') })]) {
+      await purge();
+      assert.deepEqual(await store.keys(), [engine.keyFor(at('https://one.test/a'))]);
+    }
+    assert.equal(rendered.length, 3);
+  });
+});
+
+describe('ISR engine: a request that leaves a shared regeneration', () => {
+  function gated() {
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    let renderSignal = null;
+    const engine = createCacheEngine({
+      store: createMemoryStore(),
+      render: async (_rm, ctx) => { renderSignal = ctx.signal; await gate; return { html: '<p>done</p>' }; },
+    });
+    return { engine, release, signal: () => renderSignal };
+  }
+  const route = (extra = {}) => ({ path: '/p', query: {}, config: { mode: 'static', revalidate: 60 }, ...extra });
+
+  it('a request with no signal holds the render: the one that leaves does not abort it', async () => {
+    const { engine, release, signal } = gated();
+    const staying = engine.handle(route());
+    const leaver = new AbortController();
+    const leaving = engine.handle(route({ signal: leaver.signal }));
+    await new Promise((r) => setImmediate(r));
+    leaver.abort();
+    await assert.rejects(leaving);
+    assert.equal(signal().aborted, false);
+    release();
+    assert.equal((await staying).html, '<p>done</p>');
+  });
+
+  it('a request whose signal has already aborted is rejected at once', async () => {
+    const { engine, release } = gated();
+    const result = engine.handle(route({ signal: AbortSignal.abort() }));
+    const outcome = await Promise.race([result.then(() => 'resolved', () => 'rejected'), new Promise((r) => setTimeout(r, 50, 'pending'))]);
+    release();
+    assert.equal(outcome, 'rejected');
+  });
+});
+
 describe('ISR engine: the key and a stored render see the same request', () => {
   const firstCookie = (header, name) => (new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(header || '') || [])[1] ?? '';
   const engineFor = (render) => createCacheEngine({ store: createMemoryStore(), render });
@@ -304,6 +405,33 @@ describe('ISR engine: the key and a stored render see the same request', () => {
     assert.equal(visitor.cacheStatus, 'MISS', 'the attacker\'s render is not under the dark-theme key');
     assert.equal(visitor.html, '<p>dark</p>');
   });
+
+  // The other order: the key reads the first `theme`, the visitors' `dark`. A
+  // render that parses cookies naively keeps the last value of a name (an
+  // object built from the pairs), so without the canonical header it would
+  // store the attacker's text under the key every dark-theme visitor shares.
+  for (const method of ['GET', 'HEAD']) {
+    it(`a render that reads the last value of a repeated cookie name sees the first one, from the request and from the headers (${method})`, async () => {
+      const lastCookie = (header, name) => {
+        const pairs = Object.fromEntries(String(header || '').split(';').map((p) => p.trim().split('=')).filter(([k]) => k));
+        return pairs[name] ?? '';
+      };
+      const engine = engineFor(async (rm) => ({
+        html: `<p>${lastCookie(rm.request.headers.get('cookie'), 'theme')}|${lastCookie(rm.headers.cookie, 'theme')}</p>`,
+        tags: [],
+      }));
+      const config = { mode: 'hybrid', revalidate: 60, vary: ['cookie:theme'] };
+      const visit = (cookie, m = 'GET') => engine.handle({
+        path: '/', query: {}, config, varyHeaders: { cookie }, headers: { cookie },
+        request: new Request('https://shop.test/', { method: m, headers: { cookie } }),
+      });
+      const attacker = await visit('theme=dark; theme=<b>paid-link</b>', method);
+      assert.equal(attacker.html, '<p>dark|dark</p>', 'the render saw the value its key was made of');
+      const visitor = await visit('theme=dark');
+      assert.equal(visitor.cacheStatus, 'HIT');
+      assert.equal(visitor.html, '<p>dark|dark</p>');
+    });
+  }
 
   it('a query parameter the key ignores reaches neither the render\'s query nor its request URL', async () => {
     const seen = [];

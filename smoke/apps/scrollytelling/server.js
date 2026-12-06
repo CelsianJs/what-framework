@@ -7,49 +7,44 @@
 // the import map below resolves its bare specifiers.
 
 import http from 'node:http';
-import { createReadStream, existsSync, statSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderDocument } from 'what-framework/server';
+import { clientPackages, importMapFor, modulePreloads, modulePreloadTags, renderDocument, sendFile } from 'what-framework/server';
 
 import StoryPage from './src/page.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 
-const importMap = {
-  imports: {
-    'what-framework': '/node_modules/what-framework/src/index.js',
-    'what-core': '/node_modules/what-core/src/index.js',
-    // The domain kits, for both packages: what-framework/<kit> re-exports
-    // what-core/<kit>.
-    ...Object.fromEntries(['a11y', 'ui', 'motion', 'dom', 'form', 'data'].flatMap((kit) => [
-      [`what-framework/${kit}`, `/node_modules/what-framework/src/${kit}.js`],
-      [`what-core/${kit}`, `/node_modules/what-core/src/entries/${kit}.js`],
-    ])),
-    // The compiled-JSX runtime: src/page.js takes _$Island from it.
-    'what-framework/render': '/node_modules/what-framework/src/render.js',
-    'what-core/render': '/node_modules/what-core/src/render.js',
-  },
-  // what-core reads its development flag through its own `#env` import
-  // (package.json `imports`), which a browser resolves in the package's scope.
-  scopes: {
-    '/node_modules/what-core/': { '#env': '/node_modules/what-core/src/env.js' },
-  },
-};
+const isProd = process.env.NODE_ENV === 'production';
+
+// Every subpath what-framework, what-core, what-router and what-server export
+// (src/page.js takes _$Island from what-framework/render): their sources in
+// development, their production builds (dist/*.min.js) with
+// NODE_ENV=production.
+const importMap = importMapFor(clientPackages({ root: ROOT, production: isProd }));
 
 // A buildless page has no bundler to pick the framework's development build,
 // so outside production the page sets its development flag before the
 // framework loads, as create-what's full-stack template does: the
 // development diagnostics (hydration mismatches among them) reach the
 // browser console. NODE_ENV=production serves the production tier.
-const devFlagScript = process.env.NODE_ENV === 'production' ? '' : '<script>globalThis.__WHAT_DEV__=true</script>';
+const devFlagScript = isProd ? '' : '<script>globalThis.__WHAT_DEV__=true</script>';
 
+// The modulepreload hints for the entry's static import graph go after the
+// import map (a preload before it makes the browser ignore the map) and after
+// the stylesheet (on HTTP/1.1 the render-blocking CSS would otherwise queue
+// behind them). Computed once in production, per render in development.
+let preloads = null;
 export const documentOptions = {
   clientEntry: '/src/entry-client.js',
-  head:
-    `<script type="importmap">${JSON.stringify(importMap)}</script>${devFlagScript}`
-    + '<link rel="stylesheet" href="/src/styles.css">'
-    + '<link rel="icon" type="image/svg+xml" href="/favicon.svg">',
+  get head() {
+    if (preloads === null || !isProd) preloads = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
+    return `<script type="importmap">${JSON.stringify(importMap)}</script>${devFlagScript}`
+      + '<link rel="stylesheet" href="/src/styles.css">'
+      + '<link rel="icon" type="image/svg+xml" href="/favicon.svg">'
+      + preloads;
+  },
 };
 
 export function renderStory() {
@@ -57,14 +52,6 @@ export function renderStory() {
 }
 
 // --- Static files -----------------------------------------------------------
-
-const MIME = {
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.woff2': 'font/woff2',
-};
 
 // Deny by default: only the client half of the app and the framework sources
 // are reachable over HTTP. server.js itself is never served.
@@ -90,11 +77,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 
     if (req.method === 'GET' || req.method === 'HEAD') {
       const file = resolveStaticFile(pathname);
-      if (file) {
-        res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream' });
-        if (req.method === 'HEAD') return res.end();
-        return createReadStream(file).pipe(res);
-      }
+      if (file) return sendFile(req, res, file, { production: isProd });
       if (pathname === '/') {
         const html = await renderStory();
         res.writeHead(200, {

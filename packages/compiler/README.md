@@ -45,8 +45,43 @@ what({
   hydratable: 'auto',         // Client output that hydrate() adopts server markup with (default: 'auto')
   hot: true,                  // Hot replacement in the dev server (default: on in development)
   verbose: false,             // Also print notes on correct code: auto-selector rewrites, <For> (default: false)
+  workers: undefined,         // vite build: false compiles on the main thread, a number sets the pool size (default: up to 4)
 })
 ```
+
+### Module preload polyfill
+
+The plugin turns off Vite's modulepreload polyfill (`build.modulePreload.polyfill`), about 710 bytes in every entry chunk. It only helps browsers without native `modulepreload` (Safari before 17, Firefox before 115), and those still load every chunk without it, only later. An app that sets `build.modulePreload` or its `polyfill` key keeps its own value. To turn the polyfill back on:
+
+```js
+export default defineConfig({
+  plugins: [what()],
+  build: { modulePreload: { polyfill: true } },
+});
+```
+
+### Compile workers
+
+`vite build` compiles in `node:worker_threads` workers once a build has
+compiled 128 modules on the main thread, so a large app compiles on several
+cores and a small one never starts a worker. The main thread keeps compiling
+until a worker has loaded the compiler, so no module waits for one to start.
+The default pool is
+`os.availableParallelism() - 1` workers, at most 4: past that the bundler,
+which stays on the main thread, is the limit, and each worker holds its own
+Babel (about 90 MB at the peak of a 1,063-module build). The output is
+byte-identical to a main-thread build, and errors, warnings and duplicate
+server action IDs report as they do there. The dev server always compiles on
+the main thread.
+
+- `what({ workers: false })` compiles on the main thread.
+- `what({ workers: 6 })` sets the pool size.
+- `WHAT_COMPILER_WORKERS` overrides both: `0` compiles on the main thread, any
+  other whole number sets the pool size.
+
+The workers end with the build, so `vite build` exits as it did before. A
+worker that stops fails the build with an error naming the module it was
+compiling.
 
 ### Hot replacement
 

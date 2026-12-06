@@ -17,6 +17,7 @@ Complete public API for `what-framework`. The root entry is
 | `what-framework/testing` | [Testing](#testing) |
 | `what-framework/router` | `Router`, `Link`, `navigate`, `route`, route `preload` data: [packages/router/README.md](../packages/router/README.md) |
 | `what-framework/server` | Server rendering, `action()`, `<Form>`, page loaders: [DATA.md](DATA.md) and [packages/server/README.md](../packages/server/README.md) |
+| `what-framework/actions` | `action()`, `revalidatePath`, `<Form>` for a module the browser loads: the same what-server instance as `what-framework/server`, without its renderer, streams or adapters |
 
 Every `what-framework/<kit>` has a `what-core/<kit>` twin. Names that left the
 root entry in 0.15, and where they went, are listed in [UPGRADING.md](UPGRADING.md).

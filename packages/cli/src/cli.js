@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { createHash } from 'crypto';
 import { gzipSync } from 'zlib';
 import { networkInterfaces } from 'os';
+import { inspectProject, runChecks } from './project.js';
 
 const require = createRequire(import.meta.url);
 const LINE_TERMINATOR = /[\r\n\u2028\u2029]/;
@@ -303,45 +304,256 @@ const cwd = process.cwd();
 const MAX_ACTION_BODY = 1024 * 1024;
 const packageVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
-const args = process.argv.slice(2);
-const command = args[0];
+// --- Commands and their options ---
+//
+// Every option a command takes is declared here: the parser rejects any other
+// (a typo must not be ignored), `what <command> --help` prints this table and
+// exits without running the command, and `what help --json` hands it to an
+// agent. Exit codes: 0 success, 1 failure or a usage error.
 
-const commands = { dev, build, preview, generate, start, init };
+const PORT = { value: 'port', type: 'port' };
+const COMMANDS = {
+  dev: {
+    summary: 'Start the buildless dev server with live reload',
+    details: `Serves src/ and public/ as native ES modules, renders src/pages/, and
+    reloads the page when a file under src/ changes. It does not compile JSX: a
+    Vite app (create-what's SPA or islands template) runs with \`npm run dev\`,
+    a full-stack app with \`npm run dev\` (node server.js).`,
+    options: {
+      '--port': { ...PORT, default: 3000, description: 'Port to listen on' },
+      '--host': { value: 'host', default: 'localhost', description: 'Host to bind; 0.0.0.0 for the LAN' },
+      '--allowed-hosts': { value: 'list', description: 'More Host names to answer, comma-separated (true for any)' },
+      '--no-mcp': { hidden: true, description: 'Ignored. what dev starts no MCP server: your agent starts what-devtools-mcp from .mcp.json' },
+      '--mcp-port': { value: 'port', hidden: true, description: 'Ignored, as --no-mcp' },
+    },
+  },
+  build: {
+    summary: 'Production build of src/ to dist/ (minified, content-hashed, gzipped)',
+    details: `For the buildless apps \`what dev\` serves. A Vite app builds with
+    \`npm run build\`. Set outDir and hash in what.config.js.`,
+    options: {
+      '--json': { description: 'Print a JSON summary (or error) on stdout; progress goes to stderr' },
+    },
+  },
+  preview: {
+    summary: 'Serve the production build (dist/) locally',
+    options: {
+      '--port': { ...PORT, default: 4000, description: 'Port to listen on' },
+      '--host': { value: 'host', default: 'localhost', description: 'Host to bind' },
+      '--allowed-hosts': { value: 'list', description: 'More Host names to answer, comma-separated (true for any)' },
+    },
+  },
+  generate: {
+    summary: 'Static site generation: build, then pre-render src/pages to HTML',
+    options: {
+      '--json': { description: 'Print a JSON summary (or error) on stdout; progress goes to stderr' },
+    },
+  },
+  start: {
+    summary: 'Run the full-stack server (server.js: Node adapter + ISR)',
+    options: {},
+  },
+  init: {
+    summary: 'Create a new project (same scaffold as npm create what@latest)',
+    usage: 'what init [project-name] [create-what options]',
+    details: `Every argument goes to create-what: --template=<spa|fullstack|islands>,
+    --fullstack, --react, --css=<none|tailwind|stylex>, --yes. Without a
+    terminal it never prompts. \`what init --help\` prints create-what's help.`,
+    passthrough: true,
+    options: {},
+  },
+  info: {
+    summary: 'Project kind, its commands, What package versions, MCP and agent setup',
+    options: {
+      '--json': { description: 'Print the report as JSON' },
+    },
+  },
+  doctor: {
+    summary: 'Check the project setup; exit 1 when a check fails',
+    details: `Checks Node.js, that every What package is installed and on one
+    release, the Vite plugins, the MCP config and package, a stale MCP bridge,
+    and the agent instruction files. Each problem comes with its fix.`,
+    options: {
+      '--json': { description: 'Print the checks as JSON' },
+    },
+  },
+  help: {
+    summary: 'Show help for a command',
+    usage: 'what help [command]',
+    positionals: 1,
+    options: {
+      '--json': { description: 'Print every command and option as JSON' },
+    },
+  },
+};
 
-const help = `
-  what - The closest framework to vanilla JS
+const commandHandlers = { dev, build, preview, generate, start, init, info, doctor, help: helpCommand };
 
-  Usage: what <command>
+/**
+ * The options and positionals of `argv` for `command`, or { error }.
+ * @param {string} command
+ * @param {string[]} argv
+ * @returns {{ options?: Map<string, any>, positionals?: string[], error?: string }}
+ */
+function parseArgs(command, argv) {
+  const spec = COMMANDS[command];
+  const options = new Map();
+  const positionals = [];
+  if (spec.passthrough) return { options, positionals: argv };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg === '-h' || arg === '--help') {
+      options.set('--help', true);
+      continue;
+    }
+    if (!arg.startsWith('-') || arg === '-') {
+      positionals.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf('=');
+    const name = eq === -1 ? arg : arg.slice(0, eq);
+    const option = Object.hasOwn(spec.options, name) ? spec.options[name] : null;
+    if (!option) {
+      const known = Object.keys(spec.options).filter((o) => !spec.options[o].hidden);
+      return { error: `Unknown option ${name} for \`what ${command}\`.${known.length ? ` Options: ${known.join(', ')}.` : ' It takes no options.'}` };
+    }
+    if (!option.value) {
+      if (eq !== -1) return { error: `${name} takes no value.` };
+      options.set(name, true);
+      continue;
+    }
+    let value = eq === -1 ? argv[i + 1] : arg.slice(eq + 1);
+    if (eq === -1) {
+      if (value === undefined || (value.startsWith('-') && value !== '-')) return { error: `${name} needs a value: ${name} <${option.value}>.` };
+      i++;
+    }
+    if (option.type === 'port') {
+      const port = /^\d+$/.test(value) ? Number(value) : NaN;
+      if (!(port >= 1 && port <= 65535)) return { error: `${name} must be a port number from 1 to 65535, not "${value}".` };
+      options.set(name, port);
+      continue;
+    }
+    options.set(name, value);
+  }
+  const max = spec.positionals ?? 0;
+  if (positionals.length > max) {
+    return { error: `\`what ${command}\` takes ${max ? `at most ${max} argument` : 'no arguments'}; got "${positionals.slice(max).join(' ')}".` };
+  }
+  return { options, positionals };
+}
+
+const globalHelp = () => `
+  what ${packageVersion} - the What Framework CLI
+
+  Usage: what <command> [options]
 
   Commands:
-    dev       Start dev server with HMR
-    build     Production build
-    preview   Preview production build
-    generate  Static site generation (pre-render src/pages to HTML)
-    start     Run the full-stack server (Node adapter + ISR)
-    init      Create a new project (same scaffold as npm create what@latest)
+${Object.entries(COMMANDS).map(([name, spec]) => `    ${name.padEnd(9)} ${spec.summary}`).join('\n')}
 
   Options:
-    --port     Dev server port (default: 3000)
-    --host     Dev server host (default: localhost)
-    --version  Print the CLI version
-  `;
+    -h, --help     Show help (\`what <command> --help\` for a command)
+    -v, --version  Print the CLI version
 
-function main() {
+  Scaffolded Vite and full-stack apps run with their npm scripts
+  (npm run dev, npm run build); \`what info\` prints the right command for
+  this project, \`what doctor\` checks its setup.
+`;
+
+function commandHelp(name) {
+  const spec = COMMANDS[name];
+  const shown = Object.entries(spec.options).filter(([, o]) => !o.hidden);
+  const flag = ([option, o]) => (o.value ? `${option} <${o.value}>` : option);
+  const width = Math.max(14, ...shown.map((entry) => flag(entry).length));
+  const usage = spec.usage ?? `what ${name}${shown.length ? ' [options]' : ''}`;
+  const lines = [``, `  ${usage}`, ``, `  ${spec.summary}.`];
+  if (spec.details) lines.push('', ...spec.details.split('\n').map((l) => `  ${l.trim()}`));
+  lines.push('', '  Options:');
+  for (const entry of shown) {
+    const [, o] = entry;
+    lines.push(`    ${flag(entry).padEnd(width)}  ${o.description}${o.default !== undefined ? ` (default: ${o.default})` : ''}`);
+  }
+  lines.push(`    ${'-h, --help'.padEnd(width)}  Show this help`, '');
+  return lines.join('\n');
+}
+
+function helpJson() {
+  return {
+    version: packageVersion,
+    exitCodes: { 0: 'success', 1: 'failure or usage error' },
+    commands: Object.fromEntries(Object.entries(COMMANDS).map(([name, spec]) => [name, {
+      summary: spec.summary,
+      usage: spec.usage ?? `what ${name}`,
+      ...(spec.passthrough ? { passthrough: 'create-what' } : {}),
+      options: Object.fromEntries(Object.entries(spec.options).filter(([, o]) => !o.hidden).map(([option, o]) => [option, {
+        description: o.description,
+        ...(o.value ? { value: o.value } : { boolean: true }),
+        ...(o.default !== undefined ? { default: o.default } : {}),
+      }])),
+    }])),
+  };
+}
+
+function helpCommand() {
+  const [topic] = cliPositionals;
+  if (getFlag('--json', false)) {
+    console.log(JSON.stringify(helpJson(), null, 2));
+    return;
+  }
+  if (topic === undefined) {
+    console.log(globalHelp());
+    return;
+  }
+  if (!Object.hasOwn(COMMANDS, topic)) usageError(`Unknown command: ${topic}`);
+  console.log(commandHelp(topic));
+}
+
+// The parsed options of the running command (empty when the module is
+// imported), and its positional arguments.
+/** @type {Map<string, any>} */
+let cliOptions = new Map();
+/** @type {string[]} */
+let cliPositionals = [];
+/** @type {string | null} */
+let cliCommand = null;
+
+function usageError(message) {
+  const more = cliCommand && cliCommand !== 'help' ? `what ${cliCommand} --help` : 'what --help';
+  console.error(`\n  ${message}\n  Run \`${more}\` for usage.\n`);
+  process.exit(1);
+}
+
+function main(argv = process.argv.slice(2)) {
+  const [command, ...rest] = argv;
   if (command === '--version' || command === '-v') {
     console.log(packageVersion);
     return;
   }
   if (!command || command === '--help' || command === '-h') {
-    console.log(help);
+    console.log(globalHelp());
     return;
   }
-  if (!commands[command]) {
+  if (!Object.hasOwn(COMMANDS, command)) {
     console.error(`\n  Unknown command: ${command}`);
-    console.error(help);
+    console.error(globalHelp());
     process.exit(1);
   }
-  commands[command]();
+  cliCommand = command;
+  const parsed = parseArgs(command, rest);
+  if (parsed.error || !parsed.options || !parsed.positionals) return usageError(parsed.error ?? 'Invalid arguments');
+  cliOptions = parsed.options;
+  cliPositionals = parsed.positionals;
+  if (cliOptions.get('--help')) {
+    console.log(commandHelp(command));
+    return;
+  }
+  for (const ignored of ['--mcp-port']) {
+    if (cliOptions.has(ignored)) console.warn(`  ${ignored} is ignored: what dev starts no MCP server. Your agent's MCP client starts what-devtools-mcp (see .mcp.json).`);
+  }
+  commandHandlers[command]();
 }
 
 // Guarded so the module can be imported (by tests) without running a command.
@@ -355,9 +567,7 @@ function isMainModule() {
   }
 }
 
-if (isMainModule()) main();
-
-export { safePath, isAllowedOrigin, originRefusal, warnRefusedOrigin, hostAllowance, originAllowance, targetPath, transformImports, fileToRoute, resolveFrameworkModule, guarded, minifyJS };
+export { safePath, isAllowedOrigin, originRefusal, warnRefusedOrigin, hostAllowance, originAllowance, targetPath, transformImports, fileToRoute, resolveFrameworkModule, guarded, minifyJS, parseArgs, helpJson };
 
 // --- Dev Server ---
 
@@ -386,6 +596,7 @@ async function dev() {
   const port = getFlag('--port', 3000);
   const host = getFlag('--host', 'localhost');
   const config = await loadConfigAsync();
+  refuseOtherToolchain('dev');
   const runtimeDirs = requireRuntimeDirs('what dev');
 
   const hostAllowed = hostAllowance(host, config);
@@ -503,42 +714,17 @@ async function dev() {
   // WebSocket server for HMR (zero dependencies)
   const wsClients = new Set();
 
-  // Auto-start MCP bridge if what-devtools-mcp is installed
-  /** @type {import('node:child_process').ChildProcess | null} */
-  let mcpProcess = null;
-  const noMcp = args.includes('--no-mcp');
-  if (!noMcp) {
-    try {
-      // Presence is checked by looking for the installed binary, not by
-      // resolving the specifier.
-      const mcpBin = join(cwd, 'node_modules', '.bin', 'what-devtools-mcp');
-      const { existsSync: mcpExists } = await import('node:fs');
-      if (mcpExists(mcpBin)) {
-        const { spawn } = await import('node:child_process');
-        const mcpPort = getFlag('--mcp-port', 9229);
-        mcpProcess = spawn('node', [mcpBin], {
-          env: { ...process.env, WHAT_MCP_PORT: String(mcpPort) },
-          stdio: 'pipe',
-        });
-        mcpProcess.on('error', () => {}); // Silently ignore spawn errors
-        mcpProcess.on('exit', () => { mcpProcess = null; });
-        // Clean up on exit
-        process.on('exit', () => mcpProcess?.kill());
-        process.on('SIGINT', () => { mcpProcess?.kill(); process.exit(0); });
-      }
-    } catch {}
-  }
+  // No MCP server starts here. The agent's MCP client starts what-devtools-mcp
+  // itself (from .mcp.json), and its bridge needs ports 9229/9230: a second
+  // copy started by this command held them, so the agent's server exited with
+  // "port in use" (and this server injects no devtools client to talk to it).
 
-  server.listen(port, host, () => {
+  listen(server, port, host, 'what dev', () => {
     console.log(`\n  what dev server\n`);
-    console.log(`  Local:   http://${host}:${port}`);
+    console.log(`  Local:   ${serverUrl(host, port)}`);
     console.log(`  Mode:    ${config.mode || 'hybrid'}`);
     console.log(`  Pages:   ${config.pagesDir || 'src/pages'}`);
     console.log(`  HMR:     WebSocket (instant reload)`);
-    if (mcpProcess) {
-      const mcpPort = getFlag('--mcp-port', 9229);
-      console.log(`  MCP:     ws://localhost:${mcpPort} (AI debugging enabled)`);
-    }
     console.log();
   });
 
@@ -573,27 +759,33 @@ async function dev() {
 // --- Build ---
 
 async function build() {
+  const summary = await runBuild();
+  if (jsonOutput()) console.log(JSON.stringify({ ok: true, command: 'build', ...summary }, null, 2));
+}
+
+// The build `what build` and `what generate` run. Progress goes to stdout, or
+// to stderr with --json; a failure exits 1 through fail().
+async function runBuild() {
   const config = await loadConfigAsync();
+  refuseOtherToolchain('build');
   const outDir = join(cwd, config.outDir || 'dist');
   const useHash = config.hash !== false;
 
-  console.log('\n  what build\n');
-  if (useHash) console.log('  Hash:    Enabled (cache busting)\n');
+  log('\n  what build\n');
+  if (useHash) log('  Hash:    Enabled (cache busting)\n');
 
   // Collect all source files
   const srcDir = join(cwd, 'src');
   const files = collectFiles(srcDir);
 
   if (files.length === 0) {
-    console.error(`
+    fail(`
   what build: no app found in ${cwd}
 
   Expected a src/ directory containing your entry point (src/main.js and/or
   src/index.html). Scaffold one with \`npm create what@latest\`, or run this
   from your project root.
 `);
-    process.exit(1);
-    return;
   }
 
   const runtimeDirs = requireRuntimeDirs('what build');
@@ -610,15 +802,16 @@ async function build() {
     const key = srcPath(srcDir, file);
     const ext = extname(file);
     if (ext === '.js' || ext === '.mjs') {
-      const code = minifyJS(transformImports(readFileSync(file, 'utf-8')));
-      modules.set(key, { code, references: useHash ? moduleReferences(code, { assetUrls: true }) : [] });
+      try {
+        const code = minifyJS(transformImports(readFileSync(file, 'utf-8')));
+        modules.set(key, { code, references: useHash ? moduleReferences(code, { assetUrls: true }) : [] });
+      } catch (error) {
+        if (error.code !== 'BABEL_PARSER_SYNTAX_ERROR') throw error;
+        fail(`\n  what build: ${relative(cwd, file)}:${error.loc.line}:${error.loc.column + 1}: ${error.message.replace(/ \(\d+:\d+\)$/, '')}\n`);
+      }
     } else if (ext === '.html') {
       parseHtml ??= (await import('parse5')).parse;
       const page = readHtml(readFileSync(file, 'utf-8'), relative(cwd, file), parseHtml);
-      if (page === null) {
-        process.exitCode = 1;
-        return;
-      }
       if (useHash) pages.set(key, page);
     }
   }
@@ -628,7 +821,7 @@ async function build() {
     computed || references?.some(({ value }) => value === null));
   const hashed = useHash && !computedImporter ? hashModules(modules) : new Map();
   if (computedImporter) {
-    console.log(`  Hash:    Skipped for app modules (computed import() in ${computedImporter[0]})`);
+    log(`  Hash:    Skipped for app modules (computed import() in ${computedImporter[0]})`);
   }
 
   for (const file of files) {
@@ -679,17 +872,14 @@ async function build() {
   // build must fail rather than hand back an artifact that 404s on first paint.
   const unresolved = findBareSpecifiers(outDir);
   if (unresolved.length > 0) {
-    console.error(`\n  what build: the output contains imports no browser can resolve:\n`);
-    for (const { file, spec } of unresolved.slice(0, 10)) {
-      console.error(`    ${file}: '${spec}'`);
-    }
-    if (unresolved.length > 10) console.error(`    ...and ${unresolved.length - 10} more`);
-    console.error(`
+    fail([
+      `\n  what build: the output contains imports no browser can resolve:\n`,
+      ...unresolved.slice(0, 10).map(({ file, spec }) => `    ${file}: '${spec}'`),
+      ...(unresolved.length > 10 ? [`    ...and ${unresolved.length - 10} more`] : []),
+      `
   Import the framework as 'what-framework' (or 'what-framework/router',
   'what-framework/server') so the build can rewrite it to /@what/*.js.
-`);
-    process.exit(1);
-    return;
+`].join('\n'));
   }
 
   // Write manifest for production use
@@ -700,28 +890,38 @@ async function build() {
     );
   }
 
-  console.log(`  Output:  ${relative(cwd, outDir)}/`);
-  console.log(`  Size:    ${formatSize(totalSize)} (${formatSize(gzipSize)} gzip)`);
-  console.log(`  Files:   ${files.length}`);
+  log(`  Output:  ${relative(cwd, outDir)}/`);
+  log(`  Size:    ${formatSize(totalSize)} (${formatSize(gzipSize)} gzip)`);
+  log(`  Files:   ${files.length}`);
   if (useHash) {
-    console.log(`  Hashed:  ${hashed.size} files`);
+    log(`  Hashed:  ${hashed.size} files`);
   }
-  console.log();
+  log();
+  return {
+    outDir: relative(cwd, outDir).split(sep).join('/'),
+    files: files.length,
+    bytes: totalSize,
+    gzipBytes: gzipSize,
+    hashed: hashed.size,
+    hashSkipped: !useHash ? 'hash: false in what.config.js' : computedImporter ? `computed import() in ${computedImporter[0]}` : null,
+    manifest: hashed.size > 0 || computedImporter ? `${relative(cwd, outDir).split(sep).join('/')}/manifest.json` : null,
+  };
 }
 
 // --- Preview ---
 
 async function preview() {
   const config = await loadConfigAsync();
+  refuseOtherToolchain('preview');
   const outDir = join(cwd, config.outDir || 'dist');
   const port = getFlag('--port', 4000);
+  const host = getFlag('--host', 'localhost');
 
   if (!existsSync(outDir)) {
-    console.error('  No build found. Run `what build` first.');
-    process.exit(1);
+    fail(`\n  what preview: no build found at ${relative(cwd, outDir) || '.'}/. Run \`what build\` (or \`what generate\`) first.\n`);
   }
 
-  const hostAllowed = hostAllowance(getFlag('--host', 'localhost'), config);
+  const hostAllowed = hostAllowance(host, config);
   const server = createServer(guarded((req, res) => {
     if (!hostAllowed(req.headers.host)) {
       res.writeHead(403, { 'Content-Type': 'text/plain' });
@@ -752,9 +952,9 @@ async function preview() {
     }
   }));
 
-  server.listen(port, () => {
+  listen(server, port, host, 'what preview', () => {
     console.log(`\n  what preview\n`);
-    console.log(`  Local: http://localhost:${port}\n`);
+    console.log(`  Local: ${serverUrl(host, port)}\n`);
   });
 }
 
@@ -764,32 +964,32 @@ async function generate() {
   const config = await loadConfigAsync();
   const outDir = join(cwd, config.outDir || 'dist');
 
-  console.log('\n  what generate (SSG)\n');
+  log('\n  what generate (SSG)\n');
 
   // First do a normal build
-  await build();
+  const built = await runBuild();
 
   const pagesDir = join(cwd, config.pagesDir || 'src/pages');
   if (!existsSync(pagesDir)) {
-    console.error(`
+    fail(`
   what generate: no pages directory at ${relative(cwd, pagesDir)}/
 
   Static generation pre-renders every page module in that directory (each one
   exporting a default component, optionally a loader). Create it, or use
   \`what build\` for a client-rendered app.
 `);
-    process.exit(1);
-    return;
   }
 
   const { renderPage } = await import(pathToFileURL(join(requireRuntimeDirs('what generate').server, 'index.js')).href);
   const pages = collectFiles(pagesDir).filter(f => extname(f) === '.js');
-  let count = 0;
+  const rendered = [];
+  const skipped = [];
 
   for (const page of pages) {
     const route = fileToRoute(relative(pagesDir, page));
     if (route.includes(':') || route.includes('*')) {
-      console.log(`  Skipped:       ${route} (dynamic route, no params to pre-render)`);
+      log(`  Skipped:       ${route} (dynamic route, no params to pre-render)`);
+      skipped.push({ route, reason: 'dynamic route' });
       continue;
     }
 
@@ -805,29 +1005,26 @@ async function generate() {
       const { body, head } = await renderPage(mod, { params: {}, query: {}, path: route });
       html = staticDocument(body, head);
     } catch (e) {
-      console.error(`\n  what generate: failed to pre-render ${relative(cwd, page)}\n\n  ${e.message}\n`);
-      process.exit(1);
-      return;
+      fail(`\n  what generate: failed to pre-render ${relative(cwd, page)}\n\n  ${e.message}\n`);
     }
 
     const outPath = route === '/' ? join(outDir, 'index.html') : join(outDir, route.slice(1), 'index.html');
     mkdirSync(join(outPath, '..'), { recursive: true });
     writeFileSync(outPath, html);
-    console.log(`  Pre-rendered:  ${route} -> ${relative(cwd, outPath)}`);
-    count++;
+    log(`  Pre-rendered:  ${route} -> ${relative(cwd, outPath)}`);
+    rendered.push({ route, file: relative(cwd, outPath).split(sep).join('/') });
   }
 
-  if (count === 0) {
-    console.error(`
+  if (rendered.length === 0) {
+    fail(`
   what generate: no static pages found in ${relative(cwd, pagesDir)}/
 
   Add a page module (e.g. src/pages/index.js exporting a default component).
 `);
-    process.exit(1);
-    return;
   }
 
-  console.log(`\n  Static generation complete (${count} page${count === 1 ? '' : 's'}).\n`);
+  log(`\n  Static generation complete (${rendered.length} page${rendered.length === 1 ? '' : 's'}).\n`);
+  if (jsonOutput()) console.log(JSON.stringify({ ok: true, command: 'generate', ...built, pages: rendered, skipped }, null, 2));
 }
 
 function staticDocument(body, head) {
@@ -857,15 +1054,13 @@ async function start() {
   const serverEntry = join(cwd, 'server.js');
 
   if (!existsSync(serverEntry)) {
-    console.error(`
+    fail(`
   what start: no server.js found in ${cwd}
 
   Full-stack apps run from a server.js (Node adapter + ISR engine). Scaffold one
   with \`npm create what@latest -- --fullstack\`, or create server.js wiring
   createServer({ routes, cache }) from 'what-framework/server'.
 `);
-    process.exit(1);
-    return;
   }
 
   if (adapter !== 'node') {
@@ -894,7 +1089,7 @@ async function start() {
 // (--fullstack, --template=<name>, --yes), and create-what prints next steps
 // that work end-to-end (cd / npm install / npm run dev).
 function init() {
-  const initArgs = args.slice(1);
+  const initArgs = [...cliPositionals];
   // Non-interactive contexts (CI, piped stdin): scaffold with defaults rather
   // than streaming prompt text into logs.
   if (!process.stdin.isTTY && !initArgs.includes('--yes') && !initArgs.includes('-y')) {
@@ -919,6 +1114,75 @@ function init() {
   child.on('exit', (code) => process.exit(code == null ? 1 : code));
 }
 
+// --- Info and doctor ---
+
+// The config as the other commands would load it, or the reason it does not
+// load: doctor reports a broken config instead of exiting on it.
+async function configProblem() {
+  const configPath = join(cwd, 'what.config.js');
+  if (!existsSync(configPath)) return null;
+  try {
+    const mod = await import(pathToFileURL(configPath).href);
+    const loaded = mod.default || mod;
+    return loaded && typeof loaded === 'object' ? null : `it must export an object, not ${loaded === null ? 'null' : typeof loaded}`;
+  } catch (error) {
+    return error.message;
+  }
+}
+
+async function info() {
+  const report = inspectProject(cwd, { cliVersion: packageVersion });
+  if (jsonOutput()) {
+    console.log(JSON.stringify(report, null, 2));
+    return;
+  }
+  const commands = Object.entries(report.commands).filter(([, c]) => c);
+  const width = Math.max(...report.packages.map((p) => p.name.length), 10);
+  const lines = [
+    '',
+    '  what info',
+    '',
+    `  Project:   ${report.name ?? '(no package.json)'}  ${report.root}`,
+    `  Kind:      ${report.description}`,
+    ...(commands.length ? [`  Commands:  ${commands.map(([step, c]) => `${step}: ${c}`).join('  |  ')}`] : []),
+    `  Node.js:   ${report.node.version}${report.node.required ? ` (the app requires ${report.node.required})` : ''}  ${report.platform}`,
+    ...(report.packageManager ? [`  Manager:   ${report.packageManager}`] : []),
+    '  Packages:',
+    ...report.packages.map((p) => `    ${p.name.padEnd(width)}  ${p.installed ?? 'not installed'}${p.declared ? `  (${p.field}: ${p.declared})` : p.running ? '  (this CLI)' : ''}`),
+    `  MCP:       ${report.agents.mcpServers.length ? report.agents.mcpServers.map((s) => s.error ? `${s.file}: ${s.error}` : `${s.file} starts ${s.package}`).join('; ') : 'no MCP client config starts what-devtools-mcp'}`,
+    `  Bridge:    ${report.agents.bridge ? `${report.agents.bridge.running ? 'running' : 'stale (not running)'}, PID ${report.agents.bridge.pid}, ws port ${report.agents.bridge.port}` : 'not running'}`,
+    `  Agents:    ${report.agents.instructions.length ? report.agents.instructions.join(', ') : 'no AGENTS.md or CLAUDE.md'}`,
+    '',
+    '  `what doctor` checks this setup. `what info --json` prints this report as JSON.',
+    '',
+  ];
+  console.log(lines.join('\n'));
+}
+
+async function doctor() {
+  const report = inspectProject(cwd, { cliVersion: packageVersion });
+  const checks = runChecks(report);
+  const problem = await configProblem();
+  if (problem !== null) {
+    checks.push({ id: 'config', status: 'fail', message: `what.config.js does not load: ${problem}`, fix: 'Fix the file, or delete it to use the defaults.' });
+  }
+  const summary = { pass: 0, warn: 0, fail: 0 };
+  for (const c of checks) summary[c.status]++;
+  const ok = summary.fail === 0;
+  if (jsonOutput()) {
+    console.log(JSON.stringify({ ok, root: cwd, kind: report.kind, summary, checks }, null, 2));
+  } else {
+    const mark = { pass: '[ok]  ', warn: '[warn]', fail: '[FAIL]' };
+    console.log('\n  what doctor\n');
+    for (const c of checks) {
+      console.log(`  ${mark[c.status]} ${c.message}`);
+      if (c.fix && c.status !== 'pass') console.log(`         fix: ${c.fix}`);
+    }
+    console.log(`\n  ${summary.pass} ok, ${summary.warn} warning${summary.warn === 1 ? '' : 's'}, ${summary.fail} failed\n`);
+  }
+  if (!ok) process.exitCode = 1;
+}
+
 // Locate the create-what scaffolder without a network hit:
 //   1) monorepo sibling (this repo's dev checkout)
 //   2) an installed create-what package (next to the CLI, or in the project)
@@ -937,11 +1201,66 @@ function resolveCreateWhat() {
 
 // --- Helpers ---
 
+// The value of a parsed option (see parseArgs), or `defaultValue`.
 function getFlag(name, defaultValue) {
-  const idx = args.indexOf(name);
-  if (idx === -1) return defaultValue;
-  const val = args[idx + 1];
-  return typeof defaultValue === 'number' ? Number(val) : val;
+  return cliOptions.has(name) ? cliOptions.get(name) : defaultValue;
+}
+
+function jsonOutput() {
+  return getFlag('--json', false) === true;
+}
+
+// Progress lines: stdout, or stderr when stdout carries --json output.
+function log(...lines) {
+  (jsonOutput() ? console.error : console.log)(...lines);
+}
+
+// Ends the command with exit code 1. `text` is the message for a person (on
+// stderr); with --json, stdout also gets { ok: false, command, error }.
+function fail(text) {
+  console.error(text);
+  if (jsonOutput()) console.log(JSON.stringify({ ok: false, command: cliCommand, error: text.trim().replace(/\s+/g, ' ') }, null, 2));
+  process.exit(1);
+}
+
+// The URL to print for a server on host:port.
+function serverUrl(host, port) {
+  const name = host === '0.0.0.0' || host === '::' || host === '[::]' ? 'localhost' : host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `http://${name}:${port}`;
+}
+
+// server.listen() that ends the command with a message saying what to do when
+// the port is taken or not allowed, rather than an unhandled 'error' event.
+function listen(server, port, host, name, onListening) {
+  server.once('error', (error) => {
+    const fixes = {
+      EADDRINUSE: `port ${port} is already in use. Stop the process using it, or pass another port: ${name} --port ${port + 1}`,
+      EACCES: `no permission to listen on port ${port}. Use a port above 1023: ${name} --port ${port >= 1024 ? port + 1 : 3000}`,
+      EADDRNOTAVAIL: `${host} is not an address of this machine. Pass --host localhost, or --host 0.0.0.0 for every interface`,
+      ENOTFOUND: `the host name ${host} does not resolve. Pass --host localhost, or --host 0.0.0.0 for every interface`,
+    };
+    fail(`\n  ${name}: ${fixes[error.code] ?? `could not listen on ${host}:${port}: ${error.message}`}\n`);
+  });
+  server.listen(port, host, onListening);
+}
+
+// `what dev`, `what build` and `what preview` serve and build buildless apps.
+// A Vite app (create-what's SPA or islands template) needs its JSX compiled
+// and a full-stack app builds with its own build.js: run with this CLI, they
+// served raw JSX or built a dist/ with no page, and exited 0. Such a project
+// is refused with the command that does the job. A buildless app keeps its
+// entry in src/index.html, so a project that has one is never refused.
+function refuseOtherToolchain(name) {
+  if (existsSync(join(cwd, 'src', 'index.html'))) return;
+  const info = inspectProject(cwd, { cliVersion: packageVersion });
+  if (info.kind !== 'spa' && info.kind !== 'islands' && info.kind !== 'fullstack') return;
+  const script = name === 'dev' ? 'dev' : name === 'preview' ? (info.kind === 'fullstack' ? 'start' : 'preview') : 'build';
+  const run = info.commands[script] ?? `npm run ${script}`;
+  fail(`
+  what ${name} does not run this project. It is a ${info.description}.
+
+  Run \`${run}\` instead (\`what info\` lists this project's commands).
+`);
 }
 
 // Async config loader — uses dynamic import() instead of unsafe new Function()
@@ -954,14 +1273,22 @@ async function loadConfigAsync() {
   if (_configCache) return _configCache;
   const configPath = join(cwd, 'what.config.js');
   if (existsSync(configPath)) {
+    let loaded;
     try {
-      // Use file:// URL for cross-platform ESM import compatibility
-      const fileUrl = new URL(`file://${configPath}`);
-      const mod = await import(fileUrl.href);
-      const loaded = mod.default || mod;
-      _configCache = loaded;
-      return loaded;
-    } catch { /* use defaults */ }
+      // pathToFileURL: a Windows path (C:\\app\\what.config.js) is no URL path.
+      const mod = await import(pathToFileURL(configPath).href);
+      loaded = mod.default || mod;
+    } catch (error) {
+      // A config that does not load must not be replaced by the defaults
+      // without a word: the build would write to another outDir, the server
+      // answer other hosts.
+      fail(`\n  what: what.config.js failed to load: ${error.message}\n\n  Fix the file, or delete it to use the defaults.\n`);
+    }
+    if (!loaded || typeof loaded !== 'object') {
+      fail(`\n  what: what.config.js must export an object (export default { outDir: 'dist' }), not ${loaded === null ? 'null' : typeof loaded}.\n`);
+    }
+    _configCache = loaded;
+    return loaded;
   }
   _configCache = { mode: 'hybrid', pagesDir: 'src/pages', outDir: 'dist' };
   return _configCache;
@@ -1548,8 +1875,7 @@ function readHtml(html, file, parseHtml) {
       const line = startTag.endLine + error.loc.line - 1;
       const column = error.loc.column + (error.loc.line === 1 ? startTag.endCol : 1);
       const message = error.message.replace(/ \(\d+:\d+\)$/, '');
-      console.error(`\n  what build: ${file}:${line}:${column}: invalid inline script. ${message}\n`);
-      return null;
+      fail(`\n  what build: ${file}:${line}:${column}: invalid inline script. ${message}\n`);
     }
     computed ||= references.some(({ value }) => value === null);
     if (references.length) parts.set(start, { start, end, body, svg, references });
@@ -1680,3 +2006,6 @@ function watchFiles(dir, onChange) {
   // Poll every 100ms for more responsive HMR
   setInterval(scan, 100);
 }
+
+// Last, so every declaration above is initialized before a command runs.
+if (isMainModule()) main();

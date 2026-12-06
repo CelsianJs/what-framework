@@ -21,5 +21,7 @@ __markServerProcess();
 export * from './index.js';
 export { createServer, toNodeListener, whatMiddleware } from './adapter/node.js';
 export { exportStatic } from './adapter/static.js';
+export { sendFile } from './adapter/send-file.js';
+export { clientPackages, importMapFor, modulePreloads, modulePreloadTags } from './adapter/client-packages.js';
 export { createVercelHandler, buildVercelOutput } from './adapter/vercel.js';
 export { createVuraHandler, buildVuraOutput } from './adapter/vura.js';
