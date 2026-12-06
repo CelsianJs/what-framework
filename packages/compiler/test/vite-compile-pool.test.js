@@ -11,8 +11,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
+import { Worker } from 'node:worker_threads';
 import whatVitePlugin from '../src/vite-plugin.js';
-import { WORKER_THRESHOLD, workerCount } from '../src/compile-pool.js';
+import { WORKER_THRESHOLD, createCompilePool, workerCount } from '../src/compile-pool.js';
 
 const ROOT = '/proj';
 const filler = (i) => [`export function C${i}() { return <div class="c">{${i}}</div>; }`, `${ROOT}/src/filler/c${i}.jsx`];
@@ -167,48 +168,199 @@ describe('vite plugin: compile workers', () => {
   });
 });
 
-// A real `vite build` (the repo's Vite) of an app large enough for the pool:
-// the output equals the inline build's, and the process exits on its own.
+// A worker that stops while the build waits on it. The stand-ins start
+// through the pool's own parameter: one never answers, one exits on its first
+// job, one throws on it.
+describe('compile pool: a worker that stops', () => {
+  const standIn = (onMessage) => () => new Worker(
+    `require('node:worker_threads').parentPort.on('message', () => { ${onMessage} });`, { eval: true });
+  const silent = standIn('');
+  const job = (name) => ({ code: '', filename: `${ROOT}/src/${name}.jsx`, sourceMaps: false, pluginOptions: {} });
+  // `promise`, or false after five seconds: a wait a broken pool never ends
+  // must fail the test, not hold the process open.
+  const settled = (promise) => {
+    let timer;
+    return Promise.race([promise, new Promise((resolve) => { timer = setTimeout(resolve, 5000, false); })])
+      .finally(() => clearTimeout(timer));
+  };
+
+  for (const [title, dying, cause] of [
+    ['exits', standIn('process.exit(7);'), 'exit code 7'],
+    ['throws', standIn(`throw new Error('boom');`), 'boom'],
+  ]) {
+    it(`rejects every compile and ends the other workers when one ${title}`, async () => {
+      const workers = [];
+      const start = [dying, silent];
+      const pool = createCompilePool(2, () => {
+        const worker = start[workers.length]();
+        workers.push(worker);
+        return worker;
+      });
+      try {
+        const exited = workers.map((worker) => new Promise((resolve) => worker.once('exit', resolve)));
+        // a goes to the worker that stops, b to the one that never answers,
+        // c waits in the queue.
+        const results = await settled(Promise.allSettled(['a', 'b', 'c'].map((name) => pool.compile(job(name)))));
+        assert.ok(results, 'every compile settles');
+        for (const result of results) {
+          assert.equal(result.status, 'rejected');
+          assert.equal(result.reason, results[0].reason);
+        }
+        assert.equal(results[0].reason.message,
+          `[what-compiler] The compile worker running ${ROOT}/src/a.jsx stopped (${cause}). Set WHAT_COMPILER_WORKERS=0 to compile on the main thread.`);
+        assert.ok(await settled(Promise.all(exited)), 'the worker still holding b is ended with the build');
+        await assert.rejects(pool.compile(job('d')), results[0].reason);
+        await pool.close();
+      } finally {
+        for (const worker of workers) await worker.terminate();
+      }
+    });
+  }
+});
+
+// Real builds with the repo's Vite, each in its own process, of an app large
+// enough for the pool. The process must exit on its own: a worker left
+// running, or one the pool still holds open, hangs it until the timeout.
 describe('vite build with compile workers', () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const repo = path.resolve(here, '../../..');
+  const count = WORKER_THRESHOLD + 40;
+  const component = (i, cls = `c${i}`) => `import { signal } from 'what-framework';\nexport function C${i}() { const n = signal(${i}); return <button class="${cls}" onClick={() => n(n() + 1)}>{n()}</button>; }\n`;
+
+  function makeApp() {
+    const app = fs.mkdtempSync(path.join(os.tmpdir(), 'what-pool-'));
+    fs.mkdirSync(path.join(app, 'src'));
+    const imports = [];
+    for (let i = 0; i < count; i++) {
+      fs.writeFileSync(path.join(app, 'src', `c${i}.jsx`), component(i));
+      imports.push(`import { C${i} } from './c${i}.jsx';`);
+    }
+    fs.writeFileSync(path.join(app, 'src', 'main.jsx'), `import { mount } from 'what-framework';\n${imports.join('\n')}\nmount(<div>${Array.from({ length: count }, (_, i) => `<C${i} />`).join('')}</div>, '#app');\n`);
+    fs.writeFileSync(path.join(app, 'index.html'), '<!doctype html><div id="app"></div><script type="module" src="/src/main.jsx"></script>\n');
+    return app;
+  }
+
+  // The head of each build script. It counts the compile workers the process
+  // starts and the ones still running, then loads Vite and the plugin.
+  const head = (app) => `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    import workerThreads from 'node:worker_threads';
+    const RealWorker = workerThreads.Worker;
+    const running = new Set();
+    let started = 0;
+    workerThreads.Worker = class extends RealWorker {
+      constructor(file, options) {
+        super(file, options);
+        if (!String(file).endsWith('/compile-pool.js')) return;
+        started++;
+        running.add(this);
+        this.on('exit', () => running.delete(this));
+      }
+    };
+    syncBuiltinESMExports();
+    const { build } = await import('vite');
+    const { default: what } = await import(${JSON.stringify(path.join(repo, 'packages/compiler/src/vite-plugin.js'))});
+    const root = ${JSON.stringify(app)};
+    const alias = [
+      { find: /^what-framework\\/render$/, replacement: ${JSON.stringify(path.join(repo, 'packages/what/src/render.js'))} },
+      { find: /^what-framework$/, replacement: ${JSON.stringify(path.join(repo, 'packages/what/src/index.js'))} },
+    ];
+    const config = (outDir, extra = {}) => ({ root, logLevel: 'silent', resolve: { alias }, plugins: [...(extra.plugins || []), what({ prodBundles: false })], build: { outDir, minify: false, ...extra.build } });
+  `;
+  const run = (script, workers) => spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: repo, encoding: 'utf8', timeout: 60_000, env: { ...process.env, WHAT_COMPILER_WORKERS: workers },
+  });
+  const report = (result) => {
+    assert.equal(result.status, 0, result.stderr || `ended by ${result.signal || result.error}`);
+    return JSON.parse(result.stdout.trim().split('\n').at(-1));
+  };
 
   it('writes the inline output and exits promptly, twice in one process', () => {
-    const app = fs.mkdtempSync(path.join(os.tmpdir(), 'what-pool-'));
+    const app = makeApp();
     try {
-      fs.mkdirSync(path.join(app, 'src'));
-      const count = WORKER_THRESHOLD + 40;
-      const imports = [];
-      for (let i = 0; i < count; i++) {
-        fs.writeFileSync(path.join(app, 'src', `c${i}.jsx`), `import { signal } from 'what-framework';\nexport function C${i}() { const n = signal(${i}); return <button class="c${i}" onClick={() => n(n() + 1)}>{n()}</button>; }\n`);
-        imports.push(`import { C${i} } from './c${i}.jsx';`);
-      }
-      fs.writeFileSync(path.join(app, 'src', 'main.jsx'), `import { mount } from 'what-framework';\n${imports.join('\n')}\nmount(<div>${Array.from({ length: count }, (_, i) => `<C${i} />`).join('')}</div>, '#app');\n`);
-      fs.writeFileSync(path.join(app, 'index.html'), '<!doctype html><div id="app"></div><script type="module" src="/src/main.jsx"></script>\n');
-      const script = `
-        import { build } from 'vite';
-        import what from ${JSON.stringify(path.join(repo, 'packages/compiler/src/vite-plugin.js'))};
-        const alias = [
-          { find: /^what-framework\\/render$/, replacement: ${JSON.stringify(path.join(repo, 'packages/what/src/render.js'))} },
-          { find: /^what-framework$/, replacement: ${JSON.stringify(path.join(repo, 'packages/what/src/index.js'))} },
-        ];
-        for (const outDir of ['dist-a', 'dist-b']) {
-          await build({ root: ${JSON.stringify(app)}, logLevel: 'silent', resolve: { alias }, plugins: [what({ prodBundles: false })], build: { outDir, minify: false } });
-        }
-        console.log('built');
+      const script = `${head(app)}
+        for (const outDir of ['dist-a', 'dist-b']) await build(config(outDir));
+        console.log(JSON.stringify({ started, running: running.size }));
       `;
-      const run = (env) => spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-        cwd: repo, encoding: 'utf8', timeout: 60_000, env: { ...process.env, ...env },
-      });
-      const pooled = run({ WHAT_COMPILER_WORKERS: '2' });
-      assert.equal(pooled.status, 0, pooled.stderr);
-      assert.match(pooled.stdout, /built/);
+      assert.deepEqual(report(run(script, '2')), { started: 4, running: 0 }, 'each build starts its own two workers and ends them');
       const inlineDir = path.join(app, 'dist-a');
       const pooledFiles = snapshot(inlineDir);
       assert.deepEqual(snapshot(path.join(app, 'dist-b')), pooledFiles, 'the second build in the process writes the same output');
-      const inline = run({ WHAT_COMPILER_WORKERS: '0' });
-      assert.equal(inline.status, 0, inline.stderr);
+      assert.deepEqual(report(run(script, '0')), { started: 0, running: 0 });
       assert.deepEqual(snapshot(inlineDir), pooledFiles, 'pooled output equals inline output');
+    } finally {
+      fs.rmSync(app, { recursive: true, force: true });
+    }
+  });
+
+  it('rebuilds in watch mode to the inline output, with no worker left between builds', () => {
+    const app = makeApp();
+    const edited = path.join(app, 'src', 'c5.jsx');
+    try {
+      // The first build, an edit to one module, the rebuild. Each finished
+      // build is copied aside with the workers then running.
+      const script = `${head(app)}
+        const watcher = await build(config('dist', { build: { watch: {} } }));
+        const builds = [];
+        let poke;
+        await new Promise((resolve, reject) => {
+          watcher.on('event', (event) => {
+            if (event.code === 'BUNDLE_END') event.result.close();
+            if (event.code === 'ERROR') reject(event.error);
+            if (event.code === 'START') clearInterval(poke);
+            if (event.code !== 'END' || builds.length === 2) return;
+            builds.push({ started, running: running.size });
+            fs.cpSync(root + '/dist', root + '/dist-' + builds.length, { recursive: true });
+            if (builds.length === 2) return resolve();
+            // Written again until the watcher reports the rebuild: an edit
+            // made before the watcher is listening is one it never sees.
+            const edit = () => fs.writeFileSync(${JSON.stringify(edited)}, ${JSON.stringify(component(5, 'edited'))});
+            edit();
+            poke = setInterval(edit, 250);
+          });
+        });
+        clearInterval(poke);
+        await watcher.close();
+        console.log(JSON.stringify(builds));
+      `;
+      const pooled = report(run(script, '2'));
+      assert.equal(pooled[0].started, 2, 'the first build compiled in the pool');
+      assert.deepEqual(pooled.map((b) => b.running), [0, 0], 'no worker outlives the build that started it');
+      const first = snapshot(path.join(app, 'dist-1'));
+      const second = snapshot(path.join(app, 'dist-2'));
+      const holdsEdit = (files) => Object.values(files).some((text) => text.includes('edited'));
+      assert.deepEqual([holdsEdit(first), holdsEdit(second)], [false, true], 'only the rebuild holds the edit');
+
+      fs.writeFileSync(edited, component(5));
+      for (const dir of ['dist', 'dist-1', 'dist-2']) fs.rmSync(path.join(app, dir), { recursive: true });
+      assert.deepEqual(report(run(script, '0')).map((b) => b.started), [0, 0]);
+      assert.deepEqual(snapshot(path.join(app, 'dist-1')), first, 'the pooled first build equals the inline one');
+      assert.deepEqual(snapshot(path.join(app, 'dist-2')), second, 'the pooled rebuild equals the inline one');
+    } finally {
+      fs.rmSync(app, { recursive: true, force: true });
+    }
+  });
+
+  it('fails with another plugin\'s error, ends its workers and exits', () => {
+    const app = makeApp();
+    try {
+      // The other plugin throws on the first module it sees once the pool
+      // has started, while pooled compiles are in flight.
+      const script = `${head(app)}
+        let thrown = false;
+        const failing = { name: 'fails', transform() { if (started > 0 && !thrown) { thrown = true; throw new Error('not the compiler'); } } };
+        let message = null;
+        try {
+          await build(config('dist', { plugins: [failing] }));
+        } catch (error) {
+          message = error.message;
+        }
+        console.log(JSON.stringify({ message, started, running: running.size }));
+      `;
+      const failed = report(run(script, '2'));
+      assert.match(failed.message, /not the compiler/);
+      assert.deepEqual([failed.started, failed.running], [2, 0]);
     } finally {
       fs.rmSync(app, { recursive: true, force: true });
     }

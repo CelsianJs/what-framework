@@ -75,10 +75,24 @@ export function productionCompileOptions(filename, sourceMaps, pluginOptions) {
   };
 }
 
+/** Starts one compile worker: this module again, as the worker. */
+function startCompileWorker() {
+  return new Worker(new URL(import.meta.url), {
+    workerData: WORKER_FLAG,
+    // A worker inherits the process's flags but refuses --input-type (a
+    // build started with `node --input-type=module -e`). A list passed
+    // here is checked strictly, so pass one only to drop that flag.
+    execArgv: process.execArgv.some((arg) => arg.startsWith('--input-type'))
+      ? process.execArgv.filter((arg) => !arg.startsWith('--input-type'))
+      : undefined,
+  });
+}
+
 /**
  * @param {number} size
+ * @param {() => Worker} [startWorker]  how the pool starts a worker
  */
-export function createCompilePool(size) {
+export function createCompilePool(size, startWorker = startCompileWorker) {
   /** @type {{ worker: Worker, task: any }[]} */
   const slots = [];
   /** @type {any[]} */
@@ -113,15 +127,7 @@ export function createCompilePool(size) {
   };
 
   for (let i = 0; i < size; i++) {
-    const worker = new Worker(new URL(import.meta.url), {
-      workerData: WORKER_FLAG,
-      // A worker inherits the process's flags but refuses --input-type (a
-      // build started with `node --input-type=module -e`). A list passed
-      // here is checked strictly, so pass one only to drop that flag.
-      execArgv: process.execArgv.some((arg) => arg.startsWith('--input-type'))
-        ? process.execArgv.filter((arg) => !arg.startsWith('--input-type'))
-        : undefined,
-    });
+    const worker = startWorker();
     /** @type {{ worker: Worker, task: any }} */
     const slot = { worker, task: null };
     worker.unref();
