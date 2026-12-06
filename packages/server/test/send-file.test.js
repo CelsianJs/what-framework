@@ -225,3 +225,39 @@ test('sendFile: a file removed between stat and read answers 500, and the next r
   }
   assert.equal(logged.length, 3);
 });
+
+test('sendFile: compression runs off the request path, once per file version', async (t) => {
+  // Whether sendFile had already ended the response when it returned: a copy
+  // compressed inside the handler would block every other request meanwhile.
+  const endedOnReturn = [];
+  const dir = await mkdtemp(join(tmpdir(), 'what-send-file-'));
+  const server = createServer((req, res) => {
+    sendFile(req, res, join(dir, req.url.slice(1)), { production: true });
+    endedOnReturn.push(res.writableEnded);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    await rm(dir, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const raw = (path, headers) => fetch(base + path, { headers }).then(async (res) => ({ res, body: await res.arrayBuffer() }));
+  await writeFile(join(dir, 'app.js'), SOURCE);
+
+  await raw('app.js', { 'accept-encoding': 'identity' });
+  endedOnReturn.length = 0;
+  // Three requests for the br copy at once: one compression, the same bytes.
+  // A request that arrives once the copy is made is sent from the handler.
+  const first = await Promise.all([1, 2, 3].map(() => raw('app.js', { 'accept-encoding': 'br' })));
+  assert.equal(endedOnReturn[0], false, 'the br copy is made after the handler returns');
+  assert.equal(new Set(first.map(({ res }) => res.headers.get('etag'))).size, 1);
+  for (const { res } of first) assert.equal(res.headers.get('content-encoding'), 'br');
+
+  endedOnReturn.length = 0;
+  const cached = await raw('app.js', { 'accept-encoding': 'br' });
+  assert.deepEqual(endedOnReturn, [true], 'a cached copy is sent from the handler');
+  assert.equal(cached.res.headers.get('etag'), first[0].res.headers.get('etag'));
+  const revisit = await raw('app.js', { 'accept-encoding': 'br', 'if-none-match': cached.res.headers.get('etag') });
+  assert.equal(revisit.res.status, 304);
+});

@@ -27,6 +27,13 @@ All notable changes to What Framework will be documented in this file.
 
 ### Performance
 
+- `sendFile()` compresses on libuv's thread pool instead of the request
+  path. The first br request for a large text file ran `brotliCompressSync`
+  in the handler and blocked every other request for about 20 ms per 1.3 MB.
+  Requests for a copy not made yet wait for it and share one compression;
+  ETags and 304s are unchanged. Server CPU per asset request is about 18 us,
+  against 44 to 55 us for a plain `createReadStream` server.
+
 - A buildless page loads what-core as a few files instead of one per source
   module. what-core gains a `buildless` tier, `dist/buildless/`: every
   export re-exports from one shared, minified `core.js`, so the page still

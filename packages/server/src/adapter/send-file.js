@@ -7,7 +7,7 @@ import { createReadStream, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
 import { pipeline } from 'node:stream';
-import { brotliCompressSync, constants as zlib, gzipSync } from 'node:zlib';
+import { brotliCompress, constants as zlib, gzip } from 'node:zlib';
 
 const TYPES = {
   '.js': 'text/javascript; charset=utf-8',
@@ -40,11 +40,12 @@ const MAX_COMPRESS_BYTES = 4 * 1024 * 1024;
 // Compressed once per file version, on its first request, so the quality is
 // the one dynamic compression uses (nginx's brotli default): brotli 11 costs
 // 30 times the CPU for about 7% fewer bytes, and a first visitor would wait
-// for it.
+// for it. Compression runs on libuv's thread pool: the requests that need
+// this copy wait for it, every other request is served meanwhile.
 const BROTLI_QUALITY = 6;
 const GZIP_LEVEL = 6;
 
-// path -> { size, mtimeMs, raw, tag, etags, br?, gzip?, bytes },
+// path -> { size, mtimeMs, raw, tag, etags, br?, gzip?, compressing, bytes },
 // least recently used first.
 const cache = new Map();
 let cachedBytes = 0;
@@ -138,6 +139,7 @@ function readEntry(file, stat) {
       raw,
       tag,
       etags: { identity: `"${tag}"`, br: `"${tag}-br"`, gzip: `"${tag}-gz"` },
+      compressing: {},
       bytes: raw.length,
     };
     const old = cache.get(file);
@@ -169,32 +171,49 @@ function sendEntry(req, res, file, entry, headers, maxCacheBytes) {
   headers.vary = 'Accept-Encoding';
   headers.etag = entry.etags[encoding || 'identity'];
   if (notModified(req, headers.etag)) return sendNotModified(res, headers);
-  let body = entry.raw;
-  if (encoding) {
-    body = encodedBody(entry, encoding);
-    headers['content-encoding'] = encoding;
-    evict(maxCacheBytes, file);
-  }
+  if (!encoding) return sendBody(req, res, headers, entry.raw);
+  headers['content-encoding'] = encoding;
+  const body = entry[encoding];
+  if (body) return sendBody(req, res, headers, body);
+  compressed(file, entry, encoding, maxCacheBytes).then(
+    (encoded) => sendBody(req, res, headers, encoded),
+    (err) => fail(res, err),
+  );
+}
+
+function sendBody(req, res, headers, body) {
   headers['content-length'] = body.length;
   res.writeHead(200, headers);
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
-function encodedBody(entry, encoding) {
-  if (!entry[encoding]) {
-    entry[encoding] = encoding === 'br'
-      ? brotliCompressSync(entry.raw, {
+function compressed(file, entry, encoding, maxCacheBytes) {
+  entry.compressing[encoding] ??= new Promise((resolve, reject) => {
+    const done = (err, encoded) => {
+      delete entry.compressing[encoding];
+      if (err) return reject(err);
+      entry[encoding] = encoded;
+      // An entry evicted or replaced meanwhile is no longer counted.
+      if (cache.get(file) === entry) {
+        entry.bytes += encoded.length;
+        cachedBytes += encoded.length;
+        evict(maxCacheBytes, file);
+      }
+      resolve(encoded);
+    };
+    if (encoding === 'br') {
+      brotliCompress(entry.raw, {
         params: {
           [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT,
           [zlib.BROTLI_PARAM_QUALITY]: BROTLI_QUALITY,
           [zlib.BROTLI_PARAM_SIZE_HINT]: entry.raw.length,
         },
-      })
-      : gzipSync(entry.raw, { level: GZIP_LEVEL });
-    entry.bytes += entry[encoding].length;
-    cachedBytes += entry[encoding].length;
-  }
-  return entry[encoding];
+      }, done);
+    } else {
+      gzip(entry.raw, { level: GZIP_LEVEL }, done);
+    }
+  });
+  return entry.compressing[encoding];
 }
 
 function forget(file, entry) {

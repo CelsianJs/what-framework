@@ -774,8 +774,9 @@ should publish.
 `sendFile(req, res, file, options)` answers GET and HEAD. Text (JS, CSS,
 JSON, SVG, HTML, plain text) of 1 KB to 4 MB goes out br or gzip as
 `Accept-Encoding` allows, compressed once per file version (path, size and
-mtime) and kept in memory up to `maxCacheBytes` (64 MiB). Other files are
-streamed. Every response has a strong ETag (one per encoding) and
+mtime) and kept in memory up to `maxCacheBytes` (64 MiB). Compression runs on
+libuv's thread pool: the requests for a copy not made yet wait for it, and
+every other request is served meanwhile. Other files are streamed. Every response has a strong ETag (one per encoding) and
 `Vary: Accept-Encoding` where it compresses, and a matching `If-None-Match`
 gets 304. `Cache-Control` is `no-cache` in production, so a browser
 revalidates each URL (these URLs carry no content hash, so they cannot be
