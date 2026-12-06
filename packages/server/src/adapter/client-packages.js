@@ -145,6 +145,69 @@ function isPackage(dir, name) {
 // character after `import` is `(`.
 const STATIC_IMPORT = /(?:^|[;\s}])(?:import|export)\s*(?:[\w$*{}\s,]+?\s*from\s*)?["']([^"'\n]+)["']/g;
 
+// The source with comments and template literal text blanked out, so a code
+// example in a doc comment or an error message's template is not taken for an
+// import. Quoted strings stay: a specifier is one. A regex literal is told
+// from division by the character before it; a misread can only add or lose a
+// hint, never a file the server would not serve.
+/** @param {string} src */
+function codeOf(src) {
+  let out = '';
+  let i = 0;
+  let prev = '';
+  /** @type {number[]} */
+  const braces = []; // brace depth at each open `${`
+  let depth = 0;
+  while (i < src.length) {
+    const c = src[i];
+    const n = src[i + 1];
+    if (c === '/' && n === '/') {
+      const end = src.indexOf('\n', i);
+      i = end === -1 ? src.length : end;
+    } else if (c === '/' && n === '*') {
+      const end = src.indexOf('*/', i + 2);
+      i = end === -1 ? src.length : end + 2;
+      out += ' ';
+    } else if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c && src[j] !== '\n') j += src[j] === '\\' ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j + 1;
+      prev = c;
+    } else if (c === '`' || (c === '}' && braces.length && braces[braces.length - 1] === depth)) {
+      if (c === '}') braces.pop();
+      let j = i + 1;
+      while (j < src.length && src[j] !== '`' && !(src[j] === '$' && src[j + 1] === '{')) j += src[j] === '\\' ? 2 : 1;
+      if (src[j] === '$') {
+        braces.push(depth);
+        j += 1;
+      }
+      out += ' ';
+      i = j + 1;
+      prev = '`';
+    } else if (c === '/' && (prev === '' || '(,=:[!&|?{};+-*%<>~^'.includes(prev))) {
+      let j = i + 1;
+      let inClass = false;
+      while (j < src.length && src[j] !== '\n' && (inClass || src[j] !== '/')) {
+        if (src[j] === '\\') j += 1;
+        else if (src[j] === '[') inClass = true;
+        else if (src[j] === ']') inClass = false;
+        j += 1;
+      }
+      out += ' ';
+      i = j + 1;
+      prev = '/';
+    } else {
+      if (c === '{') depth += 1;
+      else if (c === '}') depth -= 1;
+      if (!/\s/.test(c)) prev = c;
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
+}
+
 // file -> { mtimeMs, size, specifiers }
 const scanned = new Map();
 
@@ -153,7 +216,7 @@ function specifiersOf(file) {
   const stat = statSync(file);
   const hit = scanned.get(file);
   if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.specifiers;
-  const source = readFileSync(file, 'utf8');
+  const source = codeOf(readFileSync(file, 'utf8'));
   const specifiers = [...new Set([...source.matchAll(STATIC_IMPORT)].map((m) => m[1]))];
   scanned.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, specifiers });
   return specifiers;

@@ -36,6 +36,13 @@ const MIN_COMPRESS_BYTES = 1024;
 // Above this a file is streamed as it is: never read whole into memory.
 const MAX_COMPRESS_BYTES = 4 * 1024 * 1024;
 
+// Compressed once per file version, on its first request, so the quality is
+// the one dynamic compression uses (nginx's brotli default): brotli 11 costs
+// 30 times the CPU for about 7% fewer bytes, and a first visitor would wait
+// for it.
+const BROTLI_QUALITY = 6;
+const GZIP_LEVEL = 6;
+
 // path -> { size, mtimeMs, raw, tag, br?, gzip? }, oldest first.
 const cache = new Map();
 let cachedBytes = 0;
@@ -124,11 +131,11 @@ function encodedBody(entry, encoding) {
       ? brotliCompressSync(entry.raw, {
         params: {
           [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT,
-          [zlib.BROTLI_PARAM_QUALITY]: zlib.BROTLI_MAX_QUALITY,
+          [zlib.BROTLI_PARAM_QUALITY]: BROTLI_QUALITY,
           [zlib.BROTLI_PARAM_SIZE_HINT]: entry.raw.length,
         },
       })
-      : gzipSync(entry.raw, { level: 9 });
+      : gzipSync(entry.raw, { level: GZIP_LEVEL });
     entry.bytes += entry[encoding].length;
     cachedBytes += entry[encoding].length;
   }
