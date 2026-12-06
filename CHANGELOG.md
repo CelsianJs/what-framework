@@ -17,14 +17,13 @@ All notable changes to What Framework will be documented in this file.
 
 - A buildless page loads what-core as a few files instead of one per source
   module. what-core gains a `buildless` tier, `dist/buildless/`: every
-  browser entry re-exports from one shared, minified `core.js`, so the page
-  still has one instance of every module. `clientPackages({ production: true })`
-  maps what-core to it (an export without one, such as `what-core/testing`,
-  keeps its `dist/*.min.js`), and the `create-what --fullstack` Vura build
+  export re-exports from one shared, minified `core.js`, so the page still
+  has one instance of every module. `clientPackages({ production: true })`
+  maps what-core to it, and the `create-what --fullstack` Vura build
   publishes it. Bundlers and Node never select the new condition, so the
-  `production` and `module` tiers are unchanged. Storefront: 21 requests for
-  108,768 bytes instead of 46 for 135,786. The full-stack template's home
-  page: 18 requests for 105,019 bytes instead of 42 for 129,800.
+  `production` and `module` tiers are unchanged. Storefront makes 21 requests
+  instead of 46, the full-stack template's home page 18 instead of 42, each
+  for fewer bytes.
 
 - Server-rendered buildless apps become interactive sooner and transfer about
   a seventh of the bytes. what-server's Node entry adds `sendFile()` (br or

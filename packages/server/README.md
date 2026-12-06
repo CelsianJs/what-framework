@@ -764,9 +764,10 @@ In production each export maps to its package's production build. For
 what-core that is its buildless tier, `dist/buildless/` (the `buildless`
 export condition): every browser entry re-exports from one shared `core.js`,
 so a page loads the what-core entries it imports plus `core.js`, one module
-instance, instead of one `dist/*.min.js` per source module (about 30). The
-other packages, and what-core's dev-only entries (`testing`, `hot`,
-`jsx-dev-runtime`), map to their `dist/*.min.js`. `clientPackages()` lists
+instance, instead of one `dist/*.min.js` per source module (about 30). Every
+what-core export has a buildless file, so no page loads the tier and the
+per-module build together. The other packages map to their `dist/*.min.js`.
+`clientPackages()` lists
 exactly those files as served, which is what a static allowlist or a deploy
 should publish.
 

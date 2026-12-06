@@ -295,9 +295,13 @@ test('fullstack scaffold production server starts from a path containing spaces'
     assert.equal(big.headers.get('vary'), 'Accept-Encoding');
     assert.equal(child.exitCode, null, `server exited in path with spaces:\n${child.logs}`);
     assert.match(child.logs, /http:\/\/localhost:\d+ \(production\)/, 'the first line names the mode');
-    // Of each package, the production build only: no development build, no map.
-    assert.equal((await fetch(base + '/node_modules/what-core/dist/index.min.js')).status, 200);
-    for (const path of ['/node_modules/what-core/dist/reactive.js', '/node_modules/what-core/dist/index.min.js.map', '/node_modules/what-core/dist/entries/dom.js', '/node_modules/what-core/dist/buildless/core.js.map']) {
+    // Of each package, the build the map names only: what-core's buildless
+    // tier, the others' production files. No development build, no map, and
+    // no per-module file of what-core (a second copy of it beside the tier).
+    for (const path of ['/node_modules/what-core/dist/buildless/index.js', '/node_modules/what-framework/dist/index.min.js']) {
+      assert.equal((await fetch(base + path)).status, 200, path);
+    }
+    for (const path of ['/node_modules/what-core/dist/reactive.js', '/node_modules/what-core/dist/index.min.js', '/node_modules/what-core/dist/testing.min.js', '/node_modules/what-framework/dist/index.min.js.map', '/node_modules/what-core/dist/entries/dom.js', '/node_modules/what-core/dist/buildless/core.js.map']) {
       assert.equal((await fetch(base + path)).status, 404, path);
     }
   } finally {

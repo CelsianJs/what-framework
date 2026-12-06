@@ -19,11 +19,11 @@ const NEEDS_DIST = existsSync(join(pkgDir, 'dist', 'buildless', 'core.js')) ? fa
 const load = (target) => import(pathToFileURL(join(pkgDir, target)).href);
 
 describe('what-core buildless tier', { skip: NEEDS_DIST }, () => {
-  it('names a buildless file for every browser entry, and none for the dev-only ones', () => {
-    assert.deepEqual(
-      Object.keys(exports).filter((subpath) => !exports[subpath].buildless),
-      ['./jsx-dev-runtime', './testing', './hot'],
-    );
+  // An export without a buildless file would map to its production file,
+  // which imports the per-module build: a page that loaded it beside the tier
+  // would run two copies of what-core (two reactive graphs).
+  it('names a buildless file for every export', () => {
+    assert.deepEqual(Object.keys(exports).filter((subpath) => !exports[subpath].buildless), []);
   });
 
   for (const [subpath, conditions] of BUILDLESS) {

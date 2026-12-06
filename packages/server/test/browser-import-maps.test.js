@@ -138,7 +138,7 @@ test('what-server/islands asks an import map for what-core, what-core/internal a
   assert.deepEqual([...new Set(reached.map((r) => r.spec))].sort(), ['#env', 'what-core', 'what-core/internal']);
 });
 
-test('production: what-core maps to its buildless tier, an export without one to its production file', () => {
+test('production: every what-core export maps to its buildless tier, the other packages to their production files', () => {
   const packages = clientPackages({ root: join(appsDir, 'storefront'), production: true });
   const { imports } = importMapFor(packages);
   const core = '/node_modules/what-core/dist/';
@@ -146,8 +146,13 @@ test('production: what-core maps to its buildless tier, an export without one to
   assert.equal(imports['what-core/render'], `${core}buildless/render.js`);
   assert.equal(imports['what-core/internal'], `${core}buildless/internal.js`);
   assert.equal(imports['what-core/internal/markup-rules'], `${core}buildless/internal-markup-rules.js`);
-  // The dev-only entries have no buildless file.
-  assert.equal(imports['what-core/testing'], `${core}testing.min.js`);
+  // Every export, the dev-only ones too: one that mapped to its production
+  // file would load the per-module build beside the tier, a second copy of
+  // what-core's state.
+  for (const [specifier, url] of Object.entries(imports)) {
+    if (specifier === 'what-core' || specifier.startsWith('what-core/')) assert.ok(url.startsWith(`${core}buildless/`), `${specifier} -> ${url}`);
+  }
+  assert.equal(imports['what-core/testing'], `${core}buildless/testing.js`);
   assert.equal(imports['what-framework'], '/node_modules/what-framework/dist/index.min.js');
   // Served: the tier's entries and the core.js they import, never its map.
   const served = packages.find((pkg) => pkg.name === 'what-core').dirs.map((at) => at.url);
@@ -156,4 +161,7 @@ test('production: what-core maps to its buildless tier, an export without one to
     if (specifier.startsWith('what-core')) assert.ok(served.includes(url), `${specifier} -> ${url} is served`);
   }
   assert.deepEqual(served.filter((url) => url.endsWith('.map')), []);
+  assert.deepEqual(served.filter((url) => !url.startsWith(`${core}buildless/`)), [], 'no per-module file of what-core is served');
+  // A package with no buildless tier keeps its production files.
+  assert.equal(imports['what-server/actions'], '/node_modules/what-server/dist/actions.min.js');
 });

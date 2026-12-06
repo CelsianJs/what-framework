@@ -30,6 +30,7 @@
     "./jsx-dev-runtime": {
       "types": "./jsx-dev-runtime.d.ts",
       "development": "./src/jsx-dev-runtime.js",
+      "buildless": "./dist/buildless/jsx-dev-runtime.js",
       "production": "./dist/jsx-dev-runtime.min.js",
       "node": "./src/jsx-dev-runtime.js",
       "module": "./dist/jsx-dev-runtime.js",
@@ -109,6 +110,7 @@
     "./testing": {
       "types": "./testing.d.ts",
       "development": "./src/testing.js",
+      "buildless": "./dist/buildless/testing.js",
       "production": "./dist/testing.min.js",
       "node": "./src/testing.js",
       "module": "./dist/testing.js",
@@ -118,6 +120,7 @@
     "./hot": {
       "types": "./hot.d.ts",
       "development": "./src/hot.js",
+      "buildless": "./dist/buildless/hot.js",
       "production": "./dist/hot.min.js",
       "node": "./src/hot.js",
       "module": "./dist/hot.js",
