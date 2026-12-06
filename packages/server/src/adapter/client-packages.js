@@ -290,14 +290,14 @@ export function modulePreloads(entry, { importMap, resolveFile }) {
 }
 
 /**
- * modulePreloads() as `<link rel="modulepreload">` tags. Put them after the
- * page's import map: a preload placed before it makes browsers ignore the map.
+ * `<link rel="modulepreload">` tags for a list of URLs (modulePreloads()).
+ * Put them after the page's import map: a preload placed before it makes
+ * browsers ignore the map.
  *
- * @param {string} entry
- * @param {Parameters<typeof modulePreloads>[1]} options
+ * @param {string[]} urls
  */
-export function modulePreloadTags(entry, options) {
-  return modulePreloads(entry, options)
+export function modulePreloadTags(urls) {
+  return urls
     .map((url) => `<link rel="modulepreload" href="${url.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}">`)
     .join('');
 }
