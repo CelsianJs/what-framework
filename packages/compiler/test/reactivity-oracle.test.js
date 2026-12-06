@@ -9,80 +9,22 @@
 // bytes of emitted wrapper.
 //
 // The committed run is a fixed seed; a wider one is an environment variable
-// away, and reproducible from its seed alone:
-//   WHAT_REACTIVITY_CASES=50000 WHAT_REACTIVITY_SEED=7 node --test <this file>
+// away, and reproducible from its seed alone. The cases are split over this
+// file and two more (fixtures/reactivity-oracle-run.js), so run all three:
+//   WHAT_REACTIVITY_CASES=50000 WHAT_REACTIVITY_SEED=7 node --test packages/compiler/test/reactivity-oracle*.test.js
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDOM } from '../../../test-utils/dom.js';
 import { compileJSX } from '../../../test-utils/compile.js';
-import { makeRandom, generateCase, moduleSource, serialize, wrappedReads, pathological, helperChain, SIGNALS } from './fixtures/reactivity-oracle.js';
+import { makeRandom, pathological, helperChain } from './fixtures/reactivity-oracle.js';
+// Installs the DOM before what-core loads; the other shards of the generated
+// cases are reactivity-oracle-2.test.js and reactivity-oracle-3.test.js.
+import { SEED, load, runShard, shardTitle } from './fixtures/reactivity-oracle-run.js';
 
-installDOM();
 const { h, mount, flushSync } = await import('../../core/src/index.js');
 
-const CASES = Number(process.env.WHAT_REACTIVITY_CASES) || 3000;
-const SEED = Number(process.env.WHAT_REACTIVITY_SEED) || 20261121;
-const BATCH = 150;
-
-function load(code) {
-  const resolved = code.replace(/(['"])(what-framework(?:\/[\w-]+)?)\1/g, (_m, _q, entry) => JSON.stringify(import.meta.resolve(entry)));
-  return import('data:text/javascript;base64,' + Buffer.from(resolved).toString('base64'));
-}
-
 describe('reactivity oracle', () => {
-  it(`the analysed build renders what the all-reactive reference does, over ${CASES} generated cases`, async () => {
-    const g = makeRandom(SEED);
-    const divergences = [];
-    let reads = 0;
-    let falsePositives = 0;
-    let falsePositiveBytes = 0;
-    let wrappedCount = 0;
-    for (let start = 0; start < CASES; start += BATCH) {
-      const cases = Array.from({ length: Math.min(BATCH, CASES - start) }, (_, i) => generateCase(g, start + i));
-      const analysedCode = compileJSX(moduleSource(cases, false));
-      const [analysed, reference] = await Promise.all([load(analysedCode), load(compileJSX(moduleSource(cases, true)))]);
-      const hosts = cases.map((c) => {
-        const a = document.createElement('div');
-        const r = document.createElement('div');
-        const stops = [mount(h(analysed[`V${c.id}`]), a), mount(h(reference[`V${c.id}`]), r)];
-        return { c, a, r, stops };
-      });
-      const compare = (step) => {
-        for (const { c, a, r } of hosts) {
-          if (divergences.some((d) => d.id === c.id)) continue;
-          const got = serialize(a);
-          const want = serialize(r);
-          if (got !== want) divergences.push({ id: c.id, step, got, want, source: moduleSource([c], false) });
-        }
-      };
-      compare('mount');
-      for (let round = 1; round <= 2; round++) {
-        for (let k = 0; k < SIGNALS; k++) {
-          analysed[`s${k}`](`w${round}-${k}`);
-          reference[`s${k}`](`w${round}-${k}`);
-          flushSync();
-          compare(`write s${k} (round ${round})`);
-        }
-      }
-      for (const { stops } of hosts) for (const stop of stops) stop();
-      // False positives: wrapped reads the reference never re-ran.
-      const wrapped = wrappedReads(analysedCode);
-      const count = cases.reduce((sum, c) => sum + c.reads.length, 0);
-      reads += count;
-      wrappedCount += wrapped.size;
-      for (const i of wrapped) {
-        if ((reference.runs[i] || 0) > 1) continue;
-        falsePositives++;
-        const at = analysedCode.indexOf(`/*@E${i}*/`);
-        const line = analysedCode.slice(analysedCode.lastIndexOf('\n', at) + 1, at);
-        falsePositiveBytes += line.includes('_$effect(() =>') ? '_$effect(() => )'.length : '() => '.length;
-      }
-    }
-    console.log(`reactivity oracle: seed ${SEED}, ${CASES} cases, ${reads} reads, ${wrappedCount} wrapped, ` +
-      `${divergences.length} divergences, ${falsePositives} false positives (${falsePositiveBytes} bytes of wrapper)`);
-    assert.equal(divergences.length, 0, divergences.slice(0, 5).map((d) => `case ${d.id} at ${d.step}:\n  analysed  ${d.got}\n  reference ${d.want}\n${d.source}`).join('\n\n'));
-  });
+  it(shardTitle(0), () => runShard(0));
 
   it('never throws on deep and pathological shapes, and keeps them reactive', async () => {
     const g = makeRandom(SEED);
