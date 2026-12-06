@@ -52,8 +52,10 @@ what({
 ### Compile workers
 
 `vite build` compiles in `node:worker_threads` workers once a build has
-compiled 64 modules on the main thread, so a large app compiles on several
-cores and a small one never starts a worker. The default pool is
+compiled 128 modules on the main thread, so a large app compiles on several
+cores and a small one never starts a worker. The main thread keeps compiling
+until a worker has loaded the compiler, so no module waits for one to start.
+The default pool is
 `os.availableParallelism() - 1` workers, at most 4: past that the bundler,
 which stays on the main thread, is the limit, and each worker holds its own
 Babel (about 90 MB at the peak of a 1,063-module build). The output is

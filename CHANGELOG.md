@@ -15,9 +15,10 @@ All notable changes to What Framework will be documented in this file.
 
 ### Performance
 
-- `vite build` compiles in worker threads once a build has compiled 64
-  modules, so a large app compiles on several cores. The output is
-  byte-identical. `what({ workers: false })` or `WHAT_COMPILER_WORKERS=0`
+- `vite build` compiles in worker threads once a build has compiled 128
+  modules, so a large app compiles on several cores. The main thread keeps
+  compiling until a worker has loaded the compiler, so a build of a few
+  hundred modules is no slower than before. The output is byte-identical. `what({ workers: false })` or `WHAT_COMPILER_WORKERS=0`
   compiles on the main thread; `what({ workers: n })` sets the pool size
   (default: available cores minus one, at most 4).
 - Compile a module with no JSX (one the Vite plugin compiles for its server
