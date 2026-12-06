@@ -72,7 +72,7 @@ async function fakeHeadband(page, handler) {
 async function openBox(page) {
   await page.goto(`${ORIGIN}/docs/learn/`);
   await page.click('.search-placeholder');
-  await page.waitForSelector('.ws-overlay.open .ws-input');
+  await page.waitForSelector('dialog.ws-panel[open] .ws-input');
 }
 
 const list = (page) => page.locator('.ws-results');

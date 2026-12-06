@@ -6,6 +6,7 @@
   "description": "whatfw.com, built with What Framework (SSG via what-server renderToString)",
   "scripts": {
     "check": "node scripts/check-api-refs.mjs",
+    "test:mobile-ui": "node scripts/test-mobile-ui.mjs",
     "test:templates": "node --test templates/test/*.test.mjs",
     "test:templates:ui": "node templates/test/ui.mjs",
     "smoke:templates": "node templates/test/smoke.mjs",
