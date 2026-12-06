@@ -19,7 +19,7 @@ All notable changes to What Framework will be documented in this file.
   modules, so a large app compiles on several cores. The output is
   byte-identical. `what({ workers: false })` or `WHAT_COMPILER_WORKERS=0`
   compiles on the main thread; `what({ workers: n })` sets the pool size
-  (default: available cores minus one, at most 4).
+  (default: available cores minus one, at most 8).
 - Compile a module with no JSX (one the Vite plugin compiles for its server
   actions or development names) about 20% faster: the compiler no longer runs
   its JSX-only passes and call analysis on it. The output is unchanged.

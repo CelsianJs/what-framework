@@ -25,13 +25,12 @@ import whatBabelPlugin from './babel-plugin.js';
 
 const WORKER_FLAG = 'what-compiler:compile-worker';
 
-// Modules a build compiles inline before it starts the pool. Measured on the
-// harness's apps: the starter compiles 4 modules and must not pay for workers;
-// a pool of 7 costs about 250 ms of start-up on the cores it uses.
+// Modules a build compiles inline before it starts the pool, so a small
+// build (the starter compiles a handful) never pays for starting workers.
 export const WORKER_THRESHOLD = 64;
-// Default pool size cap. Above it the large app built no faster (Rollup's own
-// work on the main thread is the limit).
-const DEFAULT_CAP = 4;
+// Default pool size cap. On 8 cores the 1,063-module benchmark app built
+// fastest with 7 workers (one core left to the bundler); 16 was slower.
+const DEFAULT_CAP = 8;
 
 /**
  * The pool size for a build: 0 compiles everything inline.
