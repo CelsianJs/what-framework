@@ -10,6 +10,7 @@ node smoke/run.mjs --source=npm --version=0.12.2 # a specific release
 node smoke/run.mjs --apps=storefront --keep      # one app, keep the workdir
 WHAT_SMOKE_BROWSER=webkit npm run smoke:apps     # every app in WebKit (or firefox)
 WHAT_SMOKE_MODE=dev npm run smoke:apps          # the Vite apps on their dev servers
+node smoke/run.mjs --mode=production             # the buildless apps' servers in production
 
 npm run smoke:ports                             # what is still holding a smoke port
 npm run smoke:clean                             # stop the ones that are ours
@@ -157,6 +158,33 @@ WHAT_SMOKE_MODE=dev node smoke/run.mjs --apps=handbook
   prints with its reason instead.
 - Only the apps that ran in dev mode owe their declared capabilities, and the
   run writes `artifacts/smoke-apps-dev.json`.
+
+## Production mode
+
+`--mode=production` starts the buildless apps' servers (storefront, ops-console,
+scrollytelling, newsroom) as they are deployed. Without it the run is unchanged:
+`--mode=development` is the default.
+
+```bash
+node smoke/run.mjs --mode=production
+node smoke/run.mjs --apps=storefront,ops-console,scrollytelling,newsroom --mode=production
+```
+
+- An app opts in with `production: true` in its `smoke.config.mjs`. The others
+  print `not covered in production mode` as a skip: the Vite apps, whose
+  production bundle the default build mode already serves through `vite
+  preview`, and the other server apps (`chat`, `saas`, `mixed-desk`,
+  `workspace-ssr`).
+- A config starts its server with `appServerEnv(vars)` from the harness, which
+  reads the mode the runner sets: `NODE_ENV=production`, plus a fixed test value
+  for each secret an app refuses to start without in production
+  (`WHAT_REVALIDATE_SECRET`). In development it unsets `NODE_ENV`. The caller
+  prepares nothing and no file is rewritten.
+- Each app also asserts that its pages requested
+  `what-core/dist/buildless/core.js` and no `what-core/dist/*.min.js` or
+  `what-core/src/` file: the tier `clientPackages({ production: true })` serves.
+- It cannot run with `WHAT_SMOKE_MODE=dev`. Only the apps that ran owe their
+  declared capabilities, and the run writes `artifacts/smoke-apps-production.json`.
 
 ## Browsers
 

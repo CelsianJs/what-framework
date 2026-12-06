@@ -390,6 +390,9 @@ jobs:
             "$TARS"/what-core-*.tgz "$TARS"/what-react-*.tgz
       - name: App smoke suite
         run: npm run -s smoke:apps
+      - name: Buildless apps in production (smoke/README.md)
+        if: success() || failure()
+        run: node smoke/run.mjs --apps=storefront,ops-console,scrollytelling,newsroom --mode=production
       - name: Server round trips in Chromium
         if: success() || failure()
         run: npm run -s test:browser:roundtrip
