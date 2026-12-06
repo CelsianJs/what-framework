@@ -294,6 +294,47 @@ jobs:
           WHAT_SMOKE_REQUIRE_BROWSER: 1
         run: npm run -s smoke:scaffold
 
+  # A new project that depends on the packed packages by version range, with
+  # no lockfile, on the npm each Node line bundles. scaffold-smoke points
+  # what-* at `file:` tarballs through `overrides`, which replaces the very
+  # resolution this job is about: here npm builds the tree from packuments
+  # (a throwaway registry on 127.0.0.1), with every peer edge between the
+  # what-* packages in play. npm 10 (Node 22, the LTS most apps install on)
+  # and npm 11 resolve peer sets with different code. --npm-major fails the
+  # job if the runner's npm is not the one named, so an image update cannot
+  # quietly stop testing npm 10.
+  fresh-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node: 22
+            npm: 10
+          - node: 24
+            npm: 11
+    name: fresh-install (Node ${{ matrix.node }}, npm ${{ matrix.npm }})
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The tarballs carry dist/, which the import step loads.
+      - name: Build packages
+        run: npm run -s build
+
+      - name: Fresh install of the packed packages (no lockfile, no overrides)
+        run: npm run -s smoke:fresh-install -- --npm-major=${{ matrix.npm }}
+
   # Executes GETTING-STARTED.md "Manual Setup (Vite + Compiler)" verbatim in a
   # fresh directory, with what-* deps pointed at local tarballs (same technique
   # as scaffold-smoke). Guards the doc path: npm init -y, "type": "module",
