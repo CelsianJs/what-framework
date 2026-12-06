@@ -6,10 +6,18 @@
 
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { existsSync, statSync, createReadStream, readFileSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { existsSync, statSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRequestHandler, renderDocument, toNodeListener } from 'what-framework/server';
+import {
+  clientPackages,
+  createRequestHandler,
+  importMapFor,
+  modulePreloadTags,
+  renderDocument,
+  sendFile,
+  toNodeListener,
+} from 'what-framework/server';
 import {
   createCacheEngine,
   createMemoryStore,
@@ -70,40 +78,26 @@ scheduler.register(
   { intervalMs: 5 * 60 * 1000 }
 );
 
-// The browser loads /src/entry-client.js as a native ES module; this import
-// map resolves its bare imports. Sources are served from node_modules below.
-const importMap = {
-  imports: {
-    'what-framework': '/node_modules/what-framework/src/index.js',
-    'what-core': '/node_modules/what-core/src/index.js',
-    // The domain kits, for both packages: what-framework/<kit> re-exports
-    // what-core/<kit>. src/pages/search.js reads data and dom.
-    ...Object.fromEntries(['a11y', 'ui', 'motion', 'dom', 'form', 'data'].flatMap((kit) => [
-      [`what-framework/${kit}`, `/node_modules/what-framework/src/${kit}.js`],
-      [`what-core/${kit}`, `/node_modules/what-core/src/entries/${kit}.js`],
-    ])),
-    // The client half of the server package: island hydration and
-    // enhanceForms(). It imports nothing from node:*, so it loads in a browser.
-    // It reads what-core's shared internals (the hydration channel, the vnode
-    // brand) from what-core/internal, which the map must name too.
-    'what-server/islands': '/node_modules/what-server/src/islands.js',
-    'what-core/internal': '/node_modules/what-core/src/entries/internal.js',
-    // Dev only. This template is buildless, so there is no Vite plugin to inject
-    // the devtools bridge the way the SPA template gets it. Mapping the two
-    // specifiers here (and serving them below) is all it takes for the MCP
-    // `what_*` tools to see this app: entry-client.js dynamically imports them
-    // behind the __WHAT_DEV__ flag, so production never fetches either module.
-    ...(isProd ? {} : {
-      'what-devtools': '/node_modules/what-devtools/src/index.js',
-      'what-devtools-mcp/client': '/node_modules/what-devtools-mcp/src/client.js',
-    }),
-  },
-  // what-core reads its development flag through its own `#env` import
-  // (package.json `imports`), which a browser resolves in the package's scope.
-  scopes: {
-    '/node_modules/what-core/': { '#env': '/node_modules/what-core/src/env.js' },
-  },
-};
+// The browser loads /src/entry-client.js as a native ES module; the import map
+// resolves its bare imports: every subpath what-framework, what-core,
+// what-router and what-server export, at /node_modules/<name>/. In production
+// each maps to the package's production build (dist/*.min.js); in development
+// to its source, plus the devtools bridge. This app is buildless, so there is
+// no Vite plugin to inject the bridge: entry-client.js dynamically imports it
+// behind the __WHAT_DEV__ flag, so production never fetches either module.
+const importMap = importMapFor(clientPackages({ root: ROOT, dev: !isProd, production: isProd }));
+
+// <link rel="modulepreload"> for every module the entry imports statically, so
+// the browser fetches the whole graph at once instead of one level per round
+// trip. Computed once in production; per render in development, where it
+// rescans only files whose mtime changed.
+let preloads = null;
+function preloadTags() {
+  if (isProd && preloads !== null) return preloads;
+  const tags = modulePreloadTags('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile });
+  if (isProd) preloads = tags;
+  return tags;
+}
 
 // The MCP bridge writes its token here when `npx what-devtools-mcp` starts.
 // Read per render, not once at boot, so starting the bridge after the server is
@@ -135,6 +129,7 @@ export const documentOptions = {
   // A getter, so devToolsHead() re-reads the token on every render.
   get head() {
     return `<script type="importmap">${JSON.stringify(importMap)}</script>` +
+      preloadTags() +
       devToolsHead() +
       '<link rel="stylesheet" href="/src/styles.css">' +
       '<link rel="icon" type="image/svg+xml" href="/favicon.svg">';
@@ -172,19 +167,6 @@ export function createHandler() {
 }
 
 // --- Static files (client entry, page modules, framework sources, public/) ---
-
-const MIME = {
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.ico': 'image/x-icon',
-  '.txt': 'text/plain; charset=utf-8',
-  '.woff2': 'font/woff2',
-};
 
 // Deny-by-default static serving: ONLY the allowlisted client files below are
 // served from the project root. Server-only modules (src/db.js, src/actions/**
@@ -267,11 +249,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (req.method === 'GET' || req.method === 'HEAD') {
       const pathname = decodeURIComponent(url.pathname);
       const file = resolveStaticFile(pathname);
-      if (file) {
-        res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream' });
-        if (req.method === 'HEAD') return res.end();
-        return createReadStream(file).pipe(res);
-      }
+      if (file) return sendFile(req, res, file, { production: isProd });
     }
     app(req, res);
   });
