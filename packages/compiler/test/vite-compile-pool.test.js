@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 import whatVitePlugin from '../src/vite-plugin.js';
 import { WORKER_THRESHOLD, workerCount } from '../src/compile-pool.js';
 
@@ -102,8 +103,9 @@ describe('vite plugin: compile workers', () => {
       assert.equal(errors.length, 1);
       assert.equal(errors[0].code, 'ERR_DUPLICATE_ACTION_ID');
       assert.match(errors[0].message, /Duplicate server action ID "shared"\. First declared by "(save|store)" at src\/[ab]\.js:2:\d+; conflicts with "(store|save)"/);
-      // The code frame Babel builds at the call, as inline.
-      assert.match(errors[0].message, /> 2 \| export const/);
+      // The code frame Babel builds at the call, as inline. Babel colours it
+      // when the terminal takes colour, as CI's does.
+      assert.match(stripVTControlCharacters(errors[0].message), /> 2 \| export const/);
     } finally {
       console.error = original;
     }
