@@ -85,10 +85,9 @@ export function sendFile(req, res, file, options = {}) {
   const maxCacheBytes = options.maxCacheBytes ?? 64 * 1024 * 1024;
   const hit = cachedEntry(file, stat);
   if (hit) return sendEntry(req, res, file, hit, headers, maxCacheBytes);
-  readEntry(file, stat).then(
-    (entry) => sendEntry(req, res, file, entry, headers, maxCacheBytes),
-    (err) => fail(res, err),
-  );
+  readEntry(file, stat)
+    .then((entry) => sendEntry(req, res, file, entry, headers, maxCacheBytes))
+    .catch((err) => fail(res, err));
 }
 
 // The status line goes out only once the file is open, so a file that cannot
@@ -175,10 +174,9 @@ function sendEntry(req, res, file, entry, headers, maxCacheBytes) {
   headers['content-encoding'] = encoding;
   const body = entry[encoding];
   if (body) return sendBody(req, res, headers, body);
-  compressed(file, entry, encoding, maxCacheBytes).then(
-    (encoded) => sendBody(req, res, headers, encoded),
-    (err) => fail(res, err),
-  );
+  compressed(file, entry, encoding, maxCacheBytes)
+    .then((encoded) => sendBody(req, res, headers, encoded))
+    .catch((err) => fail(res, err));
 }
 
 function sendBody(req, res, headers, body) {

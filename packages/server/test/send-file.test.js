@@ -261,3 +261,19 @@ test('sendFile: compression runs off the request path, once per file version', a
   const revisit = await raw('app.js', { 'accept-encoding': 'br', 'if-none-match': cached.res.headers.get('etag') });
   assert.equal(revisit.res.status, 304);
 });
+
+test('sendFile: an error while sending a first read answers 500 instead of an unhandled rejection', async (t) => {
+  // A Cache-Control value with a line break makes writeHead throw. On a first
+  // read that throw happens after sendFile returned, where nothing would
+  // catch it and Node would end the process.
+  const { dir, get } = await serve(t, { production: true, cacheControl: 'max-age=60\nx' });
+  const logged = captureErrors(t);
+  await writeFile(join(dir, 'app.js'), SOURCE);
+  const res = await get('app.js', { 'accept-encoding': 'identity' });
+  assert.equal(res.status, 500);
+  assert.match(String(logged.at(-1)?.[1]), /Invalid character/);
+  // The file is read and cached now; its br copy is made after the handler.
+  const br = await get('app.js', { 'accept-encoding': 'br' });
+  assert.equal(br.status, 500);
+  assert.equal(logged.length, 2);
+});
