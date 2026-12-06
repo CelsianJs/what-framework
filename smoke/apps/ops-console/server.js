@@ -15,7 +15,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { clientPackages, importMapFor, modulePreloadTags, renderDocument, sendFile } from 'what-framework/server';
+import { clientPackages, importMapFor, modulePreloads, modulePreloadTags, renderDocument, sendFile } from 'what-framework/server';
 
 import { matchPath } from './src/routes.js';
 import {
@@ -60,7 +60,7 @@ let preloads = null;
 const hydratedDocument = {
   clientEntry: '/src/entry-client.js',
   get head() {
-    if (preloads === null || !isProd) preloads = modulePreloadTags('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile });
+    if (preloads === null || !isProd) preloads = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
     return `<script type="importmap">${JSON.stringify(importMap)}</script>${preloads}${devFlagScript}${sharedHead}`;
   },
 };

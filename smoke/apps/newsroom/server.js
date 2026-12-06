@@ -20,6 +20,7 @@ import {
   createRequestHandler,
   createRouteRenderer,
   importMapFor,
+  modulePreloads,
   modulePreloadTags,
   sendFile,
   toNodeListener,
@@ -57,7 +58,7 @@ let preloads = null;
 export const documentOptions = {
   clientEntry: '/src/entry-client.js',
   get head() {
-    if (preloads === null || !isProd) preloads = modulePreloadTags('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile });
+    if (preloads === null || !isProd) preloads = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
     return `<script type="importmap">${JSON.stringify(importMap)}</script>${preloads}${devFlagScript}`
       + '<link rel="stylesheet" href="/src/styles.css">'
       + '<link rel="icon" type="image/svg+xml" href="/favicon.svg">';

@@ -13,6 +13,7 @@ import {
   clientPackages,
   createRequestHandler,
   importMapFor,
+  modulePreloads,
   modulePreloadTags,
   renderDocument,
   sendFile,
@@ -94,7 +95,7 @@ const importMap = importMapFor(clientPackages({ root: ROOT, dev: !isProd, produc
 let preloads = null;
 function preloadTags() {
   if (isProd && preloads !== null) return preloads;
-  const tags = modulePreloadTags('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile });
+  const tags = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
   if (isProd) preloads = tags;
   return tags;
 }

@@ -272,7 +272,27 @@ test('fullstack scaffold production server starts from a path containing spaces'
   try {
     const res = await fetch(base + '/');
     assert.equal(res.status, 200, `server in a path with spaces must answer:\n${child.logs}`);
-    assert.match(await res.text(), /fs space app/);
+    const html = await res.text();
+    assert.match(html, /fs space app/);
+    assert.equal(res.headers.get('content-encoding'), null, 'the HTML document is never compressed');
+    // The entry's static imports are preloaded, after the import map (a
+    // preload before it would make the browser ignore the map), and each
+    // one is served compressed with a validator.
+    const preloads = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]);
+    assert.ok(preloads.includes('/node_modules/what-core/dist/index.min.js'), JSON.stringify(preloads));
+    assert.ok(preloads.includes('/src/pages/home.js'), JSON.stringify(preloads));
+    assert.ok(html.indexOf('<script type="importmap">') < html.indexOf('<link rel="modulepreload"'));
+    for (const url of preloads) {
+      const mod = await fetch(base + url, { headers: { 'accept-encoding': 'br' } });
+      assert.equal(mod.status, 200, url);
+      await mod.arrayBuffer();
+      assert.equal(mod.headers.get('cache-control'), 'no-cache', url);
+      const again = await fetch(base + url, { headers: { 'accept-encoding': 'br', 'if-none-match': mod.headers.get('etag') } });
+      assert.equal(again.status, 304, url);
+    }
+    const big = await fetch(base + '/node_modules/what-core/dist/render.min.js', { headers: { 'accept-encoding': 'gzip, br' } });
+    assert.equal(big.headers.get('content-encoding'), 'br');
+    assert.equal(big.headers.get('vary'), 'Accept-Encoding');
     assert.equal(child.exitCode, null, `server exited in path with spaces:\n${child.logs}`);
     assert.match(child.logs, /http:\/\/localhost:\d+ \(production\)/, 'the first line names the mode');
     // Of each package, the production build only: no development build, no map.
