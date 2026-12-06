@@ -672,6 +672,8 @@ jobs:
         run: npx playwright install-deps chromium
       - name: Template browser contracts
         run: npm run -s test:templates:ui --prefix docs-site
+      - name: Mobile docs and search browser contracts
+        run: npm run -s test:mobile-ui --prefix docs-site
   webkit-native:
     runs-on: ubuntu-latest
     # One hung app fails at the runner's per-app limit (smoke/README.md);
