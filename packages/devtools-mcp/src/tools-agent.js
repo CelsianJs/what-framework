@@ -642,7 +642,8 @@ export function registerAgentTools(server, bridge, { root = process.cwd() } = {}
         code: def.code,
         severity: def.severity,
         ...(found.via === 'message' ? { matchedBy: 'message' } : {}),
-        message: def.template,
+        // The catalogue's template, its fill-ins named: `Signal "<signalName>"`.
+        message: def.template.replace(/\{\{(\w+)\}\}/g, '<$1>'),
         fix: def.suggestion,
         example: def.codeExample,
       });

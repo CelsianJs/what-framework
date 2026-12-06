@@ -488,6 +488,16 @@ effect(() => { count(count() + 1); });
       }
     });
 
+    it('names each value a message fills in, never a raw {{placeholder}}', async () => {
+      ({ client, server } = await setupMcp());
+      const { parsed } = await callTool(client, 'what_fix', { error: 'ERR_MISSING_SIGNAL_READ' });
+      assert.match(parsed.message, /^Signal "<signalName>" was used as a value without being called/);
+      for (const def of Object.values(ERROR_CODES)) {
+        const { parsed: each } = await callTool(client, 'what_fix', { error: def.code });
+        assert.doesNotMatch(each.message, /\{\{|\}\}/, def.code);
+      }
+    });
+
     it('has no errorCode alias parameter', async () => {
       ({ client, server } = await setupMcp());
       const result = await client.callTool({ name: 'what_fix', arguments: { errorCode: 'ERR_MISSING_KEY' } });

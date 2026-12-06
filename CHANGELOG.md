@@ -103,6 +103,8 @@ All notable changes to What Framework will be documented in this file.
 
 ### CLI and agent tooling
 
+- `what_fix` names the values a message fills in (`Signal "<signalName>"`)
+  instead of showing the catalogue's raw `{{signalName}}` placeholder.
 - what-devtools-mcp: add `what_docs` (offline, the 26th tool): the import
   line for any What export, read from the installed packages, and the
   best-matching sections of the what://docs guides, for clients that cannot
