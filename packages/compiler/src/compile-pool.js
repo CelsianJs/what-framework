@@ -28,9 +28,11 @@ const WORKER_FLAG = 'what-compiler:compile-worker';
 // Modules a build compiles inline before it starts the pool, so a small
 // build (the starter compiles a handful) never pays for starting workers.
 export const WORKER_THRESHOLD = 64;
-// Default pool size cap. On 8 cores the 1,063-module benchmark app built
-// fastest with 7 workers (one core left to the bundler); 16 was slower.
-const DEFAULT_CAP = 8;
+// Default pool size cap. With the compile off it, the main thread spends a
+// pooled build in the bundler (90% busy on the 1,063-module benchmark app), so
+// workers past the first few wait for it: 4 built that app as fast as 7, and
+// each worker holds its own Babel, about 90 MB at that app's peak.
+const DEFAULT_CAP = 4;
 
 /**
  * The pool size for a build: 0 compiles everything inline.
