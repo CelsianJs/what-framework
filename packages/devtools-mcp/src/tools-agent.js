@@ -109,9 +109,12 @@ async function lintRules(code, ruleFilter, root, filename) {
 // the bundler does, at the next dev-server load. The table is read from the
 // What entries installed in the project, so it is never stale.
 
+// what-framework/actions before what-framework/server: the server action
+// APIs it shares with /server are the same instance, and it is the entry a
+// module the browser loads may import.
 const IMPORT_ENTRIES = [
   'what-framework', 'what-framework/router', 'what-framework/data', 'what-framework/form',
-  'what-framework/server', 'what-framework/ui', 'what-framework/a11y', 'what-framework/motion', 'what-framework/dom',
+  'what-framework/actions', 'what-framework/server', 'what-framework/ui', 'what-framework/a11y', 'what-framework/motion', 'what-framework/dom',
 ];
 /** @type {Map<string, Map<string, string[]>>} */
 const exportTables = new Map();
@@ -642,7 +645,8 @@ export function registerAgentTools(server, bridge, { root = process.cwd() } = {}
         code: def.code,
         severity: def.severity,
         ...(found.via === 'message' ? { matchedBy: 'message' } : {}),
-        message: def.template,
+        // The catalogue's template, its fill-ins named: `Signal "<signalName>"`.
+        message: def.template.replace(/\{\{(\w+)\}\}/g, '<$1>'),
         fix: def.suggestion,
         example: def.codeExample,
       });

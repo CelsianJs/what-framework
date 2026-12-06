@@ -22,7 +22,7 @@ import { generateRoutesModule, generateServerRoutesModule } from './file-router.
 import { IMPORT_CHANGES, SUBPATH_ONLY } from './tables/import-changes.js';
 import { runtimeMismatch } from './release.js';
 import { isFrameworkFile } from './framework-files.js';
-import { createCompilePool, workerCount, WORKER_THRESHOLD } from './compile-pool.js';
+import { createCompilePool, inputSourceMapOption, workerCount, WORKER_THRESHOLD } from './compile-pool.js';
 
 const VIRTUAL_ROUTES_ID = 'virtual:what-routes';
 const RESOLVED_VIRTUAL_ID = '\0' + VIRTUAL_ROUTES_ID;
@@ -641,6 +641,7 @@ export default function whatVitePlugin(options = {}) {
           return finish(transformSync(code, {
             filename: id,
             sourceMaps,
+            ...inputSourceMapOption(code),
             // Each statement on its source line in development (see config()).
             retainLines: isDevMode && !production,
             // Hermetic transform: never load the project's
@@ -693,9 +694,10 @@ export default function whatVitePlugin(options = {}) {
         if (out.failed) return compileInline();
         try {
           for (const metadata of out.actionIds) registerActionId(metadata);
-        } catch {
+        } catch (error) {
           // A duplicate id: compile inline from the registry as it was, so
           // the build fails with the inline error at the same call.
+          if (error?.code !== 'ERR_DUPLICATE_ACTION_ID') throw error;
           clearActionIdsForFile(actionFilenameForFile(cleanId));
           return compileInline();
         }

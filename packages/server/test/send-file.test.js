@@ -3,7 +3,8 @@
 // until the file changes, and HEAD, Vary and Cache-Control are right.
 
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
+import { chmod, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +17,7 @@ async function serve(t, options) {
   const server = createServer((req, res) => sendFile(req, res, join(dir, req.url.slice(1)), options));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(async () => {
+    server.closeAllConnections();
     await new Promise((r) => server.close(r));
     await rm(dir, { recursive: true, force: true });
   });
@@ -120,6 +122,21 @@ test('sendFile: HEAD, small and binary files, development caching, other methods
   assert.equal((await get('missing.js')).status, 404);
 });
 
+test('sendFile: text of exactly 1 KB is compressed, one byte less is not', async (t) => {
+  const { dir, get } = await serve(t, { production: true });
+  const kb = 'a'.repeat(1024);
+  await writeFile(join(dir, 'kb.txt'), kb);
+  await writeFile(join(dir, 'under.txt'), kb.slice(1));
+
+  const at = await get('kb.txt', { 'accept-encoding': 'gzip' });
+  assert.equal(at.headers['content-encoding'], 'gzip');
+  assert.equal(gunzipSync(at.body).toString(), kb);
+
+  const under = await get('under.txt', { 'accept-encoding': 'gzip' });
+  assert.equal(under.headers['content-encoding'], undefined);
+  assert.equal(under.body.toString(), kb.slice(1));
+});
+
 test('sendFile: the compression cache is bounded by maxCacheBytes', async (t) => {
   // A file rewritten with the same size and mtime is only noticed when its
   // cache entry is gone. With a bound of 1 byte, serving another file evicts it.
@@ -137,4 +154,126 @@ test('sendFile: the compression cache is bounded by maxCacheBytes', async (t) =>
   await utimes(a, mtime, mtime);
   const again = await get('a.js', { 'accept-encoding': 'br' });
   assert.equal(brotliDecompressSync(again.body).toString(), same, 'a.js was evicted and read again');
+});
+
+// A file sendFile was allowed to serve but cannot read answers 500, is logged
+// once, and the server keeps serving. chmod 000 blocks reads for a normal
+// user only.
+const cannotChmod = process.platform === 'win32' || process.getuid?.() === 0;
+
+function captureErrors(t) {
+  const logged = [];
+  t.mock.method(console, 'error', (...args) => logged.push(args));
+  return logged;
+}
+
+const UNREADABLE = {
+  'text of 1 KB or more': ['large.css', 'a{color:red}\n'.repeat(400)],
+  'small text': ['small.css', 'a{color:red}'],
+  'binary': ['logo.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, ...Array(4000).fill(7)])],
+};
+for (const [kind, [name, bytes]] of Object.entries(UNREADABLE)) {
+  test(`sendFile: unreadable ${kind} answers 500 and is logged once, and the next request is served`, { timeout: 10_000, skip: cannotChmod && 'chmod 000 does not block reads here' }, async (t) => {
+    const { dir, get } = await serve(t, { production: true });
+    const logged = captureErrors(t);
+    await writeFile(join(dir, 'ok.js'), SOURCE);
+    await writeFile(join(dir, name), bytes);
+    await chmod(join(dir, name), 0o000);
+    for (const method of ['GET', 'HEAD']) {
+      const before = logged.length;
+      const res = await get(name, { 'accept-encoding': 'br, gzip' }, method);
+      assert.equal(res.status, 500, method);
+      assert.equal(res.headers['cache-control'], 'no-store');
+      assert.equal(res.headers.etag, undefined);
+      assert.equal(logged.length, before + 1, `${method} is logged once`);
+      assert.match(String(logged.at(-1)[0]), /^\[what-server\]/);
+      assert.match(String(logged.at(-1)[1]), /EACCES/);
+      const next = await get('ok.js', { 'accept-encoding': 'br' });
+      assert.equal(next.status, 200, `the request after ${method}`);
+      assert.equal(brotliDecompressSync(next.body).toString(), SOURCE);
+    }
+  });
+}
+
+test('sendFile: a file removed between stat and read answers 500, and the next request is served', { timeout: 10_000 }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'what-send-file-'));
+  // The handler removes the file as soon as sendFile has returned: after its
+  // stat, before any read (a read stream opens on a later tick).
+  const server = createServer((req, res) => {
+    const file = join(dir, req.url.slice(1));
+    sendFile(req, res, file, { production: true });
+    if (req.url.startsWith('/gone')) rmSync(file);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    await rm(dir, { recursive: true, force: true });
+  });
+  const logged = captureErrors(t);
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  await writeFile(join(dir, 'ok.js'), SOURCE);
+  for (const [name, bytes] of [['gone.js', SOURCE], ['gone-small.css', 'a{}'], ['gone.png', Buffer.alloc(3000, 7)]]) {
+    await writeFile(join(dir, name), bytes);
+    const res = await fetch(base + name, { headers: { 'accept-encoding': 'br' } });
+    assert.equal(res.status, 500, name);
+    await res.arrayBuffer();
+    assert.match(String(logged.at(-1)[1]), /ENOENT/, `${name} is logged`);
+    const next = await fetch(base + 'ok.js');
+    assert.equal(next.status, 200);
+    assert.equal(await next.text(), SOURCE);
+  }
+  assert.equal(logged.length, 3);
+});
+
+test('sendFile: compression runs off the request path, once per file version', async (t) => {
+  // Whether sendFile had already ended the response when it returned: a copy
+  // compressed inside the handler would block every other request meanwhile.
+  const endedOnReturn = [];
+  const dir = await mkdtemp(join(tmpdir(), 'what-send-file-'));
+  const server = createServer((req, res) => {
+    sendFile(req, res, join(dir, req.url.slice(1)), { production: true });
+    endedOnReturn.push(res.writableEnded);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    await rm(dir, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const raw = (path, headers) => fetch(base + path, { headers }).then(async (res) => ({ res, body: await res.arrayBuffer() }));
+  await writeFile(join(dir, 'app.js'), SOURCE);
+
+  await raw('app.js', { 'accept-encoding': 'identity' });
+  endedOnReturn.length = 0;
+  // Three requests for the br copy at once: one compression, the same bytes.
+  // A request that arrives once the copy is made is sent from the handler.
+  const first = await Promise.all([1, 2, 3].map(() => raw('app.js', { 'accept-encoding': 'br' })));
+  assert.equal(endedOnReturn[0], false, 'the br copy is made after the handler returns');
+  assert.equal(new Set(first.map(({ res }) => res.headers.get('etag'))).size, 1);
+  for (const { res } of first) assert.equal(res.headers.get('content-encoding'), 'br');
+
+  endedOnReturn.length = 0;
+  const cached = await raw('app.js', { 'accept-encoding': 'br' });
+  assert.deepEqual(endedOnReturn, [true], 'a cached copy is sent from the handler');
+  assert.equal(cached.res.headers.get('etag'), first[0].res.headers.get('etag'));
+  const revisit = await raw('app.js', { 'accept-encoding': 'br', 'if-none-match': cached.res.headers.get('etag') });
+  assert.equal(revisit.res.status, 304);
+});
+
+test('sendFile: an error while sending a first read answers 500 instead of an unhandled rejection', async (t) => {
+  // A Cache-Control value with a line break makes writeHead throw. On a first
+  // read that throw happens after sendFile returned, where nothing would
+  // catch it and Node would end the process.
+  const { dir, get } = await serve(t, { production: true, cacheControl: 'max-age=60\nx' });
+  const logged = captureErrors(t);
+  await writeFile(join(dir, 'app.js'), SOURCE);
+  const res = await get('app.js', { 'accept-encoding': 'identity' });
+  assert.equal(res.status, 500);
+  assert.match(String(logged.at(-1)?.[1]), /Invalid character/);
+  // The file is read and cached now; its br copy is made after the handler.
+  const br = await get('app.js', { 'accept-encoding': 'br' });
+  assert.equal(br.status, 500);
+  assert.equal(logged.length, 2);
 });

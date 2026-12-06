@@ -213,89 +213,40 @@ class SimpleWebSocketServer {
   }
 }
 
+// The server half of the HMR socket: it only pushes text frames. The page
+// never sends a message, so the one frame it reads is the close frame.
 class SimpleWebSocket {
   constructor(socket) {
     this.socket = socket;
     /** @type {(() => void) | null} Assigned by the server that owns this client. */
     this.onclose = null;
-    /** @type {((event: { data: string }) => void) | null} */
-    this.onmessage = null;
     this.socket.on('close', () => this.onclose?.());
     this.socket.on('error', () => this.onclose?.());
-    this.socket.on('data', (data) => this._handleData(data));
+    this.socket.on('data', (data) => {
+      if ((data[0] & 0x0f) === 0x08) this.socket.end();
+    });
   }
 
-  _handleData(buffer) {
-    // Simple WebSocket frame parsing (text frames only)
-    try {
-      const firstByte = buffer[0];
-      const opcode = firstByte & 0x0f;
-      if (opcode === 0x08) { this.socket.end(); return; } // Close frame
-
-      const secondByte = buffer[1];
-      let payloadLength = secondByte & 0x7f;
-      let offset = 2;
-
-      if (payloadLength === 126) {
-        payloadLength = buffer.readUInt16BE(2);
-        offset = 4;
-      } else if (payloadLength === 127) {
-        payloadLength = Number(buffer.readBigUInt64BE(2));
-        offset = 10;
-      }
-
-      const masked = (secondByte & 0x80) !== 0;
-      let maskKey;
-      if (masked) {
-        maskKey = buffer.slice(offset, offset + 4);
-        offset += 4;
-      }
-
-      let payload = buffer.slice(offset, offset + payloadLength);
-      if (masked) {
-        for (let i = 0; i < payload.length; i++) {
-          payload[i] ^= maskKey[i % 4];
-        }
-      }
-
-      if (opcode === 0x01) { // Text frame
-        this.onmessage?.({ data: payload.toString('utf8') });
-      }
-    } catch {}
-  }
-
+  // A socket that has closed takes the write and reports it through 'error'
+  // and 'close', which drop the client: nothing here throws.
   send(data) {
-    try {
-      const payload = Buffer.from(data, 'utf8');
-      const length = payload.length;
-      let header;
-
-      if (length < 126) {
-        header = Buffer.alloc(2);
-        header[0] = 0x81; // FIN + text opcode
-        header[1] = length;
-      } else if (length < 65536) {
-        header = Buffer.alloc(4);
-        header[0] = 0x81;
-        header[1] = 126;
-        header.writeUInt16BE(length, 2);
-      } else {
-        header = Buffer.alloc(10);
-        header[0] = 0x81;
-        header[1] = 127;
-        header.writeBigUInt64BE(BigInt(length), 2);
-      }
-
-      this.socket.write(Buffer.concat([header, payload]));
-    } catch {}
-  }
-
-  close() {
-    try {
-      const closeFrame = Buffer.from([0x88, 0x00]);
-      this.socket.write(closeFrame);
-      this.socket.end();
-    } catch {}
+    const payload = Buffer.from(data, 'utf8');
+    const length = payload.length;
+    let header;
+    if (length < 126) {
+      header = Buffer.from([0x81, length]); // FIN + text opcode
+    } else if (length < 65536) {
+      header = Buffer.alloc(4);
+      header[0] = 0x81;
+      header[1] = 126;
+      header.writeUInt16BE(length, 2);
+    } else {
+      header = Buffer.alloc(10);
+      header[0] = 0x81;
+      header[1] = 127;
+      header.writeBigUInt64BE(BigInt(length), 2);
+    }
+    this.socket.write(Buffer.concat([header, payload]));
   }
 }
 
@@ -744,14 +695,7 @@ async function dev() {
         timestamp: Date.now(),
       });
 
-      // Notify all connected clients instantly
-      for (const client of wsClients) {
-        try {
-          client.send(message);
-        } catch {
-          wsClients.delete(client);
-        }
-      }
+      for (const client of wsClients) client.send(message);
     });
   }
 }
@@ -934,22 +878,27 @@ async function preview() {
       res.end('Bad Request');
       return;
     }
-    if (pathname === '/') pathname = '/index.html';
-
-    // Security: Prevent path traversal
+    // As a static host serves the build: the file, else the directory's
+    // index.html (a page `what generate` wrote), else the single-page
+    // fallback for a navigation. A missing file (`/nope.js`) gets 404, so a
+    // broken import fails as one instead of loading the home page as code.
     const filePath = safePath(outDir, pathname);
-    if (filePath && existsSync(filePath) && statSync(filePath).isFile()) {
-      serveFile(res, filePath);
-    } else {
-      // SPA fallback
-      const indexPath = join(outDir, 'index.html');
-      if (existsSync(indexPath)) {
-        serveFile(res, indexPath);
-      } else {
-        res.writeHead(404);
-        res.end('Not found');
-      }
+    const stat = filePath === null ? undefined : statSync(filePath, { throwIfNoEntry: false });
+    if (filePath !== null && stat?.isFile()) return serveFile(res, filePath);
+    if (filePath !== null && stat?.isDirectory() && isFile(join(filePath, 'index.html'))) {
+      if (pathname.endsWith('/')) return serveFile(res, join(filePath, 'index.html'));
+      // The page's relative links resolve against the directory URL.
+      const query = req.url.indexOf('?');
+      res.writeHead(302, { Location: `${pathname}/${query === -1 ? '' : req.url.slice(query)}` });
+      res.end();
+      return;
     }
+    const indexPath = join(outDir, 'index.html');
+    const lastSegment = pathname.slice(pathname.lastIndexOf('/') + 1);
+    const navigation = !lastSegment.includes('.') || String(req.headers.accept).includes('text/html');
+    if (navigation && isFile(indexPath)) return serveFile(res, indexPath);
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('Not found');
   }));
 
   listen(server, port, host, 'what preview', () => {
@@ -1362,7 +1311,7 @@ async function renderDevPage(pagePath, pathname, config) {
 
 function injectDevClient(html) {
   const devScript = `<script type="module">
-  // What HMR client - WebSocket with polling fallback
+  // What reload client: a WebSocket to the dev server, reconnecting after a restart.
   const wsUrl = 'ws://' + location.host;
   let ws = null;
   let reconnectTimer = null;
@@ -1372,43 +1321,35 @@ function injectDevClient(html) {
   function connect() {
     try {
       ws = new WebSocket(wsUrl);
-
-      ws.onopen = () => {
-        console.log('[what] HMR connected');
-        reconnectAttempts = 0;
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'update') {
-            console.log('[what] Files changed:', data.files.join(', '));
-            // Smart reload: check if we can hot-swap or need full reload
-            const needsFullReload = data.files.some(f =>
-              f.endsWith('.html') || f.includes('/pages/') || f.includes('index.')
-            );
-            if (needsFullReload) {
-              location.reload();
-            } else {
-              // For CSS and some JS, we could do hot updates
-              // For now, reload but this is where HMR logic would go
-              location.reload();
-            }
-          }
-        } catch (e) {}
-      };
-
-      ws.onclose = () => {
-        ws = null;
-        scheduleReconnect();
-      };
-
-      ws.onerror = () => {
-        ws?.close();
-      };
-    } catch (e) {
+    } catch {
+      // The constructor throws where the page may not open ws:// (a page
+      // served over https): retry later.
       scheduleReconnect();
+      return;
     }
+
+    ws.onopen = () => {
+      console.log('[what] HMR connected');
+      reconnectAttempts = 0;
+    };
+
+    // Every change reloads the page: this server has no hot module swap.
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      if (data.type === 'update') {
+        console.log('[what] Files changed:', data.files.join(', '));
+        location.reload();
+      }
+    };
+
+    ws.onclose = () => {
+      ws = null;
+      scheduleReconnect();
+    };
+
+    ws.onerror = () => {
+      ws?.close();
+    };
   }
 
   function scheduleReconnect() {
@@ -1421,21 +1362,7 @@ function injectDevClient(html) {
     }, delay);
   }
 
-  // Initial connection
   connect();
-
-  // Fallback: if no WebSocket update in 5s, poll
-  let lastActivity = Date.now();
-  setInterval(() => {
-    if (ws?.readyState === WebSocket.OPEN) {
-      lastActivity = Date.now();
-    } else if (Date.now() - lastActivity > 5000) {
-      // Polling fallback
-      fetch('/__what_hmr?t=' + Date.now()).then(r => r.json()).then(data => {
-        if (data.reload) location.reload();
-      }).catch(() => {});
-    }
-  }, 2000);
 </script>`;
   return html.replace('</body>', devScript + '\n</body>');
 }
@@ -1932,6 +1859,10 @@ function bundleRuntime(outDir, runtimeDirs) {
     writeFileSync(join(runtimeDir, name), code + '\n');
     writeFileSync(join(runtimeDir, name + '.gz'), gzipSync(code + '\n'));
   }
+}
+
+function isFile(path) {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 }
 
 function serveFile(res, filepath) {

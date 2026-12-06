@@ -10,8 +10,12 @@ Use Node 24 LTS for repository development and release verification. The public 
 git clone https://github.com/CelsianJs/what-framework.git
 cd what-framework
 npm install
-npm test  # 2,500+ tests should pass
+npm test  # builds packages/*/dist, then runs every test
 ```
+
+Some tests import the built `dist/` files, so `npm test` runs `npm run build`
+first (the `pretest` script). Running `node scripts/run-all-tests.mjs` on its
+own skips that step: build first after a fresh clone or a source change.
 
 Two maps, and they answer different questions:
 

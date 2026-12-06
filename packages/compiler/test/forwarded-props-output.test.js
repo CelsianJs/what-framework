@@ -122,6 +122,14 @@ describe('an object literal that spreads the props', () => {
     assert.match(code, /_\$insert\(_el\$0, _\$place\(merged, "children"\)\)/);
   });
 
+  it('of the props object itself, in a file with no rest element', () => {
+    // The merge is the only props rest the file has, so it alone has to get
+    // the merged name read as the props are.
+    const { code } = quiet(`export function A(props) { const all = { ...props, role: 'link' }; return <a href={all.href}>{all.children}</a>; }`);
+    assert.match(code, /const all = _\$merge\(props, \{ role: 'link' \}\);/);
+    assert.match(code, /_\$insert\(_el\$0, _\$place\(all, "children"\)\)/);
+  });
+
   it('spread straight onto JSX', () => {
     const { code } = quiet(`export const A = (props) => <a {...{ ...props, rel: 'x' }} />;`);
     assert.match(code, /_\$spread\(_el\$0, _\$merge\(props, \{ rel: 'x' \}\)\)/);

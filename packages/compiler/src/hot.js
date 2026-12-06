@@ -94,7 +94,10 @@ function awaits(t, node) {
 function containsJsx(t, node) {
   let found = false;
   t.traverseFast(node, (n) => {
-    if (n.type === 'JSXElement' || n.type === 'JSXFragment') found = true;
+    if (n.type === 'JSXElement' || n.type === 'JSXFragment') {
+      found = true;
+      return t.traverseFast.stop;
+    }
   });
   return found;
 }

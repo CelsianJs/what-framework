@@ -45,6 +45,7 @@
     "release:patch": "node scripts/bump-version.mjs patch && npm run -s release:verify && npm run -s release:publish",
     "release:minor": "node scripts/bump-version.mjs minor && npm run -s release:verify && npm run -s release:publish",
     "release:major": "node scripts/bump-version.mjs major && npm run -s release:verify && npm run -s release:publish",
+    "pretest": "node scripts/build.js",
     "test": "node scripts/run-all-tests.mjs && npm run -s test:stress",
     "test:gc": "node scripts/run-all-tests.mjs --gc",
     "test:prod:runtime": "NODE_ENV=production node --conditions=production --test scripts/qualification/production-runtime.test.mjs",

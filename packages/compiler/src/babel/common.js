@@ -641,6 +641,7 @@ function readPropsWhereUsed(fnPath, binding, id, state, rendersJsx) {
     obj.replaceWith(t.callExpression(helper(state, '_$merge'), parts));
     if (declarator.isVariableDeclarator() && t.isIdentifier(declarator.node.id)) {
       declarator.node._whatPropsRest = true;
+      state.propsRestMarks = (state.propsRestMarks ?? 0) + 1;
       (fnPath.node._whatPropsRests ||= []).push(declarator.node.id.name);
     }
   }
@@ -687,6 +688,9 @@ function mergesLive(obj, fnPath) {
 // (`rest.href`, a binding in JSX: reactivity.js isPropsRead) and placed
 // (`{rest.children}`). Its own rest elements are, in turn.
 function readRestsWhereUsed(fnPath, state, rendersJsx) {
+  // No declarator of the file is marked yet (state.propsRestMarks counts the
+  // marks), so this function has none to read.
+  if (!state.propsRestMarks) return;
   const done = new Set();
   for (let pass = 0; pass < 8; pass++) {
     const pending = [];
@@ -1045,7 +1049,10 @@ function returnsProp(fnPath) {
 function containsJsx(fn) {
   let found = false;
   t.traverseFast(fn.body, (node) => {
-    if (node.type === 'JSXElement' || node.type === 'JSXFragment') found = true;
+    if (node.type === 'JSXElement' || node.type === 'JSXFragment') {
+      found = true;
+      return t.traverseFast.stop;
+    }
   });
   return found;
 }
@@ -2324,6 +2331,10 @@ function snapshotValue(value, keys, readGetter, depth, budget) {
 // which no write to the store changes. Reported once per component, for a
 // read in its body or its JSX (a call, `auth.login()`, throws by itself).
 function warnStoreHookRead(fnPath, state) {
+  // Only a binding of an import of createStore can make such a hook.
+  state.importsCreateStore ??= fnPath.scope.getProgramParent().path.node.body.some((stmt) => t.isImportDeclaration(stmt)
+    && stmt.specifiers.some((spec) => t.isImportSpecifier(spec) && (t.isIdentifier(spec.imported) ? spec.imported.name : spec.imported.value) === 'createStore'));
+  if (!state.importsCreateStore) return;
   /** @type {any} */
   let found = null;
   fnPath.traverse({
@@ -3409,6 +3420,7 @@ function otherProps(fnPath, found, source, state) {
     const rest = t.variableDeclarator(found.rest.argument, without);
     // It holds the props' getters: its reads are props reads (readRestsWhereUsed).
     rest._whatPropsRest = true;
+    state.propsRestMarks = (state.propsRestMarks ?? 0) + 1;
     (fnPath.node._whatPropsRests ||= []).push(found.rest.argument.name);
     declarators.push(rest);
   }

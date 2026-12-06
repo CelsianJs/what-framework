@@ -717,7 +717,13 @@ createServer({ routes }).listen(process.env.PORT || 3000);
 Run `node server.js`. The Node adapter loads `node:http` when `createServer()`
 is called. The factory synchronously returns a Node HTTP server and accepts
 the same options as `createRequestHandler` (`cache` for ISR, `scheduler` for background
-revalidation — the scheduler is stopped cleanly on SIGTERM/SIGINT). To mount
+revalidation — the scheduler is stopped cleanly on SIGTERM/SIGINT), plus
+`shutdownTimeout`. With `createServer({ routes, shutdownTimeout: 10_000 })`,
+SIGTERM or SIGINT stops the server from taking connections, closes the idle
+ones, and gives the requests in flight 10 seconds before it closes their
+connections, so the process exits (a container's stop, a deploy). A second
+signal ends the process at once. Without `shutdownTimeout` or a scheduler,
+no signal handler is installed and Node's default applies. To mount
 inside an existing Express/connect app use `whatMiddleware(options)` (calls
 `next()` on 404), or convert any Web-Fetch handler with `toNodeListener(handler)`.
 The listener reads each body before the handler, up to the `bodyLimit`
@@ -774,8 +780,9 @@ should publish.
 `sendFile(req, res, file, options)` answers GET and HEAD. Text (JS, CSS,
 JSON, SVG, HTML, plain text) of 1 KB to 4 MB goes out br or gzip as
 `Accept-Encoding` allows, compressed once per file version (path, size and
-mtime) and kept in memory up to `maxCacheBytes` (64 MiB). Other files are
-streamed. Every response has a strong ETag (one per encoding) and
+mtime) and kept in memory up to `maxCacheBytes` (64 MiB). Compression runs on
+libuv's thread pool: the requests for a copy not made yet wait for it, and
+every other request is served meanwhile. Other files are streamed. Every response has a strong ETag (one per encoding) and
 `Vary: Accept-Encoding` where it compresses, and a matching `If-None-Match`
 gets 304. `Cache-Control` is `no-cache` in production, so a browser
 revalidates each URL (these URLs carry no content hash, so they cannot be
@@ -783,7 +790,10 @@ cached as immutable) and gets a 304 when nothing changed, and `no-store` in
 development. Pass `cacheControl` for content-hashed URLs. Deciding which
 files may be served stays with the caller: `sendFile` serves the path it is
 given. Use it for static files only, never for HTML documents or action
-responses.
+responses. A file that cannot be read (its permissions, removed after the
+check, a disk error) gets a 500 and one `console.error` line, like any other
+failed request, and the server goes on serving. Range requests are not
+supported: a `Range` header is ignored and the whole file is sent with 200.
 
 ### Static export (any CDN: Nginx, S3, GitHub Pages, Netlify)
 

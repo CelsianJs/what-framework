@@ -45,7 +45,7 @@ Avoid alias/package drift in docs and examples.
 ## Common commands
 
 ```bash
-npm test
+npm test                 # builds dist/ first (pretest), then runs every test
 npm run build
 npm run bench
 npm run bench:dx

@@ -1000,3 +1000,38 @@ describe('insert(): component subtree swap removes the old subtree', () => {
     assert.equal(container.querySelector('#page-a'), null, 'page A removed — no orphaned subtree');
   });
 });
+
+// --------------------------------------------------------------------------
+// The single-item move fast path matches a shifted row by its item only when
+// the key cannot read the index (render.js reconcileRows, `byItem`). A key of
+// item and place gives the shifted rows new keys, so they are built again,
+// as the general path keys them; only the row whose key stayed is moved.
+// --------------------------------------------------------------------------
+
+describe('mapArray keyed: a move under a key that reads the index', () => {
+  it('builds the rows whose key changed and moves the one whose key stayed', () => {
+    const container = getContainer();
+    const [a, b, c, d, e, f] = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, pinned: id === 'a' }));
+    const items = signal([a, b, c, d, e, f]);
+    const built = [];
+    const key = (item, i) => (item.pinned ? item.id : `${item.id}@${i}`);
+    insert(container, mapArray(items, (item) => {
+      built.push(item.id);
+      const row = document.createElement('p');
+      row.textContent = item.id;
+      return row;
+    }, { key, raw: true }));
+    flushSync();
+    const before = [...container.children];
+    built.length = 0;
+
+    items([b, c, a, d, e, f]);
+    flushSync();
+    const after = [...container.children];
+    assert.equal(container.textContent, 'bcadef');
+    assert.deepEqual(built, ['b', 'c']);
+    assert.equal(after[2], before[0], 'the pinned row is moved, not built again');
+    assert.notEqual(after[0], before[1], 'b has a new key, so a new row');
+    assert.deepEqual(after.slice(3), before.slice(3), 'the rows after the move keep their nodes');
+  });
+});

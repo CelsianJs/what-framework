@@ -112,6 +112,11 @@ describe('options', () => {
     assert.match(parseArgs('dev', ['--port', '--host', 'x']).error, /--port needs a value/);
     assert.match(parseArgs('dev', ['--port', 'abc']).error, /port number from 1 to 65535/);
     assert.match(parseArgs('dev', ['--port', '70000']).error, /port number/);
+    // Both ends of the range are ports; one past either end is not.
+    assert.equal(parseArgs('dev', ['--port', '65535']).options.get('--port'), 65535);
+    assert.equal(parseArgs('preview', ['--port=1']).options.get('--port'), 1);
+    assert.match(parseArgs('dev', ['--port', '65536']).error, /port number from 1 to 65535/);
+    assert.match(parseArgs('dev', ['--port', '0']).error, /port number from 1 to 65535/);
     assert.match(parseArgs('build', ['--json=yes']).error, /takes no value/);
     assert.match(parseArgs('dev', ['src']).error, /takes no arguments/);
     // Ignored for compatibility: what dev used to start an MCP server.
@@ -238,6 +243,48 @@ describe('failures say what to do', () => {
   });
 });
 
+test('what preview serves the pages what build and what generate wrote, and 404 for a missing file', async () => {
+  const cwd = tempDir('what-cli-preview-pages-');
+  try {
+    write(cwd, {
+      'dist/index.html': '<!doctype html><p>home</p>\n',
+      'dist/about/index.html': '<!doctype html><p>about</p>\n',
+      'dist/app.js': 'export const app = 1;\n',
+    });
+    const free = await busyPort();
+    free.server.close();
+    await new Promise((r) => free.server.once('close', r));
+    const { child, done } = start(['preview', '--port', String(free.port), '--host', '127.0.0.1'], cwd, /Local:/);
+    await done;
+    try {
+      const base = `http://127.0.0.1:${free.port}`;
+      const get = async (path, headers = {}) => {
+        const res = await fetch(base + path, { headers, redirect: 'manual' });
+        return { status: res.status, location: res.headers.get('location'), body: await res.text() };
+      };
+      const about = await get('/about/');
+      assert.equal(about.status, 200);
+      assert.match(about.body, /about/, 'the pre-rendered page, not the home page');
+      assert.deepEqual(await get('/about?tab=2'), { status: 302, location: '/about/?tab=2', body: '' }, 'the directory URL, as a static host answers');
+
+      const missing = await get('/nope.js');
+      assert.equal(missing.status, 404, 'a missing file is not answered with the home page');
+      assert.equal((await get('/app.js')).body, 'export const app = 1;\n');
+
+      // Navigations that match no file get the single-page fallback.
+      for (const [path, headers] of [['/dashboard/settings', {}], ['/users/ada.lovelace', { accept: 'text/html,*/*;q=0.8' }]]) {
+        const page = await get(path, headers);
+        assert.equal(page.status, 200, path);
+        assert.match(page.body, /home/, path);
+      }
+    } finally {
+      child.kill();
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('what dev starts no MCP server of its own, even with what-devtools-mcp installed', async () => {
   // The agent's MCP client starts what-devtools-mcp; a second copy started by
   // the dev server took its ports and the agent's server exited.
@@ -258,6 +305,46 @@ test('what dev starts no MCP server of its own, even with what-devtools-mcp inst
       await new Promise((r) => setTimeout(r, 500));
       assert.equal(existsSync(join(cwd, 'mcp-started')), false, 'what dev started what-devtools-mcp');
       assert.doesNotMatch(result.out, /MCP:/);
+    } finally {
+      child.kill();
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('what dev pushes a saved file to the HMR socket, and a close frame ends the socket', async () => {
+  const cwd = tempDir('what-cli-hmr-');
+  try {
+    write(cwd, { 'src/index.html': '<!doctype html><title>x</title>\n', 'src/app.js': 'export const a = 1;\n' });
+    const free = await busyPort();
+    free.server.close();
+    await new Promise((r) => free.server.once('close', r));
+    const { child, done } = start(['dev', '--port', String(free.port), '--host', '127.0.0.1'], cwd, /Local:/);
+    try {
+      assert.equal((await done).exited, false);
+      const { request } = await import('node:http');
+      const socket = await new Promise((resolveSocket, rejectSocket) => {
+        const req = request({
+          host: '127.0.0.1', port: free.port, path: '/',
+          headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==' },
+        });
+        req.on('upgrade', (_res, upgraded) => resolveSocket(upgraded));
+        req.on('error', rejectSocket);
+        req.end();
+      });
+      const frame = new Promise((resolveFrame) => socket.once('data', resolveFrame));
+      await new Promise((r) => setTimeout(r, 300));
+      writeFileSync(join(cwd, 'src/app.js'), 'export const a = 2;\n');
+      const data = await frame;
+      assert.equal(data[0], 0x81, 'one unmasked text frame');
+      const message = JSON.parse(data.subarray(2, 2 + (data[1] & 0x7f)).toString('utf8'));
+      assert.equal(message.type, 'update');
+      assert.deepEqual(message.files, [join('src', 'app.js')]);
+
+      const ended = new Promise((resolveEnd) => socket.once('close', resolveEnd));
+      socket.write(Buffer.from([0x88, 0x80, 1, 2, 3, 4]));
+      await ended;
     } finally {
       child.kill();
     }

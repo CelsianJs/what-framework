@@ -174,7 +174,7 @@ For hydration, filter by `code: "ERR_HYDRATION_MISMATCH"`. Each result includes 
 
 #### `what_fix` *(offline)*
 
-The catalogue entry for one code: `{ found, code, severity, message, fix, example }`.
+The catalogue entry for one code: `{ found, code, severity, message, fix, example }`. `message` is the catalogue's message with each value it fills in named in angle brackets (`Signal "<signalName>" was used as a value...`).
 
 | Param | Type | Notes |
 |---|---|---|

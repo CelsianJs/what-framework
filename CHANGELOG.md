@@ -6,6 +6,32 @@ All notable changes to What Framework will be documented in this file.
 
 ### Fixed
 
+- `createServer()` takes `shutdownTimeout` (ms). SIGTERM or SIGINT then stops
+  taking connections, closes the idle ones, and closes the requests still
+  open at the deadline, so the process exits; before, the server handled the
+  signals only when a `scheduler` was passed and could wait forever on an
+  open request. A second signal ends the process at once, and a
+  `scheduler.stop()` that throws is logged instead of ignored. Without the
+  option or a scheduler nothing changes.
+- `what preview` serves what `what build` and `what generate` wrote. `/about/`
+  answered with the home page although `dist/about/index.html` existed, and
+  every path answered 200, so a missing script loaded the home page as code.
+  Now a directory URL serves its `index.html`, `/about` redirects (302) to
+  `/about/`, and a missing file such as `/nope.js` gets 404. A navigation that
+  matches no file (no extension in its last segment, or `Accept: text/html`)
+  still gets `dist/index.html`.
+- `sendFile()` no longer crashes the server or drops the connection on a file
+  it cannot read. An unreadable text file of 1 KB or more threw EACCES from
+  the request handler and ended the process; a smaller or binary one reset
+  the connection with no status and no log. Now any file that cannot be read,
+  including one removed between the stat and the read, answers 500 with
+  `Cache-Control: no-store`, logs one `[what-server] sendFile error:` line,
+  and the next request is served. The first read of a text file is no longer
+  synchronous.
+- A `vite build` with compile workers no longer hides an unexpected error in
+  the pooled path behind an inline recompile. Only a duplicate server action
+  id is compiled again on the main thread, as documented; anything else is
+  thrown.
 - what-compiler works with Babel 7.29.17 and later. That Babel reports every
   import as a binding that can change, and the compiler read the flag to ask
   whether a binding is reassigned. With a fresh install the auto-selector
@@ -14,6 +40,13 @@ All notable changes to What Framework will be documented in this file.
   lost. Compiled output is byte-identical to the output under Babel 7.29.7.
 
 ### Performance
+
+- `sendFile()` compresses on libuv's thread pool instead of the request
+  path. The first br request for a large text file ran `brotliCompressSync`
+  in the handler and blocked every other request for about 20 ms per 1.3 MB.
+  Requests for a copy not made yet wait for it and share one compression;
+  ETags and 304s are unchanged. Server CPU per asset request is about 18 us,
+  against 44 to 55 us for a plain `createReadStream` server.
 
 - A buildless page loads what-core as a few files instead of one per source
   module. what-core gains a `buildless` tier, `dist/buildless/`: every
@@ -52,16 +85,25 @@ All notable changes to What Framework will be documented in this file.
   `modulepreload` (Safari before 17, Firefox before 115). Those browsers
   still load every chunk, only later. Set
   `build.modulePreload: { polyfill: true }` to keep it.
-- `vite build` compiles in worker threads once a build has compiled 128
+- `vite build` compiles in worker threads once a build has compiled 512
   modules, so a large app compiles on several cores. The main thread keeps
-  compiling until a worker has loaded the compiler, so a build of a few
-  hundred modules is no slower than before. The output is byte-identical.
+  compiling until a worker has loaded the compiler, and a build of a few
+  hundred modules never starts one. The output is byte-identical.
   `what({ workers: false })` or `WHAT_COMPILER_WORKERS=0`
   compiles on the main thread; `what({ workers: n })` sets the pool size
-  (default: available cores minus one, at most 4).
+  (default: available cores minus one, at most 4, and none with fewer than
+  4 available cores).
 - Compile a module with no JSX (one the Vite plugin compiles for its server
   actions or development names) about 20% faster: the compiler no longer runs
   its JSX-only passes and call analysis on it. The output is unchanged.
+- The compiler walks each JSX module fewer times before it lowers the JSX:
+  one scan instead of two, and passes that only visit JSX skip subtrees
+  without it. The Vite plugin also tells Babel a module has no input source
+  map when its text never spells `sourceMappingURL`, which saves Babel two
+  walks of the file. Together they halve the syntax tree nodes visited per
+  compile. Build and hot reload times do not change measurably, because the
+  walks removed were the cheap ones. The output is byte-identical; a module
+  with an inline source map still has it composed.
 - Reconcile a keyed list after a single row moves (a drag-and-drop reorder)
   reading each key in the moved range once instead of three times: the rows
   the move shifts hold the same items, so their keys are not read. A key that
@@ -69,6 +111,20 @@ All notable changes to What Framework will be documented in this file.
 
 ### CLI and agent tooling
 
+- The `what dev` reload client no longer polls `/__what_hmr` every 2 s while
+  its socket is down: the dev server never answered that path, so the poll
+  failed each time and the error was swallowed.
+- `what_docs` and the missing-import check in `what_lint` read
+  `what-framework/actions` too, and give it first for the server action APIs
+  (`action`, `revalidatePath`, `<Form>`): `revalidatePath` named only
+  `what-framework/server`, which a module the browser loads should not
+  import.
+- GETTING-STARTED.md gave the 26 MCP tools as 21 live plus 4 offline. Five
+  answer with no page connected (`what_connection_status`, `what_lint`,
+  `what_scaffold`, `what_fix`, `what_docs`) and 21 need one. The docs
+  tool-count test now reads that phrasing too.
+- `what_fix` names the values a message fills in (`Signal "<signalName>"`)
+  instead of showing the catalogue's raw `{{signalName}}` placeholder.
 - what-devtools-mcp: add `what_docs` (offline, the 26th tool): the import
   line for any What export, read from the installed packages, and the
   best-matching sections of the what://docs guides, for clients that cannot
@@ -111,6 +167,16 @@ All notable changes to What Framework will be documented in this file.
   `dist/` with no page) and name its own npm script. `what preview` listens
   on `--host` (default localhost) as its help said; it listened on every
   interface.
+
+### Repository
+
+- `npm test` builds the packages first (a `pretest` script running
+  `scripts/build.js`, about a fifth of a second here). On a fresh clone,
+  `npm install && npm test` failed 20 to 28 tests that import `dist/` until
+  `npm run build` ran. CONTRIBUTING.md and docs/DEVELOPMENT.md say so.
+  Node 24 still prints an EBADENGINE warning for the devDependency
+  `@celsian/vura-contract` (0.10.0, the latest release, declares
+  `node >=20 <23`); it does not affect the tests.
 
 ## [0.15.1] - Unreleased
 

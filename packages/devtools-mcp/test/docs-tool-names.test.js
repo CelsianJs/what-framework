@@ -104,7 +104,8 @@ const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, ei
 
 // The tool counts a text states, as [kind, number, line]: `all` for "25
 // tools", "25 live debugging tools" and "the 25-tool server", `offline` for
-// "the four offline tools", `live` for "the other 21 need a live page",
+// "the four offline tools" and "5 answer without one", `live` for "the
+// other 21 need a live page" and "21 need a connected page",
 // `others` for "`a`, `b`, `c`, and 22 other tools" (three named, the rest
 // counted). Markup is read as its text. A
 // line about an earlier release (the migration notes' "0.14.0 registered 29
@@ -117,6 +118,8 @@ function toolCounts(text) {
     for (const m of line.matchAll(/\band (\d+) other tools\b/g)) found.push(['others', Number(m[1]), line]);
     for (const m of line.matchAll(/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten) offline tools\b/g)) found.push(['offline', WORDS[m[1]] ?? Number(m[1]), line]);
     for (const m of line.matchAll(/\bthe other (\d+) need a live page\b/g)) found.push(['live', Number(m[1]), line]);
+    for (const m of line.matchAll(/\b(\d+) (?:inspect and drive the running app|need a connected page)\b/g)) found.push(['live', Number(m[1]), line]);
+    for (const m of line.matchAll(/\b(\d+) (?:work offline|answer without one)\b/g)) found.push(['offline', Number(m[1]), line]);
   }
   return found;
 }
@@ -145,9 +148,14 @@ describe('the tool-count reader', () => {
       'only the four offline tools answer; the other 21 need a live page.',
       'It provides 24 live debugging tools.',
       'Use `what_a`, `what_b`, `what_c`, and 22 other tools.',
+      'It provides 26 tools: 21 inspect and drive the running app, and 4 work offline.',
+      'It provides 26 tools: 21 need a connected page, and 5 answer without one.',
       '0.14.0 registered 29 tools.',
     ].join('\n');
-    assert.deepEqual(toolCounts(text).map(([kind, n]) => [kind, n]), [['all', 25], ['all', 24], ['all', 25], ['offline', 4], ['live', 21], ['all', 24], ['others', 22]]);
+    assert.deepEqual(toolCounts(text).map(([kind, n]) => [kind, n]), [
+      ['all', 25], ['all', 24], ['all', 25], ['offline', 4], ['live', 21], ['all', 24], ['others', 22],
+      ['all', 26], ['live', 21], ['offline', 4], ['all', 26], ['live', 21], ['offline', 5],
+    ]);
   });
 });
 

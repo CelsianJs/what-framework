@@ -4,7 +4,8 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { h, Head } from 'what-core';
-import { createServer } from '../src/adapter/node.js';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer, toNodeListener } from '../src/adapter/node.js';
 
 const routes = [
   {
@@ -94,5 +95,40 @@ describe('Node adapter body cap', () => {
       body: JSON.stringify({ ok: true }),
     });
     assert.equal(res.status, 200);
+  });
+});
+
+// The cap is inclusive: a body of exactly bodyLimit bytes is read, one byte
+// more is 413, whether the size is declared (Content-Length) or counted.
+describe('Node adapter body cap boundary', () => {
+  let capped, cappedBase;
+  before(async () => {
+    const echo = async (request) => new Response(String((await request.arrayBuffer()).byteLength));
+    capped = createHttpServer(toNodeListener(echo, { bodyLimit: 16 }));
+    await new Promise((res) => capped.listen(0, '127.0.0.1', res));
+    cappedBase = `http://127.0.0.1:${capped.address().port}/`;
+  });
+  after(() => capped.close());
+
+  const post = (body) => fetch(cappedBase, { method: 'POST', body, ...(typeof body === 'string' ? {} : { duplex: 'half' }) });
+  const chunked = (bytes) => new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(bytes));
+      controller.close();
+    },
+  });
+
+  it('reads a declared body of exactly the limit and refuses one byte more', async () => {
+    const at = await post('x'.repeat(16));
+    assert.equal(at.status, 200);
+    assert.equal(await at.text(), '16');
+    assert.equal((await post('x'.repeat(17))).status, 413);
+  });
+
+  it('reads a chunked body of exactly the limit and refuses one byte more', async () => {
+    const at = await post(chunked(16));
+    assert.equal(at.status, 200);
+    assert.equal(await at.text(), '16');
+    assert.equal((await post(chunked(17))).status, 413);
   });
 });
