@@ -10,7 +10,7 @@
 //
 // The committed run is a fixed seed; a wider one is an environment variable
 // away, and reproducible from its seed alone. The cases are split over this
-// file and two more (fixtures/reactivity-oracle-run.js), so run all three:
+// file and three more (fixtures/reactivity-oracle-run.js), so run all four:
 //   WHAT_REACTIVITY_CASES=50000 WHAT_REACTIVITY_SEED=7 node --test packages/compiler/test/reactivity-oracle*.test.js
 
 import { describe, it } from 'node:test';
@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { compileJSX } from '../../../test-utils/compile.js';
 import { makeRandom, pathological, helperChain } from './fixtures/reactivity-oracle.js';
 // Installs the DOM before what-core loads; the other shards of the generated
-// cases are reactivity-oracle-2.test.js and reactivity-oracle-3.test.js.
+// cases are reactivity-oracle-2.test.js to reactivity-oracle-4.test.js.
 import { SEED, load, runShard, shardTitle } from './fixtures/reactivity-oracle-run.js';
 
 const { h, mount, flushSync } = await import('../../core/src/index.js');

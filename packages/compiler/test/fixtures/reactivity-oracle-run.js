@@ -3,7 +3,7 @@
 // for any number of shards: one seeded generator makes them in order, each
 // shard skips to its first case, and its range holds whole batches, so every
 // module is compiled from the cases an unsharded run puts in it. Compiling
-// them is most of the suite's longest file, so the cases run in three files
+// them is most of the suite's longest file, so the cases run in four files
 // the test runner runs in parallel.
 
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ const { h, mount, flushSync } = await import('../../../core/src/index.js');
 
 export const CASES = Number(process.env.WHAT_REACTIVITY_CASES) || 3000;
 export const SEED = Number(process.env.WHAT_REACTIVITY_SEED) || 20261121;
-export const SHARDS = 3;
+export const SHARDS = 4;
 const BATCH = 150;
 
 export function load(code) {
