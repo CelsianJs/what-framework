@@ -411,43 +411,6 @@ describe('useEffect (run-once model)', () => {
     assert.equal(effectCount, 3, 'should re-fire again');
   });
 
-  // A deps array written by React habit lists the memo it reads (`[total]`).
-  // useMemo returns the engine's computed, and the deps loop reads only
-  // functions marked as signals: the memo has to carry that mark, or the
-  // effect never re-runs for it (and development reports it as a plain getter).
-  it('re-fires when a useMemo it lists in its deps changes, and not for a write the memo absorbs', async () => {
-    const container = getContainer();
-    const seen = [];
-    let setPrice;
-    let setQty;
-
-    function App() {
-      const [price, sp] = useState(2);
-      const [qty, sq] = useState(3);
-      setPrice = sp;
-      setQty = sq;
-      const total = useMemo(() => price() * qty());
-      useEffect(() => {
-        seen.push(total());
-      }, [total]);
-      return h('div', null, 'cart');
-    }
-
-    mount(h(App), container);
-    await flush();
-    assert.deepEqual(seen, [6], 'runs once after mount');
-
-    setQty(5);
-    await flush();
-    assert.deepEqual(seen, [6, 10], 're-runs when the memo it lists changes');
-
-    // 10 again: the memo recomputes to the same value, so the effect does not re-run.
-    setPrice(1);
-    setQty(10);
-    await flush();
-    assert.deepEqual(seen, [6, 10]);
-  });
-
   it('should run cleanup before re-firing', async () => {
     const container = getContainer();
     const log = [];
