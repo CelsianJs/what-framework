@@ -279,7 +279,7 @@ test('fullstack scaffold production server starts from a path containing spaces'
     // preload before it would make the browser ignore the map), and each
     // one is served compressed with a validator.
     const preloads = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]);
-    assert.ok(preloads.includes('/node_modules/what-core/dist/index.min.js'), JSON.stringify(preloads));
+    assert.ok(preloads.includes('/node_modules/what-core/dist/buildless/index.js'), JSON.stringify(preloads));
     assert.ok(preloads.includes('/src/pages/home.js'), JSON.stringify(preloads));
     assert.ok(html.indexOf('<script type="importmap">') < html.indexOf('<link rel="modulepreload"'));
     for (const url of preloads) {
@@ -290,14 +290,14 @@ test('fullstack scaffold production server starts from a path containing spaces'
       const again = await fetch(base + url, { headers: { 'accept-encoding': 'br', 'if-none-match': mod.headers.get('etag') } });
       assert.equal(again.status, 304, url);
     }
-    const big = await fetch(base + '/node_modules/what-core/dist/render.min.js', { headers: { 'accept-encoding': 'gzip, br' } });
+    const big = await fetch(base + '/node_modules/what-core/dist/buildless/core.js', { headers: { 'accept-encoding': 'gzip, br' } });
     assert.equal(big.headers.get('content-encoding'), 'br');
     assert.equal(big.headers.get('vary'), 'Accept-Encoding');
     assert.equal(child.exitCode, null, `server exited in path with spaces:\n${child.logs}`);
     assert.match(child.logs, /http:\/\/localhost:\d+ \(production\)/, 'the first line names the mode');
     // Of each package, the production build only: no development build, no map.
     assert.equal((await fetch(base + '/node_modules/what-core/dist/index.min.js')).status, 200);
-    for (const path of ['/node_modules/what-core/dist/reactive.js', '/node_modules/what-core/dist/index.min.js.map', '/node_modules/what-core/dist/entries/dom.js']) {
+    for (const path of ['/node_modules/what-core/dist/reactive.js', '/node_modules/what-core/dist/index.min.js.map', '/node_modules/what-core/dist/entries/dom.js', '/node_modules/what-core/dist/buildless/core.js.map']) {
       assert.equal((await fetch(base + path)).status, 404, path);
     }
   } finally {
@@ -382,6 +382,11 @@ test('fullstack scaffold production server: the page loads no server-only module
         '/node_modules/what-server/dist/revalidation-registry.min.js',
       ], `${path} preloads what-server modules beyond the action registry and <Form>`);
       assert.ok(preloads.includes('/node_modules/what-framework/dist/actions.min.js'), JSON.stringify(preloads));
+      // what-core as its buildless tier: the entries the page imports and
+      // their shared core.js, no file of its per-module production build.
+      const core = preloads.filter((url) => url.startsWith('/node_modules/what-core/'));
+      assert.ok(core.includes('/node_modules/what-core/dist/buildless/core.js'), JSON.stringify(core));
+      assert.deepEqual(core.filter((url) => !url.startsWith('/node_modules/what-core/dist/buildless/')), [], `${path} preloads what-core outside its buildless tier`);
     }
   } finally {
     child.kill('SIGTERM');

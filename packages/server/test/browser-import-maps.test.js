@@ -9,7 +9,8 @@
 // (static and dynamic imports, through the packages) and checks that the app's
 // own import map (clientPackages() and importMapFor(), as its server.js builds
 // it) resolves every bare specifier to the file the package exports, in
-// development (sources) and in production (dist/*.min.js).
+// development (sources) and in production (what-core's dist/buildless/,
+// the other packages' dist/*.min.js).
 // It also pins what what-server/islands, the browser half of this package,
 // asks an import map for, since every buildless app that loads it has to map
 // each of them.
@@ -112,7 +113,7 @@ for (const [app, production] of apps.flatMap((name) => [[name, false], [name, tr
       if (!mappedFile(url, packageName(spec))) problems.push(`${spec} maps to ${url}, which is not a file in ${packageName(spec)}`);
     }
     for (const entry of entries) {
-      for (const { spec, importer, file, kind } of await browserImports(join(dir, entry), production ? ['production'] : ['browser'])) {
+      for (const { spec, importer, file, kind } of await browserImports(join(dir, entry), production ? ['buildless', 'production'] : ['browser'])) {
         // The devtools: imported only behind __WHAT_DEV__, never mapped or
         // served in production.
         if (production && kind === 'dynamic-import' && spec.startsWith('what-devtools')) continue;
@@ -135,4 +136,24 @@ for (const [app, production] of apps.flatMap((name) => [[name, false], [name, tr
 test('what-server/islands asks an import map for what-core, what-core/internal and what-core\'s #env only', async () => {
   const reached = await browserImports(join(repo, 'packages/server/src/islands.js'));
   assert.deepEqual([...new Set(reached.map((r) => r.spec))].sort(), ['#env', 'what-core', 'what-core/internal']);
+});
+
+test('production: what-core maps to its buildless tier, an export without one to its production file', () => {
+  const packages = clientPackages({ root: join(appsDir, 'storefront'), production: true });
+  const { imports } = importMapFor(packages);
+  const core = '/node_modules/what-core/dist/';
+  assert.equal(imports['what-core'], `${core}buildless/index.js`);
+  assert.equal(imports['what-core/render'], `${core}buildless/render.js`);
+  assert.equal(imports['what-core/internal'], `${core}buildless/internal.js`);
+  assert.equal(imports['what-core/internal/markup-rules'], `${core}buildless/internal-markup-rules.js`);
+  // The dev-only entries have no buildless file.
+  assert.equal(imports['what-core/testing'], `${core}testing.min.js`);
+  assert.equal(imports['what-framework'], '/node_modules/what-framework/dist/index.min.js');
+  // Served: the tier's entries and the core.js they import, never its map.
+  const served = packages.find((pkg) => pkg.name === 'what-core').dirs.map((at) => at.url);
+  assert.ok(served.includes(`${core}buildless/core.js`), JSON.stringify(served));
+  for (const [specifier, url] of Object.entries(imports)) {
+    if (specifier.startsWith('what-core')) assert.ok(served.includes(url), `${specifier} -> ${url} is served`);
+  }
+  assert.deepEqual(served.filter((url) => url.endsWith('.map')), []);
 });

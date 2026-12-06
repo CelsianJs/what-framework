@@ -117,7 +117,8 @@ test('fullstack scaffold `npm run build` writes Vura output that runs with no no
       'src/pages/post.js',
       'src/pages/new.js',
       'node_modules/what-framework/dist/index.min.js',
-      'node_modules/what-core/dist/index.min.js',
+      'node_modules/what-core/dist/buildless/index.js',
+      'node_modules/what-core/dist/buildless/core.js',
     ]) {
       assert.ok(existsSync(join(s, f)), `dist/static/${f} is published`);
     }
@@ -129,14 +130,15 @@ test('fullstack scaffold `npm run build` writes Vura output that runs with no no
     // development build beside them, not the source maps.
     const published = (await readdir(join(s, 'node_modules'), { recursive: true })).filter((f) => /\.(js|map)$/.test(f));
     assert.ok(published.length > 0);
-    assert.deepEqual(published.filter((f) => !f.endsWith('.min.js')), [], 'only *.min.js under node_modules');
+    assert.deepEqual(published.filter((f) => !f.endsWith('.min.js') && !/^what-core\/dist\/buildless\/[^/]+\.js$/.test(f)), [], 'only *.min.js and what-core\'s buildless tier under node_modules');
     // Every URL in the page's import map is a published file, what-framework's
     // router and server subpaths among them.
     const { imports, scopes } = JSON.parse(await readFile(join(appDir, 'import-map.json'), 'utf8'));
     for (const specifier of ['what-framework/router', 'what-framework/server', 'what-framework/render', 'what-core/internal']) {
       assert.ok(imports[specifier], `the import map names ${specifier}`);
     }
-    assert.equal(imports['what-core'], '/node_modules/what-core/dist/index.min.js', 'each package maps to its production build');
+    assert.equal(imports['what-framework'], '/node_modules/what-framework/dist/index.min.js', 'each package maps to its production build');
+    assert.equal(imports['what-core'], '/node_modules/what-core/dist/buildless/index.js', 'what-core to its buildless tier');
     assert.equal(scopes['/node_modules/what-core/'], undefined, 'which imports no #env');
     for (const [specifier, url] of [...Object.entries(imports), ...Object.values(scopes).flatMap((scope) => Object.entries(scope))]) {
       assert.ok(existsSync(join(s, url)), `${specifier} -> dist/static${url} is published`);
@@ -145,7 +147,11 @@ test('fullstack scaffold `npm run build` writes Vura output that runs with no no
     // The preloads name published files only, the framework's production
     // build and the app's own pages among them.
     const preloads = JSON.parse(await readFile(join(appDir, 'module-preloads.json'), 'utf8'));
-    assert.ok(preloads.includes('/node_modules/what-core/dist/index.min.js'), JSON.stringify(preloads));
+    assert.ok(preloads.includes('/node_modules/what-core/dist/buildless/index.js'), JSON.stringify(preloads));
+    assert.ok(preloads.includes('/node_modules/what-core/dist/buildless/core.js'), JSON.stringify(preloads));
+    // what-core loads as its buildless tier alone: no per-module file of its
+    // production build beside it (a second copy of its state).
+    assert.deepEqual(preloads.filter((url) => url.startsWith('/node_modules/what-core/') && !url.startsWith('/node_modules/what-core/dist/buildless/')), []);
     assert.ok(preloads.some((url) => url.startsWith('/src/pages/')), JSON.stringify(preloads));
     for (const url of preloads) assert.ok(existsSync(join(s, url)), `preload ${url} -> dist/static${url} is published`);
 
