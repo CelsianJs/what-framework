@@ -61,14 +61,25 @@ export function workerCount(option, env = process.env.WHAT_COMPILER_WORKERS) {
 }
 
 /**
+ * Babel looks for an input source map in every comment of the parsed file,
+ * in two walks of the whole tree, unless told there is none. A source whose
+ * text never spells `sourceMappingURL` has none to find.
+ * @param {string} code
+ */
+export function inputSourceMapOption(code) {
+  return code.includes('sourceMappingURL') ? {} : { inputSourceMap: false };
+}
+
+/**
  * The Babel options of a production compile, as the plugin's transform hook
  * builds them when it neither drives hot replacement nor strips types itself
  * (the only compiles the pool takes).
  */
-export function productionCompileOptions(filename, sourceMaps, pluginOptions) {
+export function productionCompileOptions(code, filename, sourceMaps, pluginOptions) {
   return {
     filename,
     sourceMaps,
+    ...inputSourceMapOption(code),
     retainLines: false,
     configFile: false,
     babelrc: false,
@@ -196,7 +207,7 @@ if (!isMainThread && workerData && workerData.flag === WORKER_FLAG && parentPort
     const actionIds = [];
     let result;
     try {
-      result = transformSync(code, productionCompileOptions(filename, sourceMaps, {
+      result = transformSync(code, productionCompileOptions(code, filename, sourceMaps, {
         ...pluginOptions,
         onActionId: (metadata) => { actionIds.push(metadata); },
       }));
@@ -216,7 +227,8 @@ if (!isMainThread && workerData && workerData.flag === WORKER_FLAG && parentPort
   // Babel sets itself up on its first compile. Do that before saying ready,
   // so the first module sent here does not pay for it.
   try {
-    transformSync('export const Warm = () => <div class="warm">{1}</div>;', productionCompileOptions('/warm.jsx', false, {}));
+    const warm = 'export const Warm = () => <div class="warm">{1}</div>;';
+    transformSync(warm, productionCompileOptions(warm, '/warm.jsx', false, {}));
   } catch {
     // A compile that fails here fails for a real module too, which reports it.
   }

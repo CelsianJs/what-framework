@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { Worker } from 'node:worker_threads';
+import { transformSync } from '@babel/core';
 import whatVitePlugin from '../src/vite-plugin.js';
 import { WORKER_THRESHOLD, createCompilePool, workerCount } from '../src/compile-pool.js';
 
@@ -144,6 +145,23 @@ describe('vite plugin: compile workers', () => {
     assert.equal(inline.length, 1);
     assert.match(inline[0], /ERR_MISSING_KEY/);
     assert.deepEqual(await capture({ workers: 2 }), inline);
+  });
+
+  it('composes a module\'s inline input source map, inline and pooled', async () => {
+    delete process.env.WHAT_COMPILER_WORKERS;
+    // A module an earlier tool wrote, with its map inline: the output's map
+    // points at that tool's source. The plugin skips Babel's search for an
+    // input map only in a module that never spells sourceMappingURL.
+    const earlier = transformSync('export function Mid() {\n  return <p class="mid">{1}</p>;\n}\n', {
+      filename: '/elsewhere/original.jsx', sourceMaps: true, configFile: false, babelrc: false, parserOpts: { plugins: ['jsx'] },
+    });
+    const withMap = `${earlier.code}\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${Buffer.from(JSON.stringify(earlier.map)).toString('base64')}\n`;
+    const files = [[withMap, `${ROOT}/src/Mid.jsx`], [earlier.code, `${ROOT}/src/Plain.jsx`]];
+    for (const options of [{ workers: false }, { workers: 2 }]) {
+      const { results } = await build(options, files);
+      assert.deepEqual(results[0].value.map.sources, ['original.jsx'], JSON.stringify(options));
+      assert.deepEqual(results[1].value.map.sources, ['Plain.jsx'], JSON.stringify(options));
+    }
   });
 
   it('compiles inline below the threshold, and on until a worker has loaded the compiler', async () => {

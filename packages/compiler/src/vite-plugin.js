@@ -22,7 +22,7 @@ import { generateRoutesModule, generateServerRoutesModule } from './file-router.
 import { IMPORT_CHANGES, SUBPATH_ONLY } from './tables/import-changes.js';
 import { runtimeMismatch } from './release.js';
 import { isFrameworkFile } from './framework-files.js';
-import { createCompilePool, workerCount, WORKER_THRESHOLD } from './compile-pool.js';
+import { createCompilePool, inputSourceMapOption, workerCount, WORKER_THRESHOLD } from './compile-pool.js';
 
 const VIRTUAL_ROUTES_ID = 'virtual:what-routes';
 const RESOLVED_VIRTUAL_ID = '\0' + VIRTUAL_ROUTES_ID;
@@ -641,6 +641,7 @@ export default function whatVitePlugin(options = {}) {
           return finish(transformSync(code, {
             filename: id,
             sourceMaps,
+            ...inputSourceMapOption(code),
             // Each statement on its source line in development (see config()).
             retainLines: isDevMode && !production,
             // Hermetic transform: never load the project's
