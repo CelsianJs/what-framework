@@ -159,6 +159,9 @@ describe('vite plugin: compile workers', () => {
     assert.equal(workerCount(4, '0'), 0);
     assert.equal(workerCount(false, ''), 0);
     assert.equal(workerCount(3, ''), 3);
+    // The default leaves a core to the bundler and stops at 4 workers.
+    assert.equal(workerCount(undefined, ''), Math.max(0, Math.min(4, os.availableParallelism() - 1)));
+    assert.equal(workerCount(true, ''), workerCount(undefined, ''));
     assert.throws(() => workerCount(undefined, 'many'), /WHAT_COMPILER_WORKERS must be a whole number/);
     assert.throws(() => workerCount(-1, ''), /takes false or a whole number/);
   });
