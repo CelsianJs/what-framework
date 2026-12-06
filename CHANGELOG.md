@@ -15,6 +15,23 @@ All notable changes to What Framework will be documented in this file.
 
 ### Performance
 
+- Server-rendered buildless apps become interactive sooner and transfer about
+  a seventh of the bytes. what-server's Node entry adds `sendFile()` (br or
+  gzip for text, compressed once and cached, a strong ETag with 304,
+  `Cache-Control: no-cache` in production), `clientPackages()` and
+  `importMapFor()` (the import map of the framework's production builds,
+  moved from the full-stack template into the package), and
+  `modulePreloads()` with `modulePreloadTags()` (modulepreload links for the
+  client entry's static imports, after the import map). The
+  `create-what --fullstack` template and the storefront, ops-console,
+  scrollytelling and newsroom smoke apps use them. Storefront on a throttled
+  connection: 1,014,461 bytes transferred before, 136,225 after, and its
+  module graph loads in one round of requests instead of five.
+- The Vite plugin turns off Vite's modulepreload polyfill, which put about
+  710 bytes in every app's entry chunk for browsers without native
+  `modulepreload` (Safari before 17, Firefox before 115). Those browsers
+  still load every chunk, only later. Set
+  `build.modulePreload: { polyfill: true }` to keep it.
 - `vite build` compiles in worker threads once a build has compiled 64
   modules, so a large app compiles on several cores. The output is
   byte-identical. `what({ workers: false })` or `WHAT_COMPILER_WORKERS=0`

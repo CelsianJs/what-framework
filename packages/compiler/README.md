@@ -49,6 +49,17 @@ what({
 })
 ```
 
+### Module preload polyfill
+
+The plugin turns off Vite's modulepreload polyfill (`build.modulePreload.polyfill`), about 710 bytes in every entry chunk. It only helps browsers without native `modulepreload` (Safari before 17, Firefox before 115), and those still load every chunk without it, only later. An app that sets `build.modulePreload` or its `polyfill` key keeps its own value. To turn the polyfill back on:
+
+```js
+export default defineConfig({
+  plugins: [what()],
+  build: { modulePreload: { polyfill: true } },
+});
+```
+
 ### Compile workers
 
 `vite build` compiles in `node:worker_threads` workers once a build has

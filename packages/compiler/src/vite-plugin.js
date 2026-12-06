@@ -761,9 +761,18 @@ export default function whatVitePlugin(options = {}) {
           typeScriptPlugin = null;
         }
       }
+      // Vite's modulepreload polyfill (about 710 bytes in every entry chunk)
+      // only helps browsers without native modulepreload (Safari before 17,
+      // Firefox before 115), and those still load every chunk without it,
+      // only later. Off unless the app sets build.modulePreload or its
+      // `polyfill` key itself.
+      const modulePreload = config.build?.modulePreload;
+      const dropPreloadPolyfill = command === 'build'
+        && (modulePreload === undefined || (typeof modulePreload === 'object' && modulePreload !== null && !('polyfill' in modulePreload)));
       return {
         ...(useProdCondition ? { resolve: { conditions: ['production'] } } : {}),
         ...(productionBuild ? { define: { __WHAT_DEV__: 'false' } } : {}),
+        ...(dropPreloadPolyfill ? { build: { modulePreload: { polyfill: false } } } : {}),
         ...jsxPreserve,
         optimizeDeps: {
           // Vite 8's dependency scan transforms .jsx with these options, not

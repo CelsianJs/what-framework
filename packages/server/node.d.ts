@@ -145,3 +145,72 @@ export interface ExportStaticResult {
  * stub, any other status but 200 skips the page.
  */
 export function exportStatic(options?: ExportStaticOptions): Promise<ExportStaticResult>;
+
+export interface SendFileOptions {
+  /** Cache-Control `no-cache` (revalidate every time) when true, `no-store` when false. Default: `NODE_ENV === 'production'`. */
+  production?: boolean;
+  /** Replaces the Cache-Control value, for example `public, max-age=31536000, immutable` for content-hashed URLs. */
+  cacheControl?: string;
+  /** Replaces the content type read from the file's extension. */
+  contentType?: string;
+  /** The most bytes of file and compressed copies kept in memory across files. Default: 64 MiB. */
+  maxCacheBytes?: number;
+}
+
+/**
+ * Answer a GET or HEAD with one file the caller has already resolved and
+ * allowed (its allowlist and path checks stay the caller's). Text of 1 KB to
+ * 4 MB is sent br or gzip as `Accept-Encoding` allows, compressed once per
+ * file version and kept in memory; other files are streamed. Sends a strong
+ * ETag per encoding, `Vary: Accept-Encoding`, and 304 on a matching
+ * If-None-Match. Other methods get 405, a missing file 404.
+ */
+export function sendFile(req: any, res: any, file: string, options?: SendFileOptions): void;
+
+export interface ClientPackage {
+  name: string;
+  /** Where Node found the package. */
+  dir: string;
+  /** The URL it is served at: `/node_modules/<name>/`. */
+  url: string;
+  /** Import map entries: `[specifier, url]`. */
+  imports: Array<[string, string]>;
+  /** The package's own `#` imports, mapped in its URL's scope. */
+  scope: Array<[string, string]>;
+  /** The URLs the browser may load and the files behind them. A URL ending in `/` is a directory. */
+  dirs: Array<{ url: string; dir: string }>;
+}
+
+export interface ClientImportMap {
+  imports: Record<string, string>;
+  scopes: Record<string, Record<string, string>>;
+}
+
+/**
+ * The framework packages a buildless page loads as native ES modules
+ * (what-framework, what-core, what-router, what-server, and in development
+ * the devtools entries when installed), found from `root` the way Node finds
+ * them. `production: true` maps each export to its production build
+ * (`dist/*.min.js`) and lists only those files in `dirs`.
+ */
+export function clientPackages(options: { root: string; dev?: boolean; production?: boolean }): ClientPackage[];
+
+/** The import map for clientPackages(). */
+export function importMapFor(packages: ClientPackage[]): ClientImportMap;
+
+/**
+ * The URLs of every module `entry` imports statically, directly or through
+ * other modules (re-exports included, `import()` not), resolved through
+ * `importMap`. A URL `resolveFile` refuses (returns a falsy value for) is
+ * neither listed nor followed. The entry itself is not listed.
+ */
+export function modulePreloads(
+  entry: string,
+  options: {
+    importMap: { imports?: Record<string, string>; scopes?: Record<string, Record<string, string>> };
+    resolveFile: (url: string) => string | null | undefined | false;
+  },
+): string[];
+
+/** `<link rel="modulepreload">` tags for `urls`. Place them after the page's import map and its stylesheets. */
+export function modulePreloadTags(urls: string[]): string;
