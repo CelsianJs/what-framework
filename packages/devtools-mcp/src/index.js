@@ -48,7 +48,10 @@ if (cliArgs.includes('--version') || cliArgs.includes('-v')) {
   process.exit(0);
 }
 
-const port = parseInt(process.env.WHAT_MCP_PORT || '9229', 10);
+// A value that is not a whole number (WHAT_MCP_PORT=abc) is passed on as
+// NaN: the bridge then reports why it is not listening instead of throwing.
+const rawPort = (process.env.WHAT_MCP_PORT ?? '').trim();
+const port = rawPort === '' ? 9229 : /^\d+$/.test(rawPort) ? Number(rawPort) : NaN;
 
 const bridge = createBridge({ port });
 
@@ -96,7 +99,11 @@ process.stdin.once('close', () => { void stop(); });
 process.once('SIGINT', () => { void stop(); });
 process.once('SIGTERM', () => { void stop(); });
 
-bridge.ready.catch(() => stop(1));
+// A bridge that cannot listen (its port is taken, often by another agent
+// session's server in this project) leaves this server running: the offline
+// tools and the docs still answer, and every live tool says why no page can
+// connect. Exiting here closed the agent's connection with no message.
+bridge.ready.catch(() => {});
 try {
   await server.connect(transport);
 } catch {

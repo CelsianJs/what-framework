@@ -303,9 +303,13 @@ export function registerTools(server, bridge) {
       const extras = refused.length ? { refused } : {};
       if (!live.length && !id) {
         const { total, available } = describeToolAvailability(false);
+        const down = bridge.failure?.();
         return ok({
           connected: false,
-          hint: 'No browser connected. Open or refresh the app in a browser with the dev server running (the what-devtools-mcp Vite plugin connects it), then call again.',
+          ...(down ? { bridge: { listening: false, error: down.error } } : {}),
+          hint: down
+            ? down.hint
+            : 'No browser connected. Open or refresh the app in a browser with the dev server running (the what-devtools-mcp Vite plugin connects it), then call again.',
           offlineTools: available.map((t) => t.name),
           toolCount: total,
           ...extras,

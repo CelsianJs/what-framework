@@ -49,7 +49,11 @@ export function createResponder(bridge) {
     };
   }
 
-  const noConnection = () => fail('No browser connected', NO_BROWSER_HINT);
+  // With no bridge listening, no page can ever connect: say why instead.
+  const noConnection = () => {
+    const down = bridge.failure?.();
+    return down ? fail(down.error, `${down.hint} ${OFFLINE_HINT}`) : fail('No browser connected', NO_BROWSER_HINT);
+  };
 
   /**
    * The session a call targets, or a failure answer saying why there is none:
