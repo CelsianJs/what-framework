@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { h, Head } from 'what-core';
 import { loadCompiled } from '../../../test-utils/load-compiled.js';
 import { renderToString, renderToStringWithHead, renderDocument } from '../src/index.js';
+import { ssr } from '../src/ssr-runtime.js';
 
 const compiled = await loadCompiled(`
   import { Head } from 'what-framework';
@@ -164,5 +165,25 @@ describe('Head children that read a value on the server', () => {
     assert.match(head, /<title>T a &amp; &quot;b&quot; x&lt;y<\/title>|<title>T a &amp; "b" x&lt;y<\/title>/);
     assert.match(head, /<meta name="description" content="about a &amp; &quot;b&quot;">/);
     assert.match(head, /<link rel="canonical" href="\/x&lt;y">/);
+  });
+});
+
+// Markup whose head tag holds a value as a bare function part (what ssr()
+// makes of a hole it has no slot for) is read with that value escaped as
+// text, so the tag still parses: `<` would end the title early and `"` would
+// end the attribute.
+describe('Head children whose markup holds a value part', () => {
+  it('a value with <, & and " in a title or an attribute goes to the head, escaped once', () => {
+    const value = () => 'a < b & "c"';
+    const Page = () => h('main', {},
+      h(Head, {},
+        ssr(['<title>', '</title>'], value),
+        ssr(['<meta name="description" content="', '">'], value),
+      ),
+      h('p', {}, 'body'));
+    const { body, head } = renderToStringWithHead(h(Page));
+    assert.equal(body, '<main><p>body</p></main>');
+    assert.match(head, /<title>a &lt; b &amp; (?:&quot;|")c(?:&quot;|")<\/title>/);
+    assert.match(head, /<meta name="description" content="a &lt; b &amp; &quot;c&quot;">/);
   });
 });
