@@ -9,6 +9,9 @@ All notable changes to What Framework will be documented in this file.
 - Keep the compiler's smaller function helper for known What components
   with current Babel versions.
 - Improve the plain and mixed SPA starters' accessibility and form examples.
+- Compile a module with no JSX (one the Vite plugin compiles for its server
+  actions or development names) about 20% faster: the compiler no longer runs
+  its JSX-only passes and call analysis on it. The output is unchanged.
 
 ## [0.15.0] - Unreleased
 
