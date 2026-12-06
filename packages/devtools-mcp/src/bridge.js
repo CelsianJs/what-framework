@@ -447,10 +447,13 @@ export function createBridge({ port = 9229, host = '127.0.0.1', projectRoot = pr
           const known = saved?.root === root && (saved.port === listenPort || saved.controlPort === listenPort)
             && Number.isSafeInteger(saved.pid) && saved.pid > 0;
           const hint = known
-            ? `Discovery lists What MCP PID ${saved.pid} for this project, probably another agent session's what-devtools-mcp. Use that session, stop it if it is stale, or set WHAT_MCP_PORT to two free consecutive ports.`
+            ? `Discovery lists What MCP PID ${saved.pid} for this project. Verify that session and stop it if stale, or set WHAT_MCP_PORT to two free consecutive ports.`
             : 'Stop the process using it, or set WHAT_MCP_PORT to two free consecutive ports.';
           console.error(`[what-devtools-mcp] port ${listenPort} in use. ${hint}`);
-          failure ??= { error: `The devtools bridge could not start: port ${listenPort} is in use`, hint: `${hint} ${PORT_HINT}` };
+          const holder = known
+            ? `Discovery lists What MCP PID ${saved.pid} for this project, probably another agent session's what-devtools-mcp: use that session, or stop it if it is stale.`
+            : 'Another process holds it: stop it if it should not run.';
+          failure ??= { error: `The devtools bridge could not start: port ${listenPort} is in use`, hint: `${holder} To run a bridge beside it: ${PORT_HINT}` };
         } else {
           console.error(`[what-devtools-mcp] bridge port ${listenPort}: ${err.message}`);
           failure ??= { error: `The devtools bridge could not start on port ${listenPort}: ${err.message}`, hint: PORT_HINT };
