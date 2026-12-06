@@ -1126,7 +1126,7 @@ NODE_ENV=production npm start
 \`\`\`
 
 With \`NODE_ENV=production\` the page maps the framework's production modules
-(\`dist/*.min.js\`) and lists every module the client entry imports as
+(\`dist/*.min.js\`, and what-core as a few bundled files) and lists every module the client entry imports as
 \`<link rel="modulepreload">\`, so the browser fetches them all at once.
 \`server.js\` sends static files through \`sendFile()\`: br or gzip for text,
 an ETag with 304 on a repeat visit, and \`Cache-Control: no-cache\` (revalidate
@@ -2064,8 +2064,9 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url));
 // development, the two devtools entries entry-client imports. Each is found
 // the way Node finds it, wherever the package manager put it, and served at
 // /node_modules/<name>/. For production (\`production: true\`) each export
-// maps to the package's production build (dist/*.min.js), and only that
-// build's files are served and published.
+// maps to the package's production build (what-core's dist/buildless/, the
+// others' dist/*.min.js), and only that build's files are served and
+// published.
 export function clientPackages({ dev = false, production = false } = {}) {
   return packagesFrom({ root: ROOT, dev, production });
 }
