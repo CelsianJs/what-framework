@@ -205,3 +205,45 @@ test('choosing the islands template at the prompt scaffolds it and skips the SPA
     await rm(cwd, { recursive: true, force: true });
   }
 });
+
+// Every prompt has a flag: an agent or CI job picks the CSS approach without
+// piping answers to the prompts.
+test('--css picks the SPA styling without a prompt', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'create-what-css-'));
+  try {
+    for (const [name, args, plugin] of [
+      ['tw', ['--yes', '--css=tailwind'], "@tailwindcss/vite"],
+      // Without --yes and without a terminal: no CSS question is asked.
+      ['sx', ['--css', 'stylex'], '@stylexjs/unplugin/vite'],
+    ]) {
+      const result = spawnSync(process.execPath, [createWhat, name, ...args], { cwd, input: 'n\n', encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      assert.doesNotMatch(result.stdout, /CSS approach:/);
+      assert.match(await readFile(join(cwd, name, 'vite.config.js'), 'utf8'), new RegExp(plugin.replace(/[/@]/g, '\\$&')));
+    }
+    const plain = spawnSync(process.execPath, [createWhat, 'plain', '--yes', '--css=none'], { cwd, encoding: 'utf8' });
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.doesNotMatch(await readFile(join(cwd, 'plain', 'package.json'), 'utf8'), /tailwind|stylex/);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('an unknown option, a bad --css value, or --css on another template fails before writing anything', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'create-what-bad-flags-'));
+  try {
+    for (const [args, message] of [
+      [['--templat=islands'], /unknown option --templat=islands/],
+      [['--css=sass'], /unknown CSS approach "sass"/],
+      [['--css'], /--css requires a value/],
+      [['--fullstack', '--css=tailwind'], /--css requires the SPA template/],
+    ]) {
+      const result = spawnSync(process.execPath, [createWhat, 'app', '--yes', ...args], { cwd, encoding: 'utf8' });
+      assert.equal(result.status, 1, args.join(' '));
+      assert.match(result.stderr, message);
+      await assert.rejects(readFile(join(cwd, 'app', 'package.json')), args.join(' '));
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});

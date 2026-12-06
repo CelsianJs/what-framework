@@ -687,7 +687,7 @@ function nativeRoots(babel, programPath, isNative, use) {
       const decl = stmt.node.declarations[0];
       if (!t.isIdentifier(decl.id) || !isCreateRoot(decl.init)) continue;
       const binding = programPath.scope.getBinding(decl.id.name);
-      if (!binding || !binding.constant || binding.referencePaths.length !== 1) continue;
+      if (!binding || binding.constantViolations.length > 0 || binding.referencePaths.length !== 1) continue;
       const member = binding.referencePaths[0].parentPath;
       const call = member.parentPath;
       const render = member.isMemberExpression({ object: binding.referencePaths[0].node }) ? renderOf(call.node) : null;

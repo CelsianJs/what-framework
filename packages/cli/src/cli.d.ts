@@ -63,3 +63,22 @@ export function guarded(listener: RequestListener): (req: any, res: any) => void
  * only its delimiters and `${…}` code.
  */
 export function minifyJS(code: string, templateText?: boolean): string;
+
+/** The options and positional arguments of `argv` for a command, or the usage error. */
+export function parseArgs(command: string, argv: string[]): {
+  options?: Map<string, string | number | boolean>;
+  positionals?: string[];
+  error?: string;
+};
+
+/** Every command with its usage and options, as `what help --json` prints it. */
+export function helpJson(): {
+  version: string;
+  exitCodes: Record<string, string>;
+  commands: Record<string, {
+    summary: string;
+    usage: string;
+    passthrough?: string;
+    options: Record<string, { description: string; value?: string; boolean?: true; default?: string | number }>;
+  }>;
+};

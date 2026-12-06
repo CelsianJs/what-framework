@@ -85,6 +85,42 @@ function sameSecret(a, b) {
 /** The file the bridge writes for the Vite plugin, relative to the project root. */
 export const BRIDGE_FILE = join('node_modules', '.cache', 'what-devtools-mcp', 'bridge.json');
 
+const PORT_HINT = 'Set WHAT_MCP_PORT to the first of two free consecutive ports (WHAT_MCP_PORT=9300 uses 9300 and 9301) in the MCP config\'s env, and pass the same port to the Vite plugin (whatDevTools({ port: 9300 })) if no bridge file is shared.';
+
+function processAlive(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+// A bridge that never started: every query answers "no page", and failure()
+// says why, so the MCP server keeps its offline tools and docs.
+function failedBridge(port, failure) {
+  const ready = Promise.reject(new Error(failure.error));
+  ready.catch(() => {});
+  return {
+    ready,
+    isConnected: () => false,
+    listSessions: () => [],
+    resolveSession: () => ({ problem: 'none', sessions: [] }),
+    request: () => Promise.reject(new Error('The page is not connected')),
+    getEvents: () => ({ events: [], watermark: 0, lostThrough: 0 }),
+    getDiagnostics: () => [],
+    getErrors: () => [],
+    refusals: () => [],
+    boundOrigin: () => null,
+    failure: () => failure,
+    close() {},
+    pairingKey: null,
+    port,
+    controlPort: null,
+  };
+}
+
 /**
  * @param {object} [options]
  * @param {number} [options.port] WebSocket port; the control port is port+1
@@ -93,6 +129,11 @@ export const BRIDGE_FILE = join('node_modules', '.cache', 'what-devtools-mcp', '
  * @param {(err: any) => void} [options.onError]
  */
 export function createBridge({ port = 9229, host = '127.0.0.1', projectRoot = process.cwd(), onError } = {}) {
+  if (!Number.isInteger(port) || port < 1 || port > 65534) {
+    const failure = { error: `The bridge port ${JSON.stringify(port)} is not a port number from 1 to 65534 (the bridge also listens on port+1)`, hint: PORT_HINT };
+    console.error(`[what-devtools-mcp] ${failure.error}. ${failure.hint}`);
+    return failedBridge(port, failure);
+  }
   const root = resolve(projectRoot);
   // The pairing key: proof that a caller can read this project's files, or
   // was given WHAT_MCP_TOKEN. It is never sent to a browser.
@@ -389,6 +430,13 @@ export function createBridge({ port = 9229, host = '127.0.0.1', projectRoot = pr
   const bridgeFile = join(root, BRIDGE_FILE);
   let wroteFile = false;
   let closed = false;
+  /** @type {{ error: string, hint: string } | null} */
+  let failure = null;
+  // The file of another bridge of this project that was running when this one
+  // wrote its own: put back when this one closes, so that bridge's dev server
+  // finds it again.
+  /** @type {{ text: string, pid: number } | null} */
+  let previousFile = null;
 
   function listen(server, listenPort) {
     return new Promise((resolveListen, rejectListen) => {
@@ -403,8 +451,13 @@ export function createBridge({ port = 9229, host = '127.0.0.1', projectRoot = pr
             ? `Discovery lists What MCP PID ${saved.pid} for this project. Verify that session and stop it if stale, or set WHAT_MCP_PORT to two free consecutive ports.`
             : 'Stop the process using it, or set WHAT_MCP_PORT to two free consecutive ports.';
           console.error(`[what-devtools-mcp] port ${listenPort} in use. ${hint}`);
+          const holder = known
+            ? `Discovery lists What MCP PID ${saved.pid} for this project, probably another agent session's what-devtools-mcp: use that session, or stop it if it is stale.`
+            : 'Another process holds it: stop it if it should not run.';
+          failure ??= { error: `The devtools bridge could not start: port ${listenPort} is in use`, hint: `${holder} To run a bridge beside it: ${PORT_HINT}` };
         } else {
           console.error(`[what-devtools-mcp] bridge port ${listenPort}: ${err.message}`);
+          failure ??= { error: `The devtools bridge could not start on port ${listenPort}: ${err.message}`, hint: PORT_HINT };
         }
         onError?.(err);
         rejectListen(err);
@@ -416,6 +469,11 @@ export function createBridge({ port = 9229, host = '127.0.0.1', projectRoot = pr
     if (closed) return;
     try {
       mkdirSync(join(bridgeFile, '..'), { recursive: true });
+      try {
+        const text = readFileSync(bridgeFile, 'utf8');
+        const saved = JSON.parse(text);
+        if (saved?.root === root && saved.pid !== process.pid && processAlive(saved.pid)) previousFile = { text, pid: saved.pid };
+      } catch { /* none, or not readable */ }
       writeFileSync(bridgeFile, JSON.stringify({ port, controlPort, key: pairingKey, root, pid: process.pid }), { mode: 0o600 });
       wroteFile = true;
     } catch {
@@ -525,11 +583,15 @@ export function createBridge({ port = 9229, host = '127.0.0.1', projectRoot = pr
     wss.close();
     httpServer.close();
     httpServer.closeAllConnections();
-    // Remove the pairing file only while it is still this bridge's.
+    // Remove the pairing file only while it is still this bridge's, and give
+    // it back to the bridge it replaced if that one still runs.
     if (!wroteFile) return;
     try {
       const saved = JSON.parse(readFileSync(bridgeFile, 'utf8'));
-      if (saved.pid === process.pid && saved.port === port && saved.key === pairingKey) rmSync(bridgeFile, { force: true });
+      if (saved.pid === process.pid && saved.port === port && saved.key === pairingKey) {
+        if (previousFile && processAlive(previousFile.pid)) writeFileSync(bridgeFile, previousFile.text, { mode: 0o600 });
+        else rmSync(bridgeFile, { force: true });
+      }
     } catch { /* already gone */ }
   }
 
@@ -544,6 +606,8 @@ export function createBridge({ port = 9229, host = '127.0.0.1', projectRoot = pr
     getErrors,
     refusals: () => refusals.filter((r) => Date.now() - r.at < REFUSAL_TTL_MS),
     boundOrigin: () => boundOrigin,
+    /** Why the bridge is not listening ({ error, hint }), or null. */
+    failure: () => failure,
     close,
     pairingKey,
     port,
