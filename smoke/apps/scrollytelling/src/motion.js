@@ -86,7 +86,11 @@ export function trackScroll() {
 
   const update = () => raf('story-scroll', () => {
     const max = document.documentElement.scrollHeight - window.innerHeight;
-    progress(max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0);
+    // scrollY is fractional and scrollHeight is rounded, so the bottom of the
+    // page can sit a fraction of a pixel short of `max` (Firefox 159 does).
+    // Within a pixel of the end is the end.
+    const y = window.scrollY;
+    progress(max > 0 ? (max - y < 1 ? 1 : Math.min(1, Math.max(0, y / max))) : 0);
 
     const line = window.innerHeight * 0.4;
     let current = chapters[0].id;
