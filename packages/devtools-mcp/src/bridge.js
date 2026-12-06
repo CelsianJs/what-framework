@@ -100,7 +100,7 @@ function processAlive(pid) {
 // A bridge that never started: every query answers "no page", and failure()
 // says why, so the MCP server keeps its offline tools and docs.
 function failedBridge(port, failure) {
-  const ready = Promise.reject(Object.assign(new Error(failure.error), { code: 'ERR_BRIDGE_PORT' }));
+  const ready = Promise.reject(new Error(failure.error));
   ready.catch(() => {});
   return {
     ready,
