@@ -272,6 +272,13 @@ export async function handleExtendedCommand(command, args, devtools) {
         return { requested: trimmedPath, router: false, document: true, settled: true, note: 'No client router: the browser loads the URL, and the page that loads connects as a new session.' };
       }
 
+      // Resolved against the address before the navigation: a relative path
+      // ('users/9') read against the address after it named another place.
+      const here = () => window.location.pathname + window.location.search + window.location.hash;
+      const before = here();
+      const target = new URL(trimmedPath, window.location.href);
+      const wanted = target.pathname + target.search + target.hash;
+
       if (replace) history.replaceState(null, '', trimmedPath);
       else history.pushState(null, '', trimmedPath);
       window.dispatchEvent(new PopStateEvent('popstate'));
@@ -283,9 +290,11 @@ export async function handleExtendedCommand(command, args, devtools) {
         await wait(16);
         state = routeState(devtools);
       }
-      const target = new URL(trimmedPath, window.location.href);
-      const arrived = window.location.pathname + window.location.search + window.location.hash === target.pathname + target.search + target.hash;
-      return { requested: trimmedPath, ...state, ...(state.settled && !arrived ? { cancelled: true } : {}) };
+      // Settled elsewhere: back where it started is a guard's refusal, any
+      // other address a redirect (a middleware or guard sent it on).
+      const now = here();
+      const outcome = !state.settled || now === wanted ? {} : now === before && before !== wanted ? { cancelled: true } : { redirected: now };
+      return { requested: trimmedPath, ...state, ...outcome };
     }
 
     // -------------------------------------------------------------------------

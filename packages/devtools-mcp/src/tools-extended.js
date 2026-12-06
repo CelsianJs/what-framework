@@ -351,7 +351,7 @@ export function registerExtendedTools(server, bridge) {
 
   server.tool(
     'what_navigate',
-    'Navigate the app to a path (relative paths and http(s) URLs only) the way back/forward does, so what-router runs its guards, and wait until it has settled (or timeout). Returns browser and router state like what_route, cancelled:true when a guard refused, and since for what_events. A page with no client router loads the URL instead (document:true); the page that loads connects as a new session.',
+    'Navigate the app to a path (relative paths and http(s) URLs only) the way back/forward does, so what-router runs its guards, and wait until it has settled (or timeout). Returns browser and router state like what_route, cancelled:true when a guard refused (the address is back where it was), redirected:<path> when a guard or middleware sent it elsewhere, and since for what_events. A page with no client router loads the URL instead (document:true); the page that loads connects as a new session.',
     {
       path: z.string().describe('Path to navigate to, e.g. "/dashboard"'),
       replace: z.boolean().optional().default(false).describe('replaceState instead of pushState'),
@@ -373,6 +373,7 @@ export function registerExtendedTools(server, bridge) {
           router: data.router,
           settled: data.settled,
           ...(data.cancelled ? { cancelled: true } : {}),
+          ...(typeof data.redirected === 'string' ? { redirected: data.redirected } : {}),
           ...(data.document ? { document: true, hint: data.note } : {}),
           ...(data.settled ? {} : { hint: `The router had not settled after ${wait} ms; call what_route again.` }),
           ...(await actionEvents(bridge, session, since, seq)),
