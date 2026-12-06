@@ -1125,6 +1125,14 @@ PUBLIC_ORIGIN=https://blog.example \\
 NODE_ENV=production npm start
 \`\`\`
 
+With \`NODE_ENV=production\` the page maps the framework's production modules
+(\`dist/*.min.js\`) and lists every module the client entry imports as
+\`<link rel="modulepreload">\`, so the browser fetches them all at once.
+\`server.js\` sends static files through \`sendFile()\`: br or gzip for text,
+an ETag with 304 on a repeat visit, and \`Cache-Control: no-cache\` (revalidate
+each time; the URLs carry no content hash). Development serves the sources
+with \`no-store\`. The HTML itself is never compressed.
+
 Set \`PUBLIC_ORIGIN\` to the site's public origin (several, comma-separated).
 Only its pages are cached: a request naming any other Host is rendered for
 itself, never stored. Development defaults to \`http://localhost:PORT\` and
@@ -1144,7 +1152,8 @@ with an error naming the value. Behind a TLS proxy, have it send
   is a single scale-to-zero Function that renders pages, runs server actions
   and answers the revalidate webhook, using the same \`createHandler()\` as
   \`server.js\`. It has no \`node_modules\`, so the build first writes the page's
-  import map to \`import-map.json\` (gitignored) for it to bundle.
+  import map to \`import-map.json\` and its module preloads to
+  \`module-preloads.json\` (both gitignored) for it to bundle.
 - \`dist/manifest.json\`: one catch-all serverless route, so the deploy fits the
   free tier (static files plus one Function, no dedicated server).
 
