@@ -120,6 +120,21 @@ test('sendFile: HEAD, small and binary files, development caching, other methods
   assert.equal((await get('missing.js')).status, 404);
 });
 
+test('sendFile: text of exactly 1 KB is compressed, one byte less is not', async (t) => {
+  const { dir, get } = await serve(t, { production: true });
+  const kb = 'a'.repeat(1024);
+  await writeFile(join(dir, 'kb.txt'), kb);
+  await writeFile(join(dir, 'under.txt'), kb.slice(1));
+
+  const at = await get('kb.txt', { 'accept-encoding': 'gzip' });
+  assert.equal(at.headers['content-encoding'], 'gzip');
+  assert.equal(gunzipSync(at.body).toString(), kb);
+
+  const under = await get('under.txt', { 'accept-encoding': 'gzip' });
+  assert.equal(under.headers['content-encoding'], undefined);
+  assert.equal(under.body.toString(), kb.slice(1));
+});
+
 test('sendFile: the compression cache is bounded by maxCacheBytes', async (t) => {
   // A file rewritten with the same size and mtime is only noticed when its
   // cache entry is gone. With a bound of 1 byte, serving another file evicts it.
