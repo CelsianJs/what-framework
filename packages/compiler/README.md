@@ -45,8 +45,28 @@ what({
   hydratable: 'auto',         // Client output that hydrate() adopts server markup with (default: 'auto')
   hot: true,                  // Hot replacement in the dev server (default: on in development)
   verbose: false,             // Also print notes on correct code: auto-selector rewrites, <For> (default: false)
+  workers: undefined,         // vite build: false compiles on the main thread, a number sets the pool size (default: up to 8)
 })
 ```
+
+### Compile workers
+
+`vite build` compiles in `node:worker_threads` workers once a build has
+compiled 64 modules on the main thread, so a large app compiles on several
+cores and a small one never starts a worker. The default pool is
+`os.availableParallelism() - 1` workers, at most 8. The output is
+byte-identical to a main-thread build, and errors, warnings and duplicate
+server action IDs report as they do there. The dev server always compiles on
+the main thread.
+
+- `what({ workers: false })` compiles on the main thread.
+- `what({ workers: 6 })` sets the pool size.
+- `WHAT_COMPILER_WORKERS` overrides both: `0` compiles on the main thread, any
+  other whole number sets the pool size.
+
+The workers end with the build, so `vite build` exits as it did before. A
+worker that stops fails the build with an error naming the module it was
+compiling.
 
 ### Hot replacement
 

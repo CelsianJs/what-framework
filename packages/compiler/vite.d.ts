@@ -53,6 +53,13 @@ export interface WhatVitePluginOptions {
    */
   verbose?: boolean;
   /**
+   * `vite build` compiles in worker threads once a build has compiled 64
+   * modules. false compiles on the main thread; a number sets the pool size.
+   * Defaults to `os.availableParallelism() - 1`, at most 8. The environment
+   * variable `WHAT_COMPILER_WORKERS` overrides it (`0` is off).
+   */
+  workers?: boolean | number;
+  /**
    * Compile client JSX so that `hydrate()` adopts server-rendered markup
    * (what-compiler's `hydratable` option). `'auto'`, the default, does when
    * the config says the project renders on the server: `appType: 'custom'`,
