@@ -246,7 +246,7 @@ function rowAttributes(node, path, state) {
   const listPath = fnPath.parentPath;
   if (!listPath || listPath.node !== listCall || listCall.arguments[1] !== mapFn) return null;
   const binding = path.scope.getOwnBinding(item.name);
-  if (!binding || binding.identifier !== item || !binding.constant) return null;
+  if (!binding || binding.identifier !== item || binding.constantViolations.length > 0) return null;
   if (holds(mapFn, (inner) => inner.type === 'Identifier' && inner.name === 'eval')) return null;
   // Every other name the callback binds: its parameters', and what its scope
   // holds.

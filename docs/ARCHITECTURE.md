@@ -54,7 +54,7 @@ Your component function executes a single time and returns real DOM nodes. Every
 |                                                      |
 |  +--------------------------------------------------+ |
 |  |           MCP DevTools Bridge                    | |
-|  |  25 tools: signals, effects, components, DOM,    | |
+|  |  26 tools: signals, effects, components, DOM,    | |
 |  |  cache, errors, dependency graph, diagnostics    | |
 |  +--------------------------------------------------+ |
 |                                                      |
@@ -817,7 +817,7 @@ The bridge:
 1. Receives state snapshots (signals, effects, components) from the browser client
 2. Stamps every event with a sequence number and keeps a bounded log, the page's coded diagnostics and an error log
 3. Forwards commands from the agent to the browser (eval, navigate, set-signal, etc.)
-4. Exposes 25 MCP tools for agents to query and manipulate app state
+4. Exposes 26 MCP tools for agents to query and manipulate app state
 
 See `/docs/MCP-DEVTOOLS.md` for the complete tool reference.
 
@@ -850,7 +850,7 @@ packages/
 +-- server/             SSR, SSG, islands hydration, server actions
 +-- react-compat/       React compatibility layer (see REACT-COMPAT.md for the tested matrix)
 +-- devtools/           In-page instrumentation (__WHAT_DEVTOOLS__) and the DevPanel component
-+-- devtools-mcp/       MCP-based AI debugging bridge (25 tools)
++-- devtools-mcp/       MCP-based AI debugging bridge (26 tools)
 +-- eslint-plugin/      Lint rules for What Framework patterns
 +-- mcp-server/         MCP documentation server (deprecated — see what-devtools-mcp)
 +-- cli/                Development tools (dev, build, preview, generate)

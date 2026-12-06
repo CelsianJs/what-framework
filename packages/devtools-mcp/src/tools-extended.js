@@ -79,8 +79,8 @@ export function registerExtendedTools(server, bridge) {
     'what_dependency_graph',
     'Who reads what: edges are "reads" relations, signal -> computed -> effect (writes are not edges; see what_signal_trace). Focus on one signal (everything that reacts to it, through computeds) or one effect (everything it depends on).',
     {
-      signalId: z.number().optional().describe('Focus on this signal'),
-      effectId: z.number().optional().describe('Focus on this effect or computed'),
+      signalId: z.number().int().optional().describe('Focus on this signal'),
+      effectId: z.number().int().optional().describe('Focus on this effect or computed'),
       direction: z.enum(['downstream', 'upstream', 'both']).optional().default('both')
         .describe('downstream = what reacts to the signal; upstream = what the effect reads (default both)'),
       session: sessionParam(z),
@@ -154,7 +154,7 @@ export function registerExtendedTools(server, bridge) {
     `Read a page value, or run JavaScript in the page. Without --unsafe-eval it answers only these exact reads (no code runs, no page getter is called): ${SAFE_READ_PATHS.join(', ')}. With --unsafe-eval (and window.__WHAT_UNSAFE_EVAL__ in the page) an expression returns its value; statements need return. Prefer the structured tools.`,
     {
       code: z.string().describe('A safe read like "document.title", or (with --unsafe-eval) JavaScript to run'),
-      timeout: z.number().optional().default(5000).describe('Max ms (default 5000, max 30000)'),
+      timeout: z.number().int().min(0).optional().default(5000).describe('Max ms (default 5000, max 30000)'),
       session: sessionParam(z),
     },
     async ({ code, timeout, session: sid }) => {
@@ -188,8 +188,8 @@ export function registerExtendedTools(server, bridge) {
     'what_dom_inspect',
     'The rendered DOM of one component: structured tree and HTML (page text, in «»).',
     {
-      componentId: z.number().describe('Component id (from what_components)'),
-      depth: z.number().optional().default(3).describe('Max DOM depth (default 3)'),
+      componentId: z.number().int().describe('Component id (from what_components)'),
+      depth: z.number().int().min(0).optional().default(3).describe('Max DOM depth (default 3)'),
       session: sessionParam(z),
     },
     async ({ componentId, depth, session: sid }) => ask(sid, 'dom-inspect', { componentId, depth: depth ?? 3 }, {
@@ -257,7 +257,7 @@ export function registerExtendedTools(server, bridge) {
     'Health check in one call: long-running async work, diagnostic codes the app reported, errors, hot effects ranked by runs, the most-subscribed signals, signals nothing reads and effects that read nothing.',
     {
       focus: z.enum(['errors', 'performance', 'reactivity', 'async', 'all']).optional().default('all').describe('Limit the checks (default all)'),
-      threshold: z.number().optional().default(5).describe('Runs above which an effect counts as hot (default 5)'),
+      threshold: z.number().int().min(0).optional().default(5).describe('Runs above which an effect counts as hot (default 5)'),
       pendingMs: z.number().nonnegative().optional().default(5000).describe('Age in ms above which async, transition or Suspense work is flagged'),
       session: sessionParam(z),
     },
@@ -351,11 +351,11 @@ export function registerExtendedTools(server, bridge) {
 
   server.tool(
     'what_navigate',
-    'Navigate the app to a path (relative paths and http(s) URLs only) the way back/forward does, so what-router runs its guards, and wait until it has settled (or timeout). Returns browser and router state like what_route, cancelled:true when a guard refused, and since for what_events. A page with no client router loads the URL instead (document:true); the page that loads connects as a new session.',
+    'Navigate the app to a path (relative paths and http(s) URLs only) the way back/forward does, so what-router runs its guards, and wait until it has settled (or timeout). Returns browser and router state like what_route, cancelled:true when a guard refused (the address is back where it was), redirected:<path> when a guard or middleware sent it elsewhere, and since for what_events. A page with no client router loads the URL instead (document:true); the page that loads connects as a new session.',
     {
       path: z.string().describe('Path to navigate to, e.g. "/dashboard"'),
       replace: z.boolean().optional().default(false).describe('replaceState instead of pushState'),
-      timeout: z.number().optional().default(3000).describe('Max ms to wait for the router to settle (default 3000, max 10000)'),
+      timeout: z.number().int().min(0).optional().default(3000).describe('Max ms to wait for the router to settle (default 3000, max 10000)'),
       session: sessionParam(z),
     },
     async ({ path, replace, timeout, session: sid }) => {
@@ -373,6 +373,7 @@ export function registerExtendedTools(server, bridge) {
           router: data.router,
           settled: data.settled,
           ...(data.cancelled ? { cancelled: true } : {}),
+          ...(typeof data.redirected === 'string' ? { redirected: data.redirected } : {}),
           ...(data.document ? { document: true, hint: data.note } : {}),
           ...(data.settled ? {} : { hint: `The router had not settled after ${wait} ms; call what_route again.` }),
           ...(await actionEvents(bridge, session, since, seq)),
@@ -389,9 +390,9 @@ export function registerExtendedTools(server, bridge) {
     'what_explain',
     'Everything about one component: its signals with values, async status, its effects with what they read, run counts and last cause, its rendered DOM, and diagnostics or errors that name it. Ids change on remount; re-query what_components after writes that may remount.',
     {
-      componentId: z.number().describe('Component id (from what_components)'),
+      componentId: z.number().int().describe('Component id (from what_components)'),
       includeDOM: z.boolean().optional().default(true).describe('Include rendered HTML (default true)'),
-      domDepth: z.number().optional().default(2).describe('DOM depth if included (default 2)'),
+      domDepth: z.number().int().min(0).optional().default(2).describe('DOM depth if included (default 2)'),
       session: sessionParam(z),
     },
     async ({ componentId, includeDOM, domDepth, session: sid }) => withState(sid, async ({ session, state, seq }) => {
@@ -455,8 +456,8 @@ export function registerExtendedTools(server, bridge) {
     'what_signal_trace',
     'Recent writes to one signal, oldest first: value before and after, the effect that wrote it (by; absent for a write from an event handler or what_set_signal), and the effects that re-ran because of it (ran). Plus every reader with its run count. From the session\'s event log.',
     {
-      signalId: z.number().describe('Signal id (from what_signals)'),
-      limit: z.number().optional().default(5).describe('Writes to show (default 5, max 20)'),
+      signalId: z.number().int().describe('Signal id (from what_signals)'),
+      limit: z.number().int().min(1).optional().default(5).describe('Writes to show (default 5, max 20)'),
       session: sessionParam(z),
     },
     async ({ signalId, limit, session: sid }) => withState(sid, async ({ session, state, seq }) => {
@@ -505,7 +506,7 @@ export function registerExtendedTools(server, bridge) {
     'what_look',
     'A component\'s visual facts without an image: bounding box, layout, key computed styles, text, child element counts, accessibility. About 300-500 tokens; use before what_screenshot.',
     {
-      componentId: z.number().describe('Component id (from what_components)'),
+      componentId: z.number().int().describe('Component id (from what_components)'),
       session: sessionParam(z),
     },
     async ({ componentId, session: sid }) => ask(sid, 'visual-inspect', { componentId }, {
@@ -537,7 +538,7 @@ export function registerExtendedTools(server, bridge) {
     'what_page_map',
     'Map of the visible page without an image: landmarks, interactive elements, headings and What component boundaries with positions.',
     {
-      maxElements: z.number().optional().default(200).describe('Max elements (default 200)'),
+      maxElements: z.number().int().min(1).optional().default(200).describe('Max elements in total, split evenly across landmarks, interactive elements, headings and components (default 200)'),
       session: sessionParam(z),
     },
     async ({ maxElements, session: sid }) => ask(sid, 'page-map', { maxElements: maxElements || 200 }, {
@@ -561,9 +562,9 @@ export function registerExtendedTools(server, bridge) {
     'what_screenshot',
     'Image of one component, cropped to its bounding box (5-20 KB). Use what_look first; it is cheaper and usually enough.',
     {
-      componentId: z.number().describe('Component id (from what_components)'),
-      maxWidth: z.number().optional().default(400).describe('Max width in px (default 400)'),
-      quality: z.number().optional().default(0.7).describe('JPEG quality 0.1-1.0 (default 0.7)'),
+      componentId: z.number().int().describe('Component id (from what_components)'),
+      maxWidth: z.number().int().min(16).optional().default(400).describe('Max width in px (default 400)'),
+      quality: z.number().min(0.1).max(1).optional().default(0.7).describe('JPEG quality 0.1-1.0 (default 0.7)'),
       format: z.enum(['jpeg', 'png']).optional().default('jpeg').describe('Image format (default jpeg)'),
       session: sessionParam(z),
     },
