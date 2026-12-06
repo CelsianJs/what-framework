@@ -63,6 +63,7 @@
     "smoke:workspace-apps": "node smoke/workspace-apps.mjs",
     "smoke:app-budgets": "node smoke/workspace-apps.mjs --budgets",
     "smoke:scaffold": "node scripts/smoke-scaffold.mjs",
+    "smoke:fresh-install": "node scripts/smoke-fresh-install.mjs",
     "smoke:apps": "node smoke/run.mjs",
     "smoke:apps:npm": "node smoke/run.mjs --source=npm",
     "smoke:clean": "node smoke/clean.mjs --kill",
