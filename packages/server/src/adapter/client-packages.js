@@ -78,7 +78,7 @@ function clientPackage(root, name, from, subpaths, conditions) {
     const file = browserFile(target, conditions);
     if (!file) continue;
     imports.push([name + subpath.slice(1), url + file.slice(2)]);
-    tops.add(file.slice(2).split('/')[0]);
+    tops.add(file.startsWith(BUILDLESS_DIR) ? BUILDLESS_DIR.slice(2, -1) : file.slice(2).split('/')[0]);
   }
   /** @type {[string, string][]} */
   const scope = [];
@@ -94,17 +94,22 @@ function clientPackage(root, name, from, subpaths, conditions) {
 
 // The production build's files under a directory, each as its own entry
 // (a URL with no trailing '/' names one file): its *.min.js, which import only
-// each other.
+// each other, or under dist/buildless/ every .js file (the entries and the
+// core.js they share).
 /** @param {{ url: string, dir: string }} at */
 function productionFiles({ url, dir }) {
+  const buildless = url.endsWith(BUILDLESS_DIR.slice(1));
   const files = [];
   const pending = [''];
   while (pending.length > 0) {
     const at = /** @type {string} */ (pending.pop());
     for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
       const path = at + entry.name;
-      if (entry.isDirectory()) pending.push(path + '/');
-      else if (entry.name.endsWith('.min.js')) files.push({ url: url + path, dir: join(dir, path) });
+      if (entry.isDirectory()) {
+        if (buildless || path !== BUILDLESS_DIR.slice(7, -1)) pending.push(path + '/');
+      } else if (buildless ? entry.name.endsWith('.js') : entry.name.endsWith('.min.js')) {
+        files.push({ url: url + path, dir: join(dir, path) });
+      }
     }
   }
   return files;
@@ -112,15 +117,25 @@ function productionFiles({ url, dir }) {
 
 // The file a browser import of an export resolves to: its `browser`, `import`
 // or `default` condition, whichever the package lists first; for production,
-// its `production` build. `node` is the server's. An import with no production
-// build (what-core's `#env`, which the production build does not import) is
-// not mapped for production.
+// its `buildless` build (what-core's entries bundled over one shared core.js,
+// a few requests instead of one per module), else its `production` build.
+// `node` is the server's. An import with no production build (what-core's
+// `#env`, which the production build does not import) is not mapped for
+// production.
 const BROWSER_CONDITIONS = new Set(['browser', 'import', 'default']);
-const PRODUCTION_CONDITIONS = new Set(['production']);
+const PRODUCTION_CONDITIONS = new Set(['buildless', 'production']);
+const BUILDLESS_DIR = './dist/buildless/';
 
 /** @param {any} target @param {Set<string>} conditions @returns {string | null} */
 function browserFile(target, conditions) {
   if (typeof target === 'string') return conditions === PRODUCTION_CONDITIONS ? null : target;
+  if (conditions === PRODUCTION_CONDITIONS) {
+    for (const condition of conditions) {
+      const file = condition in target ? browserFile(target[condition], BROWSER_CONDITIONS) : null;
+      if (file) return file;
+    }
+    return null;
+  }
   for (const [condition, value] of Object.entries(target)) {
     const file = conditions.has(condition) ? browserFile(value, BROWSER_CONDITIONS) : null;
     if (file) return file;

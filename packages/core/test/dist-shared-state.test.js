@@ -77,11 +77,13 @@ function assertShared(result) {
   assert.deepEqual(result.registered, ['probe-root', 'probe-subpath']);
 }
 
+// what-core's buildless tier (dist/buildless/) is the exception by design:
+// one core.js that every entry re-exports from (buildless-tier.test.js).
 describe('dist: one file per source module', { skip: NEEDS_DIST }, () => {
   it('builds every dist file from exactly one source module', () => {
     for (const name of packages) {
       const dist = join(repo, 'packages', name, 'dist');
-      for (const map of filesUnder(dist).filter((file) => file.endsWith('.js.map'))) {
+      for (const map of filesUnder(dist).filter((file) => file.endsWith('.js.map') && !relative(dist, file).startsWith('buildless/'))) {
         const { sources } = JSON.parse(readFileSync(map, 'utf8'));
         assert.equal(sources.length, 1, `${relative(repo, map)} inlines ${sources.join(', ')}`);
       }

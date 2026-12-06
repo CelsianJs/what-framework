@@ -739,8 +739,8 @@ import { resolveStaticFile } from './static-files.js'; // your allowlist: a URL 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const isProd = process.env.NODE_ENV === 'production';
 // Every subpath what-framework, what-core, what-router and what-server
-// export, at /node_modules/<name>/: production builds (dist/*.min.js) in
-// production, sources in development.
+// export, at /node_modules/<name>/: production builds in production (see
+// below), sources in development.
 const importMap = importMapFor(clientPackages({ root: ROOT, production: isProd }));
 // <link rel="modulepreload"> for the entry's static import graph. Only URLs
 // your own static file check accepts are listed. They go after the map, and
@@ -759,6 +759,17 @@ export function serveStatic(req, res) {
   return true;
 }
 ```
+
+In production each export maps to its package's production build. For
+what-core that is its buildless tier, `dist/buildless/` (the `buildless`
+export condition): every browser entry re-exports from one shared `core.js`,
+so a page loads the what-core entries it imports plus `core.js`, one module
+instance, instead of one `dist/*.min.js` per source module (about 30). Every
+what-core export has a buildless file, so no page loads the tier and the
+per-module build together. The other packages map to their `dist/*.min.js`.
+`clientPackages()` lists
+exactly those files as served, which is what a static allowlist or a deploy
+should publish.
 
 `sendFile(req, res, file, options)` answers GET and HEAD. Text (JS, CSS,
 JSON, SVG, HTML, plain text) of 1 KB to 4 MB goes out br or gzip as

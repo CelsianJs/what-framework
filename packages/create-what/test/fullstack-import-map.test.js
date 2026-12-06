@@ -175,9 +175,9 @@ test('fullstack import map: packages a package manager did not hoist are found, 
   const { child, base } = await boot(appDir, { env: { NODE_ENV: 'production', WHAT_REVALIDATE_SECRET: 'import-map-test' } });
   try {
     const map = await pageImportMap(base);
-    assert.equal(map.imports['what-core'], '/node_modules/what-core/dist/index.min.js', 'production maps the production build');
+    assert.equal(map.imports['what-core'], '/node_modules/what-core/dist/buildless/index.js', 'production maps the buildless tier');
     const served = await (await fetch(base + map.imports['what-core'])).text();
-    assert.equal(served, readFileSync(join(store, 'what-core', 'dist', 'index.min.js'), 'utf8'), 'served from next to what-framework');
+    assert.equal(served, readFileSync(join(store, 'what-core', 'dist', 'buildless', 'index.js'), 'utf8'), 'served from next to what-framework');
     await loadThroughMap(base, map);
   } finally {
     await stop(child);
