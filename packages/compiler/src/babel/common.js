@@ -1045,7 +1045,10 @@ function returnsProp(fnPath) {
 function containsJsx(fn) {
   let found = false;
   t.traverseFast(fn.body, (node) => {
-    if (node.type === 'JSXElement' || node.type === 'JSXFragment') found = true;
+    if (node.type === 'JSXElement' || node.type === 'JSXFragment') {
+      found = true;
+      return t.traverseFast.stop;
+    }
   });
   return found;
 }
@@ -2324,6 +2327,10 @@ function snapshotValue(value, keys, readGetter, depth, budget) {
 // which no write to the store changes. Reported once per component, for a
 // read in its body or its JSX (a call, `auth.login()`, throws by itself).
 function warnStoreHookRead(fnPath, state) {
+  // Only a binding of an import of createStore can make such a hook.
+  state.importsCreateStore ??= fnPath.scope.getProgramParent().path.node.body.some((stmt) => t.isImportDeclaration(stmt)
+    && stmt.specifiers.some((spec) => t.isImportSpecifier(spec) && (t.isIdentifier(spec.imported) ? spec.imported.name : spec.imported.value) === 'createStore'));
+  if (!state.importsCreateStore) return;
   /** @type {any} */
   let found = null;
   fnPath.traverse({

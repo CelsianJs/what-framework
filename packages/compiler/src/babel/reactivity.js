@@ -1883,7 +1883,11 @@ function readsThrough(start) {
 // what it reaches), so a module with no JSX, which the plugin still compiles
 // for its server actions and development names, passes `callPaths` null: the
 // records of the module before it are let go of, and nothing is read.
-export function resolveCallees(program, callPaths, importedIds) {
+//
+// `onJsxElement` is called for each JSX element as the walk enters it, before
+// the names in it are recorded, for a rewrite of the element's own children
+// that has to come before them (the plugin's spreadChildren).
+export function resolveCallees(program, callPaths, importedIds, onJsxElement) {
   references = new WeakMap();
   functionPaths = new WeakMap();
   declaratorPaths = new WeakMap();
@@ -1900,6 +1904,9 @@ export function resolveCallees(program, callPaths, importedIds) {
     },
     VariableDeclarator(path) {
       declaratorPaths.set(path.node, path);
+    },
+    JSXElement(path) {
+      onJsxElement(path);
     },
   });
   scopeNamesCache = new WeakMap();
