@@ -67,12 +67,13 @@ All notable changes to What Framework will be documented in this file.
 - Compile a module with no JSX (one the Vite plugin compiles for its server
   actions or development names) about 20% faster: the compiler no longer runs
   its JSX-only passes and call analysis on it. The output is unchanged.
-- Compile a JSX module about 10% faster through the Vite plugin, in
-  `vite build` and in development. The compiler walks each file fewer times
-  before it lowers the JSX (one scan instead of two, passes that only visit
-  JSX skip subtrees without it), and the plugin tells Babel a module has no
-  input source map when its text never spells `sourceMappingURL`, which
-  saves Babel two walks of the file. The output is byte-identical; a module
+- The compiler walks each JSX module fewer times before it lowers the JSX:
+  one scan instead of two, and passes that only visit JSX skip subtrees
+  without it. The Vite plugin also tells Babel a module has no input source
+  map when its text never spells `sourceMappingURL`, which saves Babel two
+  walks of the file. Together they halve the syntax tree nodes visited per
+  compile. Build and hot reload times do not change measurably, because the
+  walks removed were the cheap ones. The output is byte-identical; a module
   with an inline source map still has it composed.
 - Reconcile a keyed list after a single row moves (a drag-and-drop reorder)
   reading each key in the moved range once instead of three times: the rows
