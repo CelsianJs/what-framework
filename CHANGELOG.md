@@ -6,6 +6,10 @@ All notable changes to What Framework will be documented in this file.
 
 ### Fixed
 
+- A `vite build` with compile workers no longer hides an unexpected error in
+  the pooled path behind an inline recompile. Only a duplicate server action
+  id is compiled again on the main thread, as documented; anything else is
+  thrown.
 - what-compiler works with Babel 7.29.17 and later. That Babel reports every
   import as a binding that can change, and the compiler read the flag to ask
   whether a binding is reassigned. With a fresh install the auto-selector
@@ -62,6 +66,13 @@ All notable changes to What Framework will be documented in this file.
 - Compile a module with no JSX (one the Vite plugin compiles for its server
   actions or development names) about 20% faster: the compiler no longer runs
   its JSX-only passes and call analysis on it. The output is unchanged.
+- Compile a JSX module about 10% faster through the Vite plugin, in
+  `vite build` and in development. The compiler walks each file fewer times
+  before it lowers the JSX (one scan instead of two, passes that only visit
+  JSX skip subtrees without it), and the plugin tells Babel a module has no
+  input source map when its text never spells `sourceMappingURL`, which
+  saves Babel two walks of the file. The output is byte-identical; a module
+  with an inline source map still has it composed.
 - Reconcile a keyed list after a single row moves (a drag-and-drop reorder)
   reading each key in the moved range once instead of three times: the rows
   the move shifts hold the same items, so their keys are not read. A key that
