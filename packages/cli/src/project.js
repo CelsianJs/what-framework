@@ -152,6 +152,8 @@ function mcpServers(root) {
   return found;
 }
 
+// The same check as what-devtools-mcp's bridge.js. The CLI does not depend on
+// that package, and what-core is no place for a process helper.
 function processAlive(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {

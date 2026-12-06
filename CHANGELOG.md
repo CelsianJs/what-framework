@@ -103,6 +103,9 @@ All notable changes to What Framework will be documented in this file.
 
 ### CLI and agent tooling
 
+- The `what dev` reload client no longer polls `/__what_hmr` every 2 s while
+  its socket is down: the dev server never answered that path, so the poll
+  failed each time and the error was swallowed.
 - `what_docs` and the missing-import check in `what_lint` read
   `what-framework/actions` too, and give it first for the server action APIs
   (`action`, `revalidatePath`, `<Form>`): `revalidatePath` named only

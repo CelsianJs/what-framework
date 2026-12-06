@@ -313,6 +313,46 @@ test('what dev starts no MCP server of its own, even with what-devtools-mcp inst
   }
 });
 
+test('what dev pushes a saved file to the HMR socket, and a close frame ends the socket', async () => {
+  const cwd = tempDir('what-cli-hmr-');
+  try {
+    write(cwd, { 'src/index.html': '<!doctype html><title>x</title>\n', 'src/app.js': 'export const a = 1;\n' });
+    const free = await busyPort();
+    free.server.close();
+    await new Promise((r) => free.server.once('close', r));
+    const { child, done } = start(['dev', '--port', String(free.port), '--host', '127.0.0.1'], cwd, /Local:/);
+    try {
+      assert.equal((await done).exited, false);
+      const { request } = await import('node:http');
+      const socket = await new Promise((resolveSocket, rejectSocket) => {
+        const req = request({
+          host: '127.0.0.1', port: free.port, path: '/',
+          headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==' },
+        });
+        req.on('upgrade', (_res, upgraded) => resolveSocket(upgraded));
+        req.on('error', rejectSocket);
+        req.end();
+      });
+      const frame = new Promise((resolveFrame) => socket.once('data', resolveFrame));
+      await new Promise((r) => setTimeout(r, 300));
+      writeFileSync(join(cwd, 'src/app.js'), 'export const a = 2;\n');
+      const data = await frame;
+      assert.equal(data[0], 0x81, 'one unmasked text frame');
+      const message = JSON.parse(data.subarray(2, 2 + (data[1] & 0x7f)).toString('utf8'));
+      assert.equal(message.type, 'update');
+      assert.deepEqual(message.files, [join('src', 'app.js')]);
+
+      const ended = new Promise((resolveEnd) => socket.once('close', resolveEnd));
+      socket.write(Buffer.from([0x88, 0x80, 1, 2, 3, 4]));
+      await ended;
+    } finally {
+      child.kill();
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 describe('--json', () => {
   test('what build --json prints one JSON summary on stdout and progress on stderr', () => {
     const cwd = tempDir('what-cli-json-');
