@@ -14,13 +14,8 @@ All notable changes to What Framework will be documented in this file.
   the move shifts hold the same items, so their keys are not read. A key that
   builds a string (`key={`${a}-${b}`}`) makes such a move about 40% faster.
 
-## [0.15.1] - Unreleased
+### CLI and agent tooling
 
-- Recompile mixed What and React importers when a component changes runtime,
-  including changes reached through JavaScript or TypeScript hooks and barrels.
-- Keep the compiler's smaller function helper for known What components
-  with current Babel versions.
-- Improve the plain and mixed SPA starters' accessibility and form examples.
 - what-devtools-mcp: add `what_docs` (offline, the 26th tool): the import
   line for any What export, read from the installed packages, and the
   best-matching sections of the what://docs guides, for clients that cannot
@@ -63,6 +58,14 @@ All notable changes to What Framework will be documented in this file.
   `dist/` with no page) and name its own npm script. `what preview` listens
   on `--host` (default localhost) as its help said; it listened on every
   interface.
+
+## [0.15.1] - Unreleased
+
+- Recompile mixed What and React importers when a component changes runtime,
+  including changes reached through JavaScript or TypeScript hooks and barrels.
+- Keep the compiler's smaller function helper for known What components
+  with current Babel versions.
+- Improve the plain and mixed SPA starters' accessibility and form examples.
 
 ## [0.15.0] - Unreleased
 
