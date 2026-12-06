@@ -89,6 +89,34 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @param {any} [devtools] - window.__WHAT_DEVTOOLS__
  * @returns {Promise<Record<string, any>|null>} Result object, or null if command not handled
  */
+// The first opaque background color at or behind `el` (white if none): what
+// a screenshot of `el` shows through its transparent parts.
+function backgroundBehind(el) {
+  for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+    const color = window.getComputedStyle(node).backgroundColor;
+    const alpha = /^rgba\([^)]*,\s*([\d.]+)\)$/.exec(color);
+    if (color && color !== 'transparent' && (!alpha || Number(alpha[1]) > 0)) return color;
+  }
+  return '#ffffff';
+}
+
+// The top margin of `el`'s first descendants that collapses through `el`'s
+// top edge: block boxes with no top border or padding, that start no block
+// formatting context, and with no text before their first element child.
+function collapsedTopMargin(el) {
+  let margin = 0;
+  for (let node = el; node; node = node.firstElementChild) {
+    const cs = window.getComputedStyle(node);
+    if (node !== el) margin = Math.max(margin, parseFloat(cs.marginTop) || 0);
+    const contains = parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.paddingTop) > 0
+      || cs.display !== 'block' || cs.overflow !== 'visible' || cs.position === 'absolute' || cs.position === 'fixed' || cs.float !== 'none';
+    if (contains) break;
+    const first = node.firstChild;
+    if (first && first.nodeType === 3 && first.textContent.trim()) break;
+  }
+  return margin;
+}
+
 export async function handleExtendedCommand(command, args, devtools) {
   args = args || /** @type {Record<string, any>} */ ({});
   switch (command) {
@@ -522,6 +550,12 @@ export async function handleExtendedCommand(command, args, devtools) {
         // Reset position so it renders at 0,0 inside the SVG
         clone.style.position = 'static';
         clone.style.margin = '0';
+        // On the page a first child's top margin collapses through the
+        // component to above its box; inside the image it would push the
+        // content down and clip the bottom. A negative top margin as large
+        // collapses with it to zero.
+        const collapsed = collapsedTopMargin(el);
+        if (collapsed > 0) clone.style.marginTop = `-${collapsed}px`;
 
         // Serialize to SVG foreignObject
         const serialized = new XMLSerializer().serializeToString(clone);
@@ -558,10 +592,14 @@ export async function handleExtendedCommand(command, args, devtools) {
           img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgData)}`;
         });
 
+        // The page's background shows through a transparent component: paint
+        // it first, or JPEG (which has no alpha) encodes those pixels black.
+        ctx.fillStyle = backgroundBehind(el);
+        ctx.fillRect(0, 0, svgWidth, svgHeight);
         ctx.drawImage(img, 0, 0);
 
         // Export to base64
-        const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
+        let mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
         let dataUrl = canvas.toDataURL(mimeType, format === 'png' ? undefined : quality);
         let base64 = dataUrl.split(',')[1];
         let sizeBytes = Math.ceil(base64.length * 3 / 4);
@@ -581,6 +619,8 @@ export async function handleExtendedCommand(command, args, devtools) {
           dataUrl = smallCanvas.toDataURL('image/jpeg', 0.3);
           base64 = dataUrl.split(',')[1];
           sizeBytes = Math.ceil(base64.length * 3 / 4);
+          // Reduced to a JPEG: label it as one, whatever was asked for.
+          mimeType = 'image/jpeg';
         }
         if (sizeBytes > 102400) {
           return { error: 'Screenshot exceeds 100KB even after reduction. Use what_look for text-based visual info instead.' };
@@ -588,7 +628,7 @@ export async function handleExtendedCommand(command, args, devtools) {
 
         return {
           base64,
-          format: format === 'png' ? 'png' : 'jpeg',
+          format: mimeType === 'image/png' ? 'png' : 'jpeg',
           mimeType,
           width: Math.round(svgWidth * scale),
           height: Math.round(svgHeight * scale),
