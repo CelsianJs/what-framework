@@ -51,14 +51,13 @@ All notable changes to What Framework will be documented in this file.
   every renderer and the client) allows a string without a colon at once
   instead of normalizing and splitting it, and a component given h()'s
   shared empty props (every compiled `<>...</>`) gets its props without
-  V8's slow object copy. Indicative, one pinned core, 5 interleaved pairs,
-  not yet confirmed under the benchmark lock, renders per second with
-  `renderToString` (`renderToHydratableString` in brackets): a compiled
-  120-deep component tree 748 to 934 (790 to 892), a compiled 60-article
-  blog 4,706 to 5,482 (3,973 to 4,429), the same blog as h() calls 3,618 to
-  4,116 (3,374 to 3,864), a compiled 60-card catalogue page 6,109 to 6,771
-  (5,363 to 5,737). An 800-row table and the h() deep tree are unchanged,
-  and streaming is unchanged or slightly faster.
+  V8's slow object copy. Measured on one pinned core, 5 interleaved rounds,
+  renders per second with `renderToString` (`renderToHydratableString` in
+  brackets): a compiled 60-article blog 1.14 times as many (1.12), a
+  compiled 120-deep component tree 1.12 (1.10), a compiled 60-card catalogue
+  page 1.09 (1.04), the blog as h() calls 1.25 (1.01). An 800-row table, the
+  h() deep tree and streaming are unchanged within the run-to-run spread of
+  about 7%.
 
 - `sendFile()` compresses on libuv's thread pool instead of the request
   path. The first br request for a large text file ran `brotliCompressSync`
