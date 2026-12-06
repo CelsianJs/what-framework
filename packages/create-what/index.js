@@ -2702,10 +2702,11 @@ function App() {
 \`\`\`
 `
         : `Components run ONCE. This is the SPA template: Vite + \`what-compiler\` compile JSX into
-fine-grained DOM operations, so write JSX and use \`() => ...\` for reactive text.
+fine-grained DOM operations. An expression that reads state by calling it stays live, because
+the compiler wraps it: \`{count()}\` updates by itself, with no \`() =>\` around it.
 
 \`\`\`jsx
-<p>{() => \`Count: \${count()}\`}</p>
+<p>Count: {count()}</p>
 \`\`\`
 `;
 

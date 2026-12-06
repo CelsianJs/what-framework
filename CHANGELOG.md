@@ -21,6 +21,26 @@ All notable changes to What Framework will be documented in this file.
 - Keep the compiler's smaller function helper for known What components
   with current Babel versions.
 - Improve the plain and mixed SPA starters' accessibility and form examples.
+- what-devtools-mcp: add `what_docs` (offline, the 26th tool): the import
+  line for any What export, read from the installed packages, and the
+  best-matching sections of the what://docs guides, for clients that cannot
+  read MCP resources. Every tool now carries MCP annotations (a title,
+  `readOnlyHint`, `destructiveHint`, `openWorldHint`), so a client can run
+  the read-only ones in parallel without asking.
+- what-devtools-mcp: `what_lint` names each What export used without an
+  import (`MISSING_IMPORT`, with the import line), and code ESLint cannot
+  parse (TypeScript without a project config) is a `NOT_LINTED` error
+  instead of an answer with no issues. Without a project config the
+  snippet is linted under its `filePath`. `what_scaffold` refuses a
+  reserved word as a signal or prop name, and takes a store name with or
+  without `use`.
+- what-devtools-mcp: a server whose bridge port is taken (two agent
+  sessions in one project) stays up with its offline tools and docs, and
+  says which PID holds the port; it used to exit, and the client saw only
+  "Connection closed". `what_screenshot`'s JPEG is no longer black where
+  the component is transparent. `what_navigate` reports `redirected` for a
+  guard or middleware redirect, and no longer reports a relative path that
+  arrived as `cancelled`.
 - create-what: `--css=<none|tailwind|stylex>` picks the SPA styling without
   a prompt, so every prompt now has a flag. An unknown option is an error
   (a typo such as `--templat=islands` scaffolded the default SPA).
