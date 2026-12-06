@@ -31,6 +31,8 @@ import {
   _cssNames,
 } from 'what-core/internal/markup-rules';
 import { isVNode, _symbolChild, _thrownMessage, __DEV__ } from 'what-core/internal';
+// eslint-disable-next-line what/no-h-in-user-code -- framework code: reads h()'s shared empty props (NO_PROPS)
+import { h } from 'what-core';
 import { isHtml, rowKeys } from './compiled.js';
 
 // <ErrorBoundary> and <Suspense> are not elements. They return vnodes carrying
@@ -113,14 +115,24 @@ const SERVER_SKIPPED_TAGS = new Set(['__portal']);
 const OWN_PROPS = [];
 const NO_CHILDREN = [];
 
+// The props h() gives a vnode made with none (`h(Fragment, null, child)`,
+// compiled `<>...</>`): one shared empty object without a prototype. V8
+// copies such an object by its slow path, so a component given it gets a
+// fresh object of its own without copying it. Should h() ever stop sharing
+// one, nothing matches and every props object is copied as before.
+// eslint-disable-next-line what/no-h-in-user-code -- see the import of h
+const NO_PROPS = h('i', null).props;
+
 function _componentProps(vnode) {
   const children = vnode.children;
   if (children === OWN_PROPS) {
     vnode.children = NO_CHILDREN;
     return vnode.props;
   }
-  if (!children || children.length === 0) return { ...vnode.props };
-  return { ...vnode.props, children: children.length === 1 ? children[0] : children };
+  const props = vnode.props;
+  if (!children || children.length === 0) return props === NO_PROPS ? {} : { ...props };
+  const child = children.length === 1 ? children[0] : children;
+  return props === NO_PROPS ? { children: child } : { ...props, children: child };
 }
 
 function _boundaryFallback(vnode, error) {
