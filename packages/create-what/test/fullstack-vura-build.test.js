@@ -64,13 +64,16 @@ test('fullstack scaffold declares the Vura build', async () => {
     assert.doesNotMatch(server, /new Set\(\['\/src\/entry-client\.js'/, 'server.js no longer hard-codes its own list');
 
     // The Function reuses server.js's handler instead of re-wiring SSR + ISR,
-    // with the import map build.js derived (it has no node_modules to read).
+    // with the import map and preloads build.js derived (it has no
+    // node_modules to read).
     assert.match(fn, /import \{ createHandler \} from '\.\/server\.js'/);
     assert.match(fn, /import importMap from '\.\/import-map\.json'/);
-    assert.match(fn, /createVuraHandler\(createHandler\(\{ importMap \}\)\)/);
+    assert.match(fn, /import preloads from '\.\/module-preloads\.json'/);
+    assert.match(fn, /createVuraHandler\(createHandler\(\{ importMap, preloads \}\)\)/);
     assert.match(build, /buildVuraOutput/);
     assert.match(build, /writeFileSync\(join\(projectRoot, 'import-map\.json'\)/);
     assert.match(await read('.gitignore'), /^import-map\.json$/m, 'the generated map is not committed');
+    assert.match(await read('.gitignore'), /^module-preloads\.json$/m, 'nor the generated preloads');
 
     assert.doesNotMatch(config, /`what build` \/ `what start` read this to pick a\s+\/\/ deploy adapter/, 'the false claim is gone');
     assert.match(config, /npm run build/);
@@ -139,6 +142,12 @@ test('fullstack scaffold `npm run build` writes Vura output that runs with no no
       assert.ok(existsSync(join(s, url)), `${specifier} -> dist/static${url} is published`);
     }
     assert.equal(Object.keys(imports).some((k) => k.startsWith('what-devtools')), false, 'the production map has no devtools');
+    // The preloads name published files only, the framework's production
+    // build and the app's own pages among them.
+    const preloads = JSON.parse(await readFile(join(appDir, 'module-preloads.json'), 'utf8'));
+    assert.ok(preloads.includes('/node_modules/what-core/dist/index.min.js'), JSON.stringify(preloads));
+    assert.ok(preloads.some((url) => url.startsWith('/src/pages/')), JSON.stringify(preloads));
+    for (const url of preloads) assert.ok(existsSync(join(s, url)), `preload ${url} -> dist/static${url} is published`);
 
     // Run the Function the way the platform does: dist/ alone, NODE_ENV=production,
     // no WHAT_REVALIDATE_SECRET, behind the edge's forwarded headers.
@@ -160,8 +169,10 @@ test('fullstack scaffold `npm run build` writes Vura output that runs with no no
           method: 'POST', headers: { ...edge, 'content-type': 'application/json' }, body: '{"paths":["/"]}',
         }), env);
         const importMap = JSON.parse(html.match(/<script type="importmap">(.*?)<\\/script>/)[1]);
+        const preloads = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]);
+        const mapBeforePreloads = html.indexOf('<script type="importmap">') < html.indexOf('<link rel="modulepreload"');
         console.log(JSON.stringify({
-          home: home.status, cookie: home.headers.get('set-cookie'), listsPosts: html.includes('/blog/hello-world'), importMap,
+          home: home.status, cookie: home.headers.get('set-cookie'), listsPosts: html.includes('/blog/hello-world'), importMap, preloads, mapBeforePreloads,
           post: post.status, missing: missing.status, webhook: webhook.status,
         }));
       `);
@@ -182,6 +193,8 @@ test('fullstack scaffold `npm run build` writes Vura output that runs with no no
       assert.equal(got.home, 200);
       assert.ok(got.listsPosts, 'SSR lists the posts');
       assert.deepEqual(got.importMap, { imports, scopes }, 'the Function renders the import map the build derived');
+      assert.deepEqual(got.preloads, preloads, 'and the preloads, after the map');
+      assert.ok(got.mapBeforePreloads);
       assert.match(got.cookie || '', /what-csrf=[^;]+;.*Secure/);
       assert.equal(got.post, 200);
       assert.equal(got.missing, 404);

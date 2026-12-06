@@ -136,6 +136,27 @@ describe('D3: evaluation has no restarts, no stale branches and no visible senti
     s(1);
     assert.equal(safe(), 3001);
   });
+
+  // An effect checks its computed after a write; the computed's re-run reads a
+  // chain nothing has read yet, deeper than the stack bound, so the check is
+  // deferred until the chain settles. The effect runs only when the computed
+  // then holds another value.
+  for (const [same, want] of [[true, [0]], [false, [0, 3001]]]) {
+    it(`an effect whose check reaches a never-read chain past the stack bound runs ${same ? 'not at all when the computed keeps its value' : 'once when it changes'}`, () => {
+      const pick = signal(false);
+      const base = signal(1);
+      let cur = computed(() => base());
+      for (let i = 0; i < 3000; i++) { const p = cur; cur = computed(() => p() + 1); }
+      const top = cur;
+      const c = computed(() => (pick() ? (same ? top() * 0 : top()) : 0));
+      const seen = [];
+      const dispose = createRoot((d) => { effect(() => { seen.push(c()); }); return d; });
+      pick(true);
+      flushSync();
+      dispose();
+      assert.deepEqual(seen, want);
+    });
+  }
 });
 
 describe('D4: stable effects run in the flush', () => {
@@ -216,6 +237,34 @@ describe('D8: computed errors are cached; effect errors are reported once', () =
     assert.throws(() => c(), /x/);
     assert.throws(() => c(), /x/);
     assert.equal(calls, 2);
+  });
+
+  // The cached error is the computed's value: another error is a change its
+  // readers must see, and the same error object thrown again is not.
+  it('a computed that throws another error notifies its readers; the same error again does not', () => {
+    const s = signal(1);
+    const SAME = new Error('negative');
+    const c = computed(() => {
+      if (s() > 10) throw new Error(`too big: ${s()}`);
+      if (s() < 0) throw SAME;
+      return s();
+    });
+    const seen = [];
+    const dispose = createRoot((d) => {
+      effect(() => { try { seen.push(c()); } catch (err) { seen.push(err.message); } });
+      return d;
+    });
+    s(11);
+    flushSync();
+    s(12);
+    flushSync();
+    assert.deepEqual(seen, [1, 'too big: 11', 'too big: 12'], 'a new error re-runs the reader');
+    s(-1);
+    flushSync();
+    s(-2);
+    flushSync();
+    assert.deepEqual(seen, [1, 'too big: 11', 'too big: 12', 'negative'], 'the same error object does not');
+    dispose();
   });
 
   it('reports a throwing effect re-run once, to the devtools and to console.error', { skip: !__DEV__ }, () => {

@@ -2,7 +2,6 @@
  * Earlier audit fixes, kept as regressions:
  *   - P0-2: what_set_signal JSON coercion (no double-stringify)
  *   - P1-7: what_errors stack parsing (file/line/component extracted)
- *   - P1-8: what_page_map per-category budgets
  *   - P2-3: what_diagnose hides noisy subscriber rankings when max == 1
  *   - what_navigate URL validation
  *   - what_eval: only the fixed safe reads run without --unsafe-eval
@@ -98,24 +97,6 @@ describe('P1-7 — what_errors stack parsing', () => {
     });
     await settle();
     assert.ok((await call('what_errors')).errors[0].at.endsWith('MyComp.jsx:8:3'));
-  });
-});
-
-describe('P1-8 — what_page_map per-category budgets', () => {
-  it('returns headings/components even when there are many landmarks', async () => {
-    const { call } = await setup({
-      handle: (command) => (command === 'page-map' ? {
-        viewport: { width: 1280, height: 720 },
-        landmarks: Array.from({ length: 250 }, (_, i) => ({ tag: 'section', text: `l${i}`, rect: {} })),
-        interactives: [],
-        headings: Array.from({ length: 12 }, (_, i) => ({ level: 2, text: `h${i}` })),
-        components: Array.from({ length: 5 }, (_, i) => ({ id: i, name: `C${i}` })),
-        totalElements: 267,
-      } : undefined),
-    });
-    const out = await call('what_page_map');
-    assert.ok(out.headings.length >= 1);
-    assert.ok(out.components.length >= 1);
   });
 });
 

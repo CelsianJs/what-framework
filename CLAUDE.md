@@ -85,7 +85,7 @@ A key that cannot change (`key="a"`) costs nothing. An island takes one too (`<E
 
 ## MCP DevTools
 
-This project has a live debugging MCP server (`what-devtools-mcp`). When the app is running in a browser, you can inspect and drive it in real time. 25 tools; every answer is compact JSON, and every live answer carries `seq`, the event cursor for the state it describes.
+This project has a live debugging MCP server (`what-devtools-mcp`). When the app is running in a browser, you can inspect and drive it in real time. 26 tools; every answer is compact JSON, and every live answer carries `seq`, the event cursor for the state it describes.
 
 ### Start here (one call)
 
@@ -128,6 +128,7 @@ Each page load that connects is a session (`s1`, `s2`, …) with its own ids, ev
 | Change a signal live | `what_set_signal {signalId, value}` |
 | Check code before saving (offline) | `what_lint {code}` |
 | Generate boilerplate (offline) | `what_scaffold {type, name}` |
+| Look up an API's import line or a docs topic (offline) | `what_docs {query}` |
 | Read a page value / run page JavaScript | `what_eval {code}` (code needs `--unsafe-eval`) |
 
 ### Act, then read what happened
@@ -205,13 +206,14 @@ Each page load that connects is a session (`s1`, `s2`, …) with its own ids, ev
 | `what_navigate` | `timeout` | number | Max ms to wait for the router to settle |
 | `what_diagnose` | `threshold` | number | Runs above which an effect is hot (default 5) |
 | `what_lint` | `compile` | boolean | Also compile with what-compiler (default true) |
+| `what_docs` | `query` | string | An API name (`useQuery`), a topic or a question |
 | `what_scaffold` | `type` | `"component"` `"page"` `"form"` `"store"` `"island"` | What to generate |
 
 Every live tool also takes `session` when more than one page is connected.
 
 ### Parallel-Safe Tools
 
-Read-only, safe to call in parallel: `what_connection_status`, `what_errors`, `what_events`, `what_diagnose`, `what_signals`, `what_effects`, `what_components`, `what_explain`, `what_dependency_graph`, `what_signal_trace`, `what_why`, `what_look`, `what_page_map`, `what_dom_inspect`, `what_route`, `what_cache`, `what_snapshot` (including `mode: "save"`), and the offline `what_lint`, `what_scaffold`, `what_fix`.
+Read-only, safe to call in parallel: `what_connection_status`, `what_errors`, `what_events`, `what_diagnose`, `what_signals`, `what_effects`, `what_components`, `what_explain`, `what_dependency_graph`, `what_signal_trace`, `what_why`, `what_look`, `what_page_map`, `what_dom_inspect`, `what_route`, `what_cache`, `what_snapshot` (including `mode: "save"`), and the offline `what_lint`, `what_scaffold`, `what_docs`, `what_fix`.
 
 **NOT safe to parallelize:** `what_set_signal` calls that share downstream effects (order matters). `what_set_signal` on independent signals IS safe to batch.
 
@@ -230,7 +232,10 @@ Read-only, safe to call in parallel: `what_connection_status`, `what_errors`, `w
 ### Troubleshooting
 
 **"No browser connected" / `connected: false`:**
-Open the app URL in a browser (or refresh with Cmd+Shift+R), wait 2-3 seconds, then retry. Offline tools still work: `what_connection_status`, `what_lint`, `what_scaffold`, `what_fix`.
+Open the app URL in a browser (or refresh with Cmd+Shift+R), wait 2-3 seconds, then retry. Offline tools still work: `what_connection_status`, `what_lint`, `what_scaffold`, `what_docs`, `what_fix`.
+
+**"The devtools bridge could not start: port 9229 is in use":**
+Another what-devtools-mcp (often a second agent session in this project) holds the bridge port. The offline tools and docs still answer; `what_connection_status` names the PID holding it. Use that session, stop it, or set `WHAT_MCP_PORT` to two free consecutive ports.
 
 **"More than one page is connected":**
 Pass `session` (from the `sessions` list in the answer) to every live tool.

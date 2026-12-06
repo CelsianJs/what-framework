@@ -2196,7 +2196,7 @@ function snapshotFunction(path) {
 }
 
 function snapshotHook(binding, state) {
-  if (!binding?.constant) return null;
+  if (!binding || binding.constantViolations.length > 0) return null;
   const path = binding.path;
   if (!path.isImportSpecifier() && !path.isImportDefaultSpecifier()) return snapshotFunction(path);
   const source = path.parent.source.value;
@@ -2278,7 +2278,7 @@ function snapshotValue(value, keys, readGetter, depth, budget) {
       const id = declaration.node.id;
       return keys.length === 0 && (t.isIdentifier(id) || t.isArrayPattern(id) && id.elements[0] === binding.identifier);
     }
-    return binding.constant && t.isIdentifier(declaration.node.id) && next(declaration.get('init'));
+    return binding.constantViolations.length === 0 && t.isIdentifier(declaration.node.id) && next(declaration.get('init'));
   }
   if (value.isObjectExpression()) {
     if (keys.length === 0) return false;
@@ -2305,7 +2305,7 @@ function snapshotValue(value, keys, readGetter, depth, budget) {
     if (t.isIdentifier(callee)) {
       if (next(value.get('callee'), [])) return true;
       const binding = value.scope.getBinding(callee.name);
-      const fn = binding?.constant ? snapshotFunction(binding.path) : null;
+      const fn = binding?.constantViolations.length === 0 ? snapshotFunction(binding.path) : null;
       if (fn && snapshotReturn(fn, keys, readGetter, depth + 1, budget)) return true;
     }
     return value.get('arguments').some((arg) => next(arg, []));

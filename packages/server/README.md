@@ -725,6 +725,55 @@ The listener reads each body before the handler, up to the `bodyLimit`
 your own (logging, headers) has none, so pass the limit,
 `toNodeListener(wrapped, { bodyLimit: 4 * 1024 * 1024 })`.
 
+### Buildless pages on Node: import map, preloads, static files
+
+A buildless app (the `create-what --fullstack` template) loads the framework
+in the browser as native ES modules through an import map. Three Node-only
+helpers serve it:
+
+```js
+import { fileURLToPath } from 'node:url';
+import { clientPackages, importMapFor, modulePreloads, modulePreloadTags, sendFile } from 'what-framework/server';
+import { resolveStaticFile } from './static-files.js'; // your allowlist: a URL path -> an absolute file, or null
+
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
+const isProd = process.env.NODE_ENV === 'production';
+// Every subpath what-framework, what-core, what-router and what-server
+// export, at /node_modules/<name>/: production builds (dist/*.min.js) in
+// production, sources in development.
+const importMap = importMapFor(clientPackages({ root: ROOT, production: isProd }));
+// <link rel="modulepreload"> for the entry's static import graph. Only URLs
+// your own static file check accepts are listed. They go after the map, and
+// after the stylesheet so the render-blocking CSS is not queued behind them.
+const css = '<link rel="stylesheet" href="/src/styles.css">';
+const preloads = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
+export const documentOptions = {
+  clientEntry: '/src/entry-client.js',
+  head: `<script type="importmap">${JSON.stringify(importMap)}</script>${css}${preloads}`,
+};
+
+export function serveStatic(req, res) {
+  const file = resolveStaticFile(new URL(req.url, 'http://localhost').pathname);
+  if (!file) return false;
+  sendFile(req, res, file, { production: isProd });
+  return true;
+}
+```
+
+`sendFile(req, res, file, options)` answers GET and HEAD. Text (JS, CSS,
+JSON, SVG, HTML, plain text) of 1 KB to 4 MB goes out br or gzip as
+`Accept-Encoding` allows, compressed once per file version (path, size and
+mtime) and kept in memory up to `maxCacheBytes` (64 MiB). Other files are
+streamed. Every response has a strong ETag (one per encoding) and
+`Vary: Accept-Encoding` where it compresses, and a matching `If-None-Match`
+gets 304. `Cache-Control` is `no-cache` in production, so a browser
+revalidates each URL (these URLs carry no content hash, so they cannot be
+cached as immutable) and gets a 304 when nothing changed, and `no-store` in
+development. Pass `cacheControl` for content-hashed URLs. Deciding which
+files may be served stays with the caller: `sendFile` serves the path it is
+given. Use it for static files only, never for HTML documents or action
+responses.
+
 ### Static export (any CDN: Nginx, S3, GitHub Pages, Netlify)
 
 ```js
@@ -883,7 +932,8 @@ covered by automated tests.
 |---|---|
 | `what-server` | `renderToString`, `renderToStream`, `definePage`, `generateStaticPage`, `server` |
 | `what-server/islands` | Islands hydration runtime |
-| `what-server/actions` | Server actions and mutations |
+| `what-server/actions` | Server actions and mutations, `revalidatePath`, `revalidateTag` |
+| `what-server/form` | `<Form>` and `ACTION_ENDPOINT`, without the renderer or adapters |
 | `what-server/ssr-runtime` | The runtime half of what-compiler's server target (compiled output imports it as `what-framework/ssr-runtime`); not for application code |
 
 ## API
@@ -906,6 +956,9 @@ covered by automated tests.
 | `Form` | `<Form action={serverActionOrDispatch} redirect?>`: a real form that runs as a transition when mounted; `useFormStatus()` reads it. Without JavaScript the dispatch of `useActionState(serverAction)` posts to its page, which renders with the action's result for that form |
 | `createFormPostHandler(options?)` | Run a form posted to a page by the action endpoint's rules, for a custom server: `null`, `{ response }` or `{ actionState, headers }` |
 | `useOptimistic(state, update?)` | The root entry's `useOptimistic`, re-exported: `[optimistic, addOptimistic]` as in React 19; call `addOptimistic` inside `startTransition` and the overlay drops when the action's transition commits ([ASYNC.md](https://github.com/CelsianJs/what-framework/blob/main/docs/ASYNC.md)) |
+| `sendFile(req, res, file, options?)` | Node: answer GET or HEAD with an allowed file, br or gzip for text, ETag and 304 |
+| `clientPackages({ root, dev?, production? })` / `importMapFor(packages)` | Node: the framework packages a buildless page loads, and their import map |
+| `modulePreloads(entry, { importMap, resolveFile })` / `modulePreloadTags(urls)` | Node: the entry's static import closure, and its `<link rel="modulepreload">` tags |
 | `invalidatePath(path)` / `onRevalidate(path, cb)` | what-framework/data's, re-exported: refetch what was read on `path` and run its callbacks |
 
 ## Links

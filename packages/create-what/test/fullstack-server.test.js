@@ -272,7 +272,27 @@ test('fullstack scaffold production server starts from a path containing spaces'
   try {
     const res = await fetch(base + '/');
     assert.equal(res.status, 200, `server in a path with spaces must answer:\n${child.logs}`);
-    assert.match(await res.text(), /fs space app/);
+    const html = await res.text();
+    assert.match(html, /fs space app/);
+    assert.equal(res.headers.get('content-encoding'), null, 'the HTML document is never compressed');
+    // The entry's static imports are preloaded, after the import map (a
+    // preload before it would make the browser ignore the map), and each
+    // one is served compressed with a validator.
+    const preloads = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]);
+    assert.ok(preloads.includes('/node_modules/what-core/dist/index.min.js'), JSON.stringify(preloads));
+    assert.ok(preloads.includes('/src/pages/home.js'), JSON.stringify(preloads));
+    assert.ok(html.indexOf('<script type="importmap">') < html.indexOf('<link rel="modulepreload"'));
+    for (const url of preloads) {
+      const mod = await fetch(base + url, { headers: { 'accept-encoding': 'br' } });
+      assert.equal(mod.status, 200, url);
+      await mod.arrayBuffer();
+      assert.equal(mod.headers.get('cache-control'), 'no-cache', url);
+      const again = await fetch(base + url, { headers: { 'accept-encoding': 'br', 'if-none-match': mod.headers.get('etag') } });
+      assert.equal(again.status, 304, url);
+    }
+    const big = await fetch(base + '/node_modules/what-core/dist/render.min.js', { headers: { 'accept-encoding': 'gzip, br' } });
+    assert.equal(big.headers.get('content-encoding'), 'br');
+    assert.equal(big.headers.get('vary'), 'Accept-Encoding');
     assert.equal(child.exitCode, null, `server exited in path with spaces:\n${child.logs}`);
     assert.match(child.logs, /http:\/\/localhost:\d+ \(production\)/, 'the first line names the mode');
     // Of each package, the production build only: no development build, no map.
@@ -330,6 +350,42 @@ test('fullstack scaffold production server: the revalidate webhook is mounted on
   } finally {
     withSecret.child.kill('SIGTERM');
     await new Promise((r) => { withSecret.child.on('exit', r); setTimeout(r, 2000); });
+    await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+// The browser loads the modules the client entry imports, and the server
+// preloads each one. Of what-server, a page that declares or submits a server
+// action needs only the action registry and <Form> (what-framework/actions):
+// importing what-framework/server from a browser module would also load the
+// renderer, streams and deploy adapters, 12 more modules the page never runs.
+test('fullstack scaffold production server: the page loads no server-only module of what-server', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'create-what-client-graph-'));
+  const { child, base } = await scaffoldAndBoot(workDir, {
+    name: 'client-graph-app',
+    port: PORT + 4,
+    env: { NODE_ENV: 'production', WHAT_REVALIDATE_SECRET: 'test-secret-for-client-graph' },
+  });
+  try {
+    for (const path of ['/', '/edit/hello-world']) {
+      const res = await fetch(base + path);
+      assert.equal(res.status, 200, `${path}:\n${child.logs}`);
+      const html = await res.text();
+      const preloads = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]);
+      assert.ok(preloads.includes('/src/pages/edit.js') && preloads.includes('/src/components/post-actions.js'), JSON.stringify(preloads));
+      assert.equal(preloads.includes('/node_modules/what-framework/dist/server.min.js'), false, `${path} preloads what-framework/server`);
+      const server = preloads.filter((url) => url.startsWith('/node_modules/what-server/')).sort();
+      assert.deepEqual(server, [
+        '/node_modules/what-server/dist/actions.min.js',
+        '/node_modules/what-server/dist/fields.min.js',
+        '/node_modules/what-server/dist/form.min.js',
+        '/node_modules/what-server/dist/revalidation-registry.min.js',
+      ], `${path} preloads what-server modules beyond the action registry and <Form>`);
+      assert.ok(preloads.includes('/node_modules/what-framework/dist/actions.min.js'), JSON.stringify(preloads));
+    }
+  } finally {
+    child.kill('SIGTERM');
+    await new Promise((r) => { child.on('exit', r); setTimeout(r, 2000); });
     await rm(workDir, { recursive: true, force: true });
   }
 });

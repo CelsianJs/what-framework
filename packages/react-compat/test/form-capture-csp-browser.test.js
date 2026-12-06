@@ -20,7 +20,9 @@ import { chromiumLaunches } from '../../../test-utils/chromium.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pk = path.resolve(here, '../..');
-const PORT = Number(process.env.WHAT_CSP_TEST_PORT || 13401);
+// The server's port: WHAT_CSP_TEST_PORT, else one the system picks (a fixed
+// default collided with another suite on the same machine).
+let PORT = Number(process.env.WHAT_CSP_TEST_PORT || 0);
 const NONCE = 'n0nce-For-This-Request';
 
 // The page, shared by the server render and the browser bundle.
@@ -80,6 +82,7 @@ const httpServer = http.createServer((req, res) => {
   res.end();
 });
 await new Promise((resolve) => httpServer.listen(PORT, '127.0.0.1', resolve));
+PORT = httpServer.address().port;
 after(() => {
   httpServer.close();
   rmSync(dir, { recursive: true, force: true });

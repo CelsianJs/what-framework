@@ -46,6 +46,15 @@
       "module": "./dist/actions.js",
       "import": "./src/actions.js",
       "default": "./src/actions.js"
+    },
+    "./form": {
+      "types": "./form.d.ts",
+      "development": "./src/form.js",
+      "production": "./dist/form.min.js",
+      "node": "./src/form.js",
+      "module": "./dist/form.js",
+      "import": "./src/form.js",
+      "default": "./src/form.js"
     }
   },
   "files": [
@@ -55,6 +64,7 @@
     "node.d.ts",
     "islands.d.ts",
     "actions.d.ts",
+    "form.d.ts",
     "ssr-runtime.d.ts"
   ],
   "sideEffects": [

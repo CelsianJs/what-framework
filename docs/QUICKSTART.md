@@ -36,7 +36,7 @@ If you are an AI agent (Claude Code, Cursor, etc.), add the MCP servers for docu
 }
 ```
 
-This gives you 25 tools for inspecting signals, effects, components, DOM, and more.
+This gives you 26 tools for inspecting signals, effects, components, DOM, and more.
 
 A scaffolded app already connects to it: its `vite.config.js` has the
 what-devtools-mcp Vite plugin. In an app you set up by hand, install
