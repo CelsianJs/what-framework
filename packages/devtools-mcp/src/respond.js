@@ -66,6 +66,8 @@ export function createResponder(bridge) {
   function target(id, opts) {
     const found = bridge.resolveSession(id, opts);
     if (found.session) return { session: found.session };
+    // The page's title is page text, here as in every other answer.
+    found.sessions = found.sessions.map((s) => ({ ...s, title: pageText(s.title, 120) }));
     switch (found.problem) {
       case 'ambiguous':
         return { err: fail('More than one page is connected', 'Pass session with one of these ids; each page has its own ids, events and diagnostics.', { sessions: found.sessions }) };

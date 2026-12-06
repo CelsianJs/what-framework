@@ -413,8 +413,11 @@ export async function handleExtendedCommand(command, args, devtools) {
       // one `count` across all sections — a page with >maxElements landmarks
       // returned headings: [] and components: [], which agents read as
       // "the page has no headings / no components".
+      // maxElements is the total, split evenly across the four kinds (200
+      // gives each 50, as before); it used to be floored at 50 per kind, so
+      // a small budget changed nothing.
       const maxElements = args?.maxElements || 200;
-      const perCategory = Math.max(50, Math.floor(maxElements / 2));
+      const perCategory = Math.max(1, Math.floor(maxElements / 4));
 
       function rectOf(el) {
         // Comment nodes / detached nodes have no rect; element walk handles that.
