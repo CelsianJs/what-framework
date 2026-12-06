@@ -353,3 +353,39 @@ test('fullstack scaffold production server: the revalidate webhook is mounted on
     await rm(workDir, { recursive: true, force: true });
   }
 });
+
+// The browser loads the modules the client entry imports, and the server
+// preloads each one. Of what-server, a page that declares or submits a server
+// action needs only the action registry and <Form> (what-framework/actions):
+// importing what-framework/server from a browser module would also load the
+// renderer, streams and deploy adapters, 12 more modules the page never runs.
+test('fullstack scaffold production server: the page loads no server-only module of what-server', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'create-what-client-graph-'));
+  const { child, base } = await scaffoldAndBoot(workDir, {
+    name: 'client-graph-app',
+    port: PORT + 4,
+    env: { NODE_ENV: 'production', WHAT_REVALIDATE_SECRET: 'test-secret-for-client-graph' },
+  });
+  try {
+    for (const path of ['/', '/edit/hello-world']) {
+      const res = await fetch(base + path);
+      assert.equal(res.status, 200, `${path}:\n${child.logs}`);
+      const html = await res.text();
+      const preloads = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]);
+      assert.ok(preloads.includes('/src/pages/edit.js') && preloads.includes('/src/components/post-actions.js'), JSON.stringify(preloads));
+      assert.equal(preloads.includes('/node_modules/what-framework/dist/server.min.js'), false, `${path} preloads what-framework/server`);
+      const server = preloads.filter((url) => url.startsWith('/node_modules/what-server/')).sort();
+      assert.deepEqual(server, [
+        '/node_modules/what-server/dist/actions.min.js',
+        '/node_modules/what-server/dist/fields.min.js',
+        '/node_modules/what-server/dist/form.min.js',
+        '/node_modules/what-server/dist/revalidation-registry.min.js',
+      ], `${path} preloads what-server modules beyond the action registry and <Form>`);
+      assert.ok(preloads.includes('/node_modules/what-framework/dist/actions.min.js'), JSON.stringify(preloads));
+    }
+  } finally {
+    child.kill('SIGTERM');
+    await new Promise((r) => { child.on('exit', r); setTimeout(r, 2000); });
+    await rm(workDir, { recursive: true, force: true });
+  }
+});

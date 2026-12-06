@@ -36,9 +36,12 @@ export function Profile(props) {
 
 The cache and the hooks come from `what-framework/data`. `useActionState` and
 `useFormStatus` are on the root entry, with React's meaning. `action`, `<Form>`
-and the response API come from `what-framework/server`. Each guarantee below
-names the tests that pin it, in `packages/core/test/` unless the path says
-otherwise.
+and the response API come from `what-framework/server`. In a buildless app, a
+module the browser loads imports `action`, `revalidatePath` and `<Form>` from
+`what-framework/actions` instead: the same functions, without the renderer,
+streams and adapters the rest of `what-framework/server` would load. Each
+guarantee below names the tests that pin it, in `packages/core/test/` unless the
+path says otherwise.
 
 `query` lives on `what-framework/data`, beside the cache it reads, and not on
 the root entry. The root entry holds React's names and What's signals. The

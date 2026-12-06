@@ -27,6 +27,16 @@ All notable changes to What Framework will be documented in this file.
   scrollytelling and newsroom smoke apps use them. Storefront on a throttled
   connection: 1,014,461 bytes transferred before, 136,225 after, and its
   module graph loads in one round of requests instead of five.
+- A module the browser loads can import `action`, `revalidatePath` and
+  `<Form>` from the new `what-framework/actions`, which loads 4 modules of
+  what-server instead of 16 (no renderer, stream or adapter). It re-exports
+  `what-server/actions`, which now also exports `revalidatePath` and
+  `revalidateTag`, and the new `what-server/form` (`Form`,
+  `ACTION_ENDPOINT`). It is the same what-server instance as
+  `what-framework/server`, so an action registered through one is found
+  through the other. The `create-what --fullstack` template's
+  `post-actions.js` and edit page use it: its home page makes 42 requests
+  for 129,800 bytes instead of 55 for 171,676.
 - The Vite plugin turns off Vite's modulepreload polyfill, which put about
   710 bytes in every app's entry chunk for browsers without native
   `modulepreload` (Safari before 17, Firefox before 115). Those browsers

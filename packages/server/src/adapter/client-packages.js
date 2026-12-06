@@ -211,9 +211,14 @@ function codeOf(src) {
 // file -> { mtimeMs, size, specifiers }
 const scanned = new Map();
 
-/** @param {string} file */
+/**
+ * The specifiers `file` imports statically, or null when it is not a file
+ * (a path `resolveFile` allowed that is missing, or a directory).
+ * @param {string} file
+ */
 function specifiersOf(file) {
-  const stat = statSync(file);
+  const stat = statSync(file, { throwIfNoEntry: false });
+  if (!stat || !stat.isFile()) return null;
   const hit = scanned.get(file);
   if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.specifiers;
   const source = codeOf(readFileSync(file, 'utf8'));
@@ -262,7 +267,8 @@ function lookup(specifier, map) {
  * through other modules (re-exports included, dynamic import() not), resolved
  * through the page's import map. `resolveFile(url)` is the app's own static
  * file check: a URL it refuses (returns a falsy value for) is neither listed
- * nor followed, so a hint never names a file the server would not serve.
+ * nor followed, so a hint never names a file the server would not serve. Nor
+ * is a URL whose file is missing: a hint must not fail the page it is on.
  * The entry itself is not listed: its <script> fetches it.
  *
  * @param {string} entry the client entry's URL path, as in the page's <script>
@@ -276,9 +282,10 @@ export function modulePreloads(entry, { importMap, resolveFile }) {
   while (pending.length > 0) {
     const url = /** @type {string} */ (pending.shift());
     const file = resolveFile(url);
-    if (!file) continue;
+    const specifiers = file ? specifiersOf(file) : null;
+    if (specifiers === null) continue;
     if (url !== entry) order.push(url);
-    for (const specifier of specifiersOf(file)) {
+    for (const specifier of specifiers) {
       const next = resolveSpecifier(specifier, url, importMap);
       if (next && !seen.has(next)) {
         seen.add(next);

@@ -74,6 +74,18 @@ test('modulePreloads: cycle, re-export, bare specifier through the map, no dynam
   assert.deepEqual([...strict].sort(), ['/src/pages/a.js', '/src/pages/b.js', '/src/reexport.js']);
 });
 
+test('modulePreloads: a URL the app allows whose file is missing is skipped', async (t) => {
+  const root = await fixture(t, {
+    'src/entry.js': "import './gone.js';\nimport './dir';\nimport './here.js';",
+    'src/here.js': '',
+    'src/dir/index.js': '',
+  });
+  // An app check that maps the URL to a path without looking at the disk.
+  const urls = modulePreloads('/src/entry.js', { importMap: {}, resolveFile: (url) => join(root, url) });
+  assert.deepEqual(urls, ['/src/here.js']);
+  assert.deepEqual(modulePreloads('/src/absent-entry.js', { importMap: {}, resolveFile: (url) => join(root, url) }), []);
+});
+
 test('modulePreloadTags: one escaped modulepreload link per URL', () => {
   assert.equal(
     modulePreloadTags(['/a.js', '/b"<&.js']),
