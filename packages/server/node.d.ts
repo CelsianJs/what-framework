@@ -24,7 +24,12 @@ export function toNodeListener(
 /** connect/express middleware. Calls next() on a 404 so other routes can answer. */
 export function whatMiddleware(options?: RequestHandlerOptions): (req: any, res: any, next?: () => void) => Promise<void>;
 
-/** A ready-to-listen node:http server. Starts `scheduler` and stops it on SIGTERM/SIGINT. */
+/**
+ * A ready-to-listen node:http server. Starts `scheduler` and stops it on
+ * SIGTERM/SIGINT. With `shutdownTimeout` (ms), those signals also stop the
+ * server: no new connections, idle ones closed, requests in flight closed
+ * when the deadline passes.
+ */
 // Structural, not `import('node:http').Server`. Referencing a Node builtin here
 // would make @types/node a hard requirement for every consumer of what-server,
 // including the browser and edge ones that never touch this entry point. The
@@ -36,7 +41,11 @@ export interface NodeHttpServer {
   on(event: string, listener: (...args: any[]) => void): NodeHttpServer;
 }
 
-export function createServer(options?: RequestHandlerOptions & { scheduler?: { start(): void; stop(): void } }): NodeHttpServer;
+export function createServer(options?: RequestHandlerOptions & {
+  scheduler?: { start(): void; stop(): void };
+  /** Milliseconds the requests in flight get after SIGTERM or SIGINT before their connections are closed. Installs the signal handlers even without a scheduler. */
+  shutdownTimeout?: number;
+}): NodeHttpServer;
 
 /** Vercel Functions entry: a Web-Fetch handler. */
 export function createVercelHandler(options?: RequestHandlerOptions): (request: Request) => Promise<Response>;

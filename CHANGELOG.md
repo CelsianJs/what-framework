@@ -6,6 +6,13 @@ All notable changes to What Framework will be documented in this file.
 
 ### Fixed
 
+- `createServer()` takes `shutdownTimeout` (ms). SIGTERM or SIGINT then stops
+  taking connections, closes the idle ones, and closes the requests still
+  open at the deadline, so the process exits; before, the server handled the
+  signals only when a `scheduler` was passed and could wait forever on an
+  open request. A second signal ends the process at once, and a
+  `scheduler.stop()` that throws is logged instead of ignored. Without the
+  option or a scheduler nothing changes.
 - `what preview` serves what `what build` and `what generate` wrote. `/about/`
   answered with the home page although `dist/about/index.html` existed, and
   every path answered 200, so a missing script loaded the home page as code.

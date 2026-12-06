@@ -283,6 +283,11 @@ export function whatMiddleware(options = {}) {
  * and stops it on SIGTERM/SIGINT.
  *   const server = createServer({ routes, cache, scheduler });
  *   server.listen(3000);
+ *
+ * With `shutdownTimeout` (ms), SIGTERM and SIGINT also shut the server down
+ * when no scheduler is given: it stops accepting connections, closes the idle
+ * ones, lets the requests in flight finish, and closes those still open when
+ * the deadline passes, so the process can exit.
  */
 export function createServer(options = {}) {
   const handler = createRequestHandler(options);
@@ -290,12 +295,33 @@ export function createServer(options = {}) {
   // HTTP or change the return type of this factory.
   const server = createRequire(import.meta.url)('node:http').createServer(toNodeListener(handler));
 
-  const { scheduler } = options;
-  if (scheduler) {
-    scheduler.start();
-    const stop = () => { try { scheduler.stop(); } catch {} server.close(); };
-    process.once('SIGTERM', stop);
-    process.once('SIGINT', stop);
+  const { scheduler, shutdownTimeout } = options;
+  if (shutdownTimeout !== undefined && !(Number.isFinite(shutdownTimeout) && shutdownTimeout >= 0)) {
+    throw new TypeError(`[what-server] \`shutdownTimeout\` is ${JSON.stringify(shutdownTimeout)}: give the milliseconds open requests get after SIGTERM or SIGINT, 0 or more.`);
+  }
+  if (scheduler) scheduler.start();
+  if (scheduler || shutdownTimeout !== undefined) {
+    let stopping = false;
+    const stop = () => {
+      if (stopping) return;
+      stopping = true;
+      process.off('SIGTERM', stop);
+      process.off('SIGINT', stop);
+      if (scheduler) {
+        try {
+          scheduler.stop();
+        } catch (err) {
+          console.error('[what-server] scheduler.stop() failed during shutdown:', err);
+        }
+      }
+      server.close();
+      if (shutdownTimeout !== undefined) {
+        server.closeIdleConnections();
+        setTimeout(() => server.closeAllConnections(), shutdownTimeout).unref();
+      }
+    };
+    process.on('SIGTERM', stop);
+    process.on('SIGINT', stop);
   }
 
   return server;

@@ -717,7 +717,13 @@ createServer({ routes }).listen(process.env.PORT || 3000);
 Run `node server.js`. The Node adapter loads `node:http` when `createServer()`
 is called. The factory synchronously returns a Node HTTP server and accepts
 the same options as `createRequestHandler` (`cache` for ISR, `scheduler` for background
-revalidation — the scheduler is stopped cleanly on SIGTERM/SIGINT). To mount
+revalidation — the scheduler is stopped cleanly on SIGTERM/SIGINT), plus
+`shutdownTimeout`. With `createServer({ routes, shutdownTimeout: 10_000 })`,
+SIGTERM or SIGINT stops the server from taking connections, closes the idle
+ones, and gives the requests in flight 10 seconds before it closes their
+connections, so the process exits (a container's stop, a deploy). A second
+signal ends the process at once. Without `shutdownTimeout` or a scheduler,
+no signal handler is installed and Node's default applies. To mount
 inside an existing Express/connect app use `whatMiddleware(options)` (calls
 `next()` on 404), or convert any Web-Fetch handler with `toNodeListener(handler)`.
 The listener reads each body before the handler, up to the `bodyLimit`
