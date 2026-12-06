@@ -112,7 +112,15 @@ export function createCompilePool(size) {
   };
 
   for (let i = 0; i < size; i++) {
-    const worker = new Worker(new URL(import.meta.url), { workerData: WORKER_FLAG });
+    const worker = new Worker(new URL(import.meta.url), {
+      workerData: WORKER_FLAG,
+      // A worker inherits the process's flags but refuses --input-type (a
+      // build started with `node --input-type=module -e`). A list passed
+      // here is checked strictly, so pass one only to drop that flag.
+      execArgv: process.execArgv.some((arg) => arg.startsWith('--input-type'))
+        ? process.execArgv.filter((arg) => !arg.startsWith('--input-type'))
+        : undefined,
+    });
     const slot = { worker, task: null };
     worker.unref();
     worker.on('message', (result) => {
