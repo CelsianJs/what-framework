@@ -12,6 +12,10 @@ All notable changes to What Framework will be documented in this file.
 - Compile a module with no JSX (one the Vite plugin compiles for its server
   actions or development names) about 20% faster: the compiler no longer runs
   its JSX-only passes and call analysis on it. The output is unchanged.
+- Reconcile a keyed list after a single row moves (a drag-and-drop reorder)
+  reading each key in the moved range once instead of three times: the rows
+  the move shifts hold the same items, so their keys are not read. A key that
+  builds a string (`key={`${a}-${b}`}`) makes such a move about 40% faster.
 
 ## [0.15.0] - Unreleased
 
