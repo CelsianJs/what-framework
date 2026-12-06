@@ -140,9 +140,12 @@ Put the action declaration in a browser-served module, such as
 \`src/components/post-actions.js\`. Give it an explicit, unique ID so both
 the server and browser address the same action. Import the database or a
 server-only helper inside the action callback. The callback runs on the server.
+A module the browser loads imports \`action\`, \`revalidatePath\` and \`Form\`
+from \`what-framework/actions\`. \`what-framework/server\` would also work, but
+the browser would load the whole server entry (renderer, streams, adapters).
 
 \`\`\`js
-import { action } from 'what-framework/server';
+import { action } from 'what-framework/actions';
 
 export const addPost = action(async function addPost({ title, body }) {
   const { createPost } = await import('../db.js');
@@ -156,7 +159,7 @@ from the loader for that fallback.
 
 \`\`\`js
 import { h, useLoaderData } from 'what-framework';
-import { Form } from 'what-framework/server';
+import { Form } from 'what-framework/actions';
 import { addPost } from '../components/post-actions.js';
 
 export const page = { mode: 'server' };
@@ -210,7 +213,7 @@ dispatched), so a signal bound to it still holds the server's: read the field in
 
 \`\`\`js
 import { h, useActionState } from 'what-framework';
-import { Form } from 'what-framework/server';
+import { Form } from 'what-framework/actions';
 import { savePostAction } from '../components/post-actions.js';
 
 export function EditTitle({ post }) {

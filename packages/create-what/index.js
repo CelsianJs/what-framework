@@ -1185,7 +1185,10 @@ call \`POST /__what_revalidate\` with \`WHAT_REVALIDATE_SECRET\` set.
 - \`src/actions/*\` — server-only mutations and helpers. To call an action from a
   hydrated page, put its declaration in a browser-served module such as
   \`src/components/post-actions.js\` and import any server-only helpers inside
-  its callback. See the example in CLAUDE.md.
+  its callback. See the example in CLAUDE.md. A module the browser loads
+  imports \`action\`, \`revalidatePath\` and \`<Form>\` from
+  \`what-framework/actions\`; \`what-framework/server\` is for the files only
+  the server runs (\`server.js\`, \`function.js\`, \`build.js\`, \`src/actions/\`).
 - \`src/routes.js\` — the route table (loaders/getStaticPaths/page bound per route).
 - \`src/entry-client.js\` — client hydration entry: re-renders the matched page
   with the server's loader data (\`#__what_data\`) and attaches interactivity.
@@ -1320,9 +1323,13 @@ export function updatePostTitle(slug, title) {
 // a 303 without JavaScript, a client navigation with it. Like createPost, it
 // checks no caller: anyone can call it with any slug. In a real app, check the
 // session here first (getRequest() is the caller's request).
+//
+// action and revalidatePath come from what-framework/actions, the part of
+// what-framework/server a browser module needs: importing the full server
+// entry here would make the browser load its renderer and adapters too.
 
 import { getResponse } from 'what-framework';
-import { action, revalidatePath } from 'what-framework/server';
+import { action, revalidatePath } from 'what-framework/actions';
 
 export const savePostAction = action(async (previous, fields) => {
   const typed = String(fields.title ?? '');
@@ -1456,9 +1463,11 @@ export default function Post() {
 // A call the server refuses (a body over its bodyLimit: ERR_PAYLOAD_TOO_LARGE,
 // with \`limit\`) or an action that throws reaches the <ErrorBoundary> around
 // the component whose useActionState dispatched it, which says so.
+// <Form> comes from what-framework/actions, the client-safe part of
+// what-framework/server, because the browser loads this page.
 
 import { h, ErrorBoundary, Head, useActionState, useLoaderData } from 'what-framework';
-import { Form } from 'what-framework/server';
+import { Form } from 'what-framework/actions';
 import { savePostAction } from '../components/post-actions.js';
 
 export const page = { mode: 'server' };
