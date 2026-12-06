@@ -49,7 +49,7 @@ signals, reading coded diagnostics, and fixing issues in a single pass.
 ## What this looks like in practice
 
 - **MCP DevTools** (`what-devtools-mcp`): a Model Context Protocol server with
-  25 tools that let an agent inspect the signals, effects, components, cache
+  26 tools that let an agent inspect the signals, effects, components, cache
   and DOM of a *running* app, ask why something ran (`what_why`), read the
   event history (`what_events`), diagnose stalled async work and hydration
   mismatches, and lint, scaffold and fix code offline. This is the headline

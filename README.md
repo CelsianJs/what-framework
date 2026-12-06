@@ -18,7 +18,7 @@ entirely new engine, with everything bundled and MCP tools for agents.
 - **Familiar API** — `useState`, `useEffect`, `useMemo`, `useContext`, `<Suspense>`, `<ErrorBoundary>`, `startTransition`, `useOptimistic` and `useActionState` keep React's names and call shapes. A component runs once, so a hook hands you an accessor: call it to read it (`count()`)
 - **A new engine** — Push-pull signals with an owner tree update only the DOM a write reaches. Async values live in the graph: a `computed()` that fetches is read like any other value, under `<Suspense>` and transitions
 - **Everything bundled** — Router, server rendering with out-of-order streaming, hydration that adopts the server's DOM, ISR, server actions, a query cache, forms, motion and a11y helpers, all in `what-framework`
-- **MCP DevTools** — 25 Model Context Protocol tools let AI agents inspect the signals, effects, components, cache and DOM of a running app, and ask why something ran
+- **MCP DevTools** — 26 Model Context Protocol tools let AI agents inspect the signals, effects, components, cache and DOM of a running app, and ask why something ran
 - **Coded diagnostics** — Every problem the runtime notices in development is an `ERR_…` code with a fix and an example ([docs/ERRORS.md](docs/ERRORS.md)), on one channel that the console, the MCP tools and `getDiagnostics()` read. Agents parse and fix in one pass
 - **Agent Guardrails** — In dev mode the runtime catches infinite effect loops, refuses unsafe `innerHTML`, and reports a signal used without its call. Lint rules catch the rest before they ship
 - **Compiler Intelligence** — Write normal JSX. The compiler outputs fine-grained reactive DOM operations, with no vnode reconciler and no VDOM diff
@@ -120,7 +120,7 @@ The 13 maintained packages publish together at the same version. The table also 
 | `create-what` | Project scaffolder (`npm create what@latest`) |
 | `what-framework-cli` | CLI — dev server, build, deploy tools (`what dev/build/start`) |
 | `what-devtools` | Browser dev panel (signal inspector, component tree) |
-| `what-devtools-mcp` | MCP server bridging AI agents to live app state — 25 tools |
+| `what-devtools-mcp` | MCP server bridging AI agents to live app state — 26 tools |
 | `what-mcp` | **Deprecated** — docs/assistance MCP server, superseded by `what-devtools-mcp` |
 | `what-react` | React compatibility layer (use React-ecosystem packages) |
 | `eslint-plugin-what` | ESLint rules — catch signal bugs, enforce patterns |
@@ -187,7 +187,7 @@ Bun works too: `bun create what@latest` and `bun run dev`.
 
 ## MCP DevTools (AI Agent Debugging)
 
-What Framework ships an MCP server for AI-assisted development. 25 tools: inspect signals, effects, components, DOM, cache, dependency graphs and diagnostics in a live app, plus offline lint, scaffolding and error fixes. See [docs/MCP-DEVTOOLS.md](docs/MCP-DEVTOOLS.md).
+What Framework ships an MCP server for AI-assisted development. 26 tools: inspect signals, effects, components, DOM, cache, dependency graphs and diagnostics in a live app, plus offline lint, scaffolding and error fixes. See [docs/MCP-DEVTOOLS.md](docs/MCP-DEVTOOLS.md).
 
 ## React Compatibility
 

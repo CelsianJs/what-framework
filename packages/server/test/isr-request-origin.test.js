@@ -63,12 +63,14 @@ describe('the origin a request was sent to', () => {
 
   it('builds the Node adapter\'s request URL with it', async () => {
     const server = createServer({ routes: [{ path: '/p', component: Page, loader, page: { mode: 'server' } }], csrf: false });
-    await new Promise((resolve) => server.listen(8611, '127.0.0.1', resolve));
+    // Port 0: a fixed port collides with another suite on the same machine.
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
     try {
-      const proxied = await fetch('http://127.0.0.1:8611/p', { headers: { 'x-forwarded-proto': 'https' } });
-      assert.match(await text(proxied), /^GET https:\/\/127\.0\.0\.1:8611\/p/);
-      const direct = await fetch('http://127.0.0.1:8611/p');
-      assert.match(await text(direct), /^GET http:\/\/127\.0\.0\.1:8611\/p/);
+      const proxied = await fetch(`http://127.0.0.1:${port}/p`, { headers: { 'x-forwarded-proto': 'https' } });
+      assert.equal((await text(proxied)).split(' ')[1], `https://127.0.0.1:${port}/p`);
+      const direct = await fetch(`http://127.0.0.1:${port}/p`);
+      assert.equal((await text(direct)).split(' ')[1], `http://127.0.0.1:${port}/p`);
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

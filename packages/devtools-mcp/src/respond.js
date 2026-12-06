@@ -49,7 +49,11 @@ export function createResponder(bridge) {
     };
   }
 
-  const noConnection = () => fail('No browser connected', NO_BROWSER_HINT);
+  // With no bridge listening, no page can ever connect: say why instead.
+  const noConnection = () => {
+    const down = bridge.failure?.();
+    return down ? fail(down.error, `${down.hint} ${OFFLINE_HINT}`) : fail('No browser connected', NO_BROWSER_HINT);
+  };
 
   /**
    * The session a call targets, or a failure answer saying why there is none:
@@ -62,6 +66,8 @@ export function createResponder(bridge) {
   function target(id, opts) {
     const found = bridge.resolveSession(id, opts);
     if (found.session) return { session: found.session };
+    // The page's title is page text, here as in every other answer.
+    found.sessions = found.sessions.map((s) => ({ ...s, title: pageText(s.title, 120) }));
     switch (found.problem) {
       case 'ambiguous':
         return { err: fail('More than one page is connected', 'Pass session with one of these ids; each page has its own ids, events and diagnostics.', { sessions: found.sessions }) };

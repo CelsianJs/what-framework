@@ -1878,6 +1878,11 @@ function readsThrough(start) {
 // whether it comes before or after the JSX that calls it. What every
 // identifier names, and where each function and declaration stands, is
 // recorded first, so the bodies read see each of them.
+//
+// Only the lowering of JSX asks what a call reads (isPotentiallyReactive and
+// what it reaches), so a module with no JSX, which the plugin still compiles
+// for its server actions and development names, passes `callPaths` null: the
+// records of the module before it are let go of, and nothing is read.
 export function resolveCallees(program, callPaths, importedIds) {
   references = new WeakMap();
   functionPaths = new WeakMap();
@@ -1885,6 +1890,7 @@ export function resolveCallees(program, callPaths, importedIds) {
   decided = new WeakMap();
   declaredKinds = new WeakMap();
   opaqueBindings = new WeakMap();
+  if (callPaths === null) return;
   program.traverse({
     ReferencedIdentifier(path) {
       if (path.isIdentifier()) references.set(path.node, path.scope.getBinding(path.node.name) || null);

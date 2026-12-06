@@ -2692,6 +2692,11 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
       const fromRel = mm1; // first mismatch - the moved item was here in old OR went here in new
       let fromAbs = -1, toAbs = -1;
       let isMove = false;
+      // Whether old row `o` and new item `n` have one key. The same item has
+      // the same key when the key does not read the index, so the shifted
+      // rows of a move (the same items, one place along) read no key.
+      const byItem = keyFn.length < 2;
+      const sameKey = (o, n) => (byItem && oldItems[o] === newItems[n]) || oldKey(o) === newKey(n);
 
       // Check forward move: item at old[start+fromRel] moved later
       const candidateKey = oldKey(start + fromRel);
@@ -2702,12 +2707,12 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
       if (destRel > fromRel) {
         let match = true;
         for (let i = fromRel; i < destRel; i++) {
-          if (oldKey(start + i + 1) !== newKey(start + i)) { match = false; break; }
+          if (!sameKey(start + i + 1, start + i)) { match = false; break; }
         }
         if (match) {
           let afterMatch = true;
           for (let i = destRel + 1; i < midNewLen; i++) {
-            if (oldKey(start + i) !== newKey(start + i)) { afterMatch = false; break; }
+            if (!sameKey(start + i, start + i)) { afterMatch = false; break; }
           }
           if (afterMatch) {
             isMove = true;
@@ -2727,12 +2732,12 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
         if (srcRel > fromRel) {
           let match = true;
           for (let i = fromRel; i < srcRel; i++) {
-            if (oldKey(start + i) !== newKey(start + i + 1)) { match = false; break; }
+            if (!sameKey(start + i, start + i + 1)) { match = false; break; }
           }
           if (match) {
             let afterMatch = true;
             for (let i = srcRel + 1; i < midNewLen; i++) {
-              if (oldKey(start + i) !== newKey(start + i)) { afterMatch = false; break; }
+              if (!sameKey(start + i, start + i)) { afterMatch = false; break; }
             }
             if (afterMatch) {
               isMove = true;
