@@ -56,13 +56,14 @@ All notable changes to What Framework will be documented in this file.
   `modulepreload` (Safari before 17, Firefox before 115). Those browsers
   still load every chunk, only later. Set
   `build.modulePreload: { polyfill: true }` to keep it.
-- `vite build` compiles in worker threads once a build has compiled 128
+- `vite build` compiles in worker threads once a build has compiled 512
   modules, so a large app compiles on several cores. The main thread keeps
-  compiling until a worker has loaded the compiler, so a build of a few
-  hundred modules is no slower than before. The output is byte-identical.
+  compiling until a worker has loaded the compiler, and a build of a few
+  hundred modules never starts one. The output is byte-identical.
   `what({ workers: false })` or `WHAT_COMPILER_WORKERS=0`
   compiles on the main thread; `what({ workers: n })` sets the pool size
-  (default: available cores minus one, at most 4).
+  (default: available cores minus one, at most 4, and none with fewer than
+  4 available cores).
 - Compile a module with no JSX (one the Vite plugin compiles for its server
   actions or development names) about 20% faster: the compiler no longer runs
   its JSX-only passes and call analysis on it. The output is unchanged.

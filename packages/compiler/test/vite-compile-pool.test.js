@@ -210,10 +210,26 @@ describe('vite plugin: compile workers', () => {
     assert.equal(workerCount(false, ''), 0);
     assert.equal(workerCount(3, ''), 3);
     // The default leaves a core to the bundler and stops at 4 workers.
-    assert.equal(workerCount(undefined, ''), Math.max(0, Math.min(4, os.availableParallelism() - 1)));
+    const cores = os.availableParallelism();
+    assert.equal(workerCount(undefined, ''), cores < 4 ? 0 : Math.min(4, cores - 1));
     assert.equal(workerCount(true, ''), workerCount(undefined, ''));
     assert.throws(() => workerCount(undefined, 'many'), /WHAT_COMPILER_WORKERS must be a whole number/);
     assert.throws(() => workerCount(-1, ''), /takes false or a whole number/);
+  });
+
+  it('starts no default pool with fewer than 4 available cores; a number or the variable still does', () => {
+    const real = os.availableParallelism;
+    try {
+      for (const [cores, expected] of [[1, 0], [2, 0], [3, 0], [4, 3], [8, 4], [32, 4]]) {
+        os.availableParallelism = () => cores;
+        assert.equal(workerCount(undefined, ''), expected, `${cores} cores`);
+      }
+      os.availableParallelism = () => 2;
+      assert.equal(workerCount(2, ''), 2);
+      assert.equal(workerCount(undefined, '1'), 1);
+    } finally {
+      os.availableParallelism = real;
+    }
   });
 });
 

@@ -27,9 +27,14 @@ import whatBabelPlugin from './babel-plugin.js';
 
 const WORKER_FLAG = 'what-compiler:compile-worker';
 
-// Modules a build compiles inline before it starts the pool, so a small
-// build (the starter compiles a handful) never pays for starting workers.
-export const WORKER_THRESHOLD = 128;
+// Modules a build compiles inline before it starts the pool, so a build of a
+// few hundred modules never pays for starting workers. Measured on generated
+// apps: at about 330 modules the pool tied on 8 cores for 35% more CPU time
+// and lost on 2; at about 1,100 it built 10% faster on 8 cores.
+export const WORKER_THRESHOLD = 512;
+// Fewer available cores than this and the default is no pool: one worker on
+// 2 cores was slower than none at every size measured.
+const MIN_CORES = 4;
 // Default pool size cap. With the compile off it, the main thread spends a
 // pooled build in the bundler (90% busy on the 1,063-module benchmark app), so
 // workers past the first few wait for it: 4 built that app as fast as 7, and
@@ -52,7 +57,8 @@ export function workerCount(option, env = process.env.WHAT_COMPILER_WORKERS) {
   }
   if (option === false) return 0;
   if (option === undefined || option === true) {
-    return Math.max(0, Math.min(DEFAULT_CAP, os.availableParallelism() - 1));
+    const cores = os.availableParallelism();
+    return cores < MIN_CORES ? 0 : Math.min(DEFAULT_CAP, cores - 1);
   }
   if (!Number.isInteger(option) || option < 0) {
     throw new TypeError(`[what-compiler] what({ workers }) takes false or a whole number, not ${JSON.stringify(option)}.`);
