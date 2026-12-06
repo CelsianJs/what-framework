@@ -103,6 +103,10 @@ All notable changes to What Framework will be documented in this file.
 
 ### CLI and agent tooling
 
+- GETTING-STARTED.md gave the 26 MCP tools as 21 live plus 4 offline. Five
+  answer with no page connected (`what_connection_status`, `what_lint`,
+  `what_scaffold`, `what_fix`, `what_docs`) and 21 need one. The docs
+  tool-count test now reads that phrasing too.
 - `what_fix` names the values a message fills in (`Signal "<signalName>"`)
   instead of showing the catalogue's raw `{{signalName}}` placeholder.
 - what-devtools-mcp: add `what_docs` (offline, the 26th tool): the import

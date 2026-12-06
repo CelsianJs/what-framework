@@ -36,7 +36,7 @@ Add to your MCP client configuration:
 }
 ```
 
-The `what-devtools-mcp` server provides 26 tools: 21 inspect and drive the running app, and 4 work offline.
+The `what-devtools-mcp` server provides 26 tools: 21 need a connected page, and 5 answer without one (`what_connection_status`, `what_lint`, `what_scaffold`, `what_fix` and `what_docs`).
 
 ### Step 2: Create a Project
 
