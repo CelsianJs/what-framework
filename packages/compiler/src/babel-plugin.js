@@ -78,7 +78,7 @@ function constantTag(elPath) {
   const name = elPath.node.openingElement.name;
   if (!t.isJSXIdentifier(name) || !/^[A-Z]/.test(name.name)) return null;
   const binding = elPath.scope.getBinding(name.name);
-  if (!binding || !binding.constant || !t.isVariableDeclarator(binding.path.node)) return null;
+  if (!binding || binding.constantViolations.length > 0 || !t.isVariableDeclarator(binding.path.node)) return null;
   const init = binding.path.node.init;
   return t.isStringLiteral(init) && /^[a-z][a-zA-Z0-9]*(-[a-zA-Z0-9]+)*$/.test(init.value) ? init.value : null;
 }
@@ -189,14 +189,19 @@ export default function whatBabelPlugin({ types }) {
           unwrapHostSpreads(path, hostProps);
 
           // Every name the file already spells, so a generated name never
-          // collides with one.
+          // collides with one. And whether it has JSX: a module without any
+          // (one compiled for its server actions or development names) gets
+          // none from the passes below, so the passes that only visit JSX,
+          // and the reading of its calls for the JSX lowering, are skipped.
+          let hasJsx = false;
           t.traverseFast(path.node, (node) => {
             if (node.type === 'Identifier' || node.type === 'JSXIdentifier') recordName(state, node.name);
+            else if (node.type === 'JSXElement' || node.type === 'JSXFragment') hasJsx = true;
           });
           // A client never builds a <noscript>'s content: with scripts on, the
           // browser parses it as text, so there is nothing of it to create or
           // to hydrate (React's rule). The server writes it.
-          if (!state.ssr) {
+          if (hasJsx && !state.ssr) {
             t.traverseFast(path.node, (node) => {
               if (node.type === 'JSXElement' && t.isJSXIdentifier(node.openingElement.name, { name: 'noscript' })) node.children = [];
             });
@@ -206,7 +211,7 @@ export default function whatBabelPlugin({ types }) {
           // is lowered as one on both targets (its namespace, a select's code,
           // hydration). A tag the compiler cannot read is a component call,
           // which what-core renders as the element at run time.
-          path.traverse({
+          if (hasJsx) path.traverse({
             JSXElement(elPath) {
               markRowKey(elPath, state);
               const tag = constantTag(elPath);
@@ -256,12 +261,12 @@ export default function whatBabelPlugin({ types }) {
           });
           // A spread's children, read where they render, once the props
           // they come from are read where they are used.
-          path.traverse({
+          if (hasJsx) path.traverse({
             JSXElement(elPath) {
               spreadChildren(elPath, state);
             },
           });
-          resolveCallees(path, calls, state.importedIdentifiers);
+          resolveCallees(path, hasJsx ? calls : null, state.importedIdentifiers);
         },
 
         exit(path, state) {

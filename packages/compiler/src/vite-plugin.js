@@ -22,6 +22,7 @@ import { generateRoutesModule, generateServerRoutesModule } from './file-router.
 import { IMPORT_CHANGES, SUBPATH_ONLY } from './tables/import-changes.js';
 import { runtimeMismatch } from './release.js';
 import { isFrameworkFile } from './framework-files.js';
+import { createCompilePool, workerCount, WORKER_THRESHOLD } from './compile-pool.js';
 
 const VIRTUAL_ROUTES_ID = 'virtual:what-routes';
 const RESOLVED_VIRTUAL_ID = '\0' + VIRTUAL_ROUTES_ID;
@@ -354,6 +355,10 @@ export default function whatVitePlugin(options = {}) {
     // rewrote, that <For> and a keyed .map() compile alike). Warnings about
     // code that misbehaves print either way.
     verbose = false,
+    // Compile in worker threads during `vite build`: false compiles on the
+    // main thread, a number sets the pool size. WHAT_COMPILER_WORKERS
+    // overrides it (0 is off). See src/compile-pool.js.
+    workers,
   } = options;
 
   let rootDir = '';
@@ -365,6 +370,14 @@ export default function whatVitePlugin(options = {}) {
   let typeScriptPlugin = null;
   let hydratableOutput = hydratable === true;
   const actionIdRegistry = new Map();
+  // Production builds: the compile pool (src/compile-pool.js), started once a
+  // build has compiled WORKER_THRESHOLD modules inline, used once a worker
+  // has loaded the compiler, ended by buildEnd.
+  let poolSize = 0;
+  /** @type {ReturnType<typeof createCompilePool> | null} */
+  let pool = null;
+  let compiledInline = 0;
+  let activeBuilds = 0;
   const dependencyPackages = new Map();
   // Development: each browser module's hot mode (src/hot.js), by file.
   /** @type {Map<string, string>} */
@@ -434,6 +447,24 @@ export default function whatVitePlugin(options = {}) {
       isDevMode = config.command === 'serve';
       hotServer = hot && isDevMode && !production && !(config.server && config.server.hmr === false);
       hydratableOutput = hydratable === 'auto' ? rendersOnServer(config) : hydratable === true;
+      poolSize = isDevMode ? 0 : workerCount(workers);
+    },
+
+    buildStart() {
+      activeBuilds++;
+    },
+
+    // The pool ends with the build that started it (each rebuild of
+    // `vite build --watch` starts inline again), and its workers have exited
+    // before the bundle is written.
+    async buildEnd() {
+      activeBuilds = Math.max(0, activeBuilds - 1);
+      if (activeBuilds > 0) return;
+      compiledInline = 0;
+      if (pool === null) return;
+      const ending = pool;
+      pool = null;
+      await ending.close();
     },
 
     configureServer(devServer) {
@@ -575,40 +606,20 @@ export default function whatVitePlugin(options = {}) {
       // Hot replacement drives the browser: a server module never gets it.
       const hotModule = hotServer && !serverTransform && !frameworkFile && !transformOptions?.optimizer;
 
-      try {
-        const result = transformSync(code, {
-          filename: id,
-          sourceMaps,
-          // Each statement on its source line in development (see config()).
-          retainLines: isDevMode && !production,
-          // Hermetic transform: never load the project's
-          // babel.config.js/.babelrc. A user's React preset or unrelated
-          // plugins corrupting What's JSX output is a debugging nightmare —
-          // and scanning the disk for config files on every transform is
-          // wasted I/O in dev.
-          configFile: false,
-          babelrc: false,
-          plugins: [
-            ...(hotModule ? [[whatHotPlugin, { file: actionFilenameForFile(cleanId), onMode: (mode) => hotModes.set(cleanId, mode) }]] : []),
-            ...(typeScriptPlugin !== null && cleanId.endsWith('.tsx') ? [[typeScriptPlugin, { isTSX: true, allowDeclareFields: true }]] : []),
-            [whatBabelPlugin, {
-              generate,
-              hydratable: generate === 'dom' && hydratableOutput,
-              production,
-              devMetadata: isDevMode && !production,
-              sourceLoc: isDevMode && !production ? sourceLocFor(this) : undefined,
-              autoSelector,
-              verbose,
-              projectRoot: rootDir || process.cwd(),
-              onActionId: registerActionId,
-              appSource: optedIn || autoCompile,
-            }]
-          ],
-          parserOpts: {
-            plugins: ['jsx', 'typescript']
-          }
-        });
+      const whatOptions = {
+        generate,
+        hydratable: generate === 'dom' && hydratableOutput,
+        production,
+        devMetadata: isDevMode && !production,
+        sourceLoc: isDevMode && !production ? sourceLocFor(this) : undefined,
+        autoSelector,
+        verbose,
+        projectRoot: rootDir || process.cwd(),
+        onActionId: registerActionId,
+        appSource: optedIn || autoCompile,
+      };
 
+      const finish = (result) => {
         if (!result || !result.code) {
           return null;
         }
@@ -623,21 +634,74 @@ export default function whatVitePlugin(options = {}) {
           code: result.code,
           map: result.map
         };
-      } catch (error) {
-        // The SSR guard is a verdict on a transform that SUCCEEDED, not a Babel
-        // failure. Passing it through the enrichment below would log "[what]
-        // Error transforming <file>" over it, which says the compile broke when
-        // it did not, and buries the part the developer has to read.
-        if (error && error.code === 'ERR_COMPILED_JSX_IN_SSR') throw error;
-        // Enrich Babel errors with file context for the error overlay
-        error.plugin = 'vite-plugin-what';
-        if (!error.id) error.id = id;
-        if (error.loc === undefined && error._loc) {
-          error.loc = { file: id, line: error._loc.line, column: error._loc.column };
+      };
+
+      const compileInline = () => {
+        try {
+          return finish(transformSync(code, {
+            filename: id,
+            sourceMaps,
+            // Each statement on its source line in development (see config()).
+            retainLines: isDevMode && !production,
+            // Hermetic transform: never load the project's
+            // babel.config.js/.babelrc. A user's React preset or unrelated
+            // plugins corrupting What's JSX output is a debugging nightmare —
+            // and scanning the disk for config files on every transform is
+            // wasted I/O in dev.
+            configFile: false,
+            babelrc: false,
+            plugins: [
+              ...(hotModule ? [[whatHotPlugin, { file: actionFilenameForFile(cleanId), onMode: (mode) => hotModes.set(cleanId, mode) }]] : []),
+              ...(typeScriptPlugin !== null && cleanId.endsWith('.tsx') ? [[typeScriptPlugin, { isTSX: true, allowDeclareFields: true }]] : []),
+              [whatBabelPlugin, whatOptions]
+            ],
+            parserOpts: {
+              plugins: ['jsx', 'typescript']
+            }
+          }));
+        } catch (error) {
+          // The SSR guard is a verdict on a transform that SUCCEEDED, not a Babel
+          // failure. Passing it through the enrichment below would log "[what]
+          // Error transforming <file>" over it, which says the compile broke when
+          // it did not, and buries the part the developer has to read.
+          if (error && error.code === 'ERR_COMPILED_JSX_IN_SSR') throw error;
+          // Enrich Babel errors with file context for the error overlay
+          error.plugin = 'vite-plugin-what';
+          if (!error.id) error.id = id;
+          if (error.loc === undefined && error._loc) {
+            error.loc = { file: id, line: error._loc.line, column: error._loc.column };
+          }
+          console.error(`[what] Error transforming ${id}:`, error.message);
+          throw error;
         }
-        console.error(`[what] Error transforming ${id}:`, error.message);
-        throw error;
-      }
+      };
+
+      // A production build compiles in the pool once it has shown it is
+      // large (src/compile-pool.js). Only the production compile goes there:
+      // no hot replacement, no type stripping, no development locations.
+      const pooled = poolSize > 0 && !isDevMode && !hotModule && typeScriptPlugin === null && whatOptions.sourceLoc === undefined
+        && (pool !== null || ++compiledInline > WORKER_THRESHOLD);
+      if (!pooled) return compileInline();
+      const active = pool ??= createCompilePool(poolSize);
+      // Until a worker has loaded the compiler the main thread keeps
+      // compiling: a module never waits for a worker to start.
+      if (!active.warm) return compileInline();
+      const pluginOptions = { ...whatOptions, onActionId: undefined };
+      return active.compile({ code, filename: id, sourceMaps, pluginOptions }).then((out) => {
+        // The main thread compiles a failed module again: it throws the
+        // error the inline path throws, with its code frame and log line.
+        if (out.failed) return compileInline();
+        try {
+          for (const metadata of out.actionIds) registerActionId(metadata);
+        } catch {
+          // A duplicate id: compile inline from the registry as it was, so
+          // the build fails with the inline error at the same call.
+          clearActionIdsForFile(actionFilenameForFile(cleanId));
+          return compileInline();
+        }
+        for (const [method, text] of out.diagnostics) console[method](text);
+        return finish({ code: out.code, map: out.map, metadata: { whatBuildsDom: out.whatBuildsDom } });
+      });
     },
 
     // Hot replacement: Vite updates the modules that accept the edit (each
@@ -722,7 +786,8 @@ export default function whatVitePlugin(options = {}) {
                   build.onLoad({ filter: SCRIPT_MODULE_RE }, async ({ path: id }) => {
                     const file = id.replace(/\\/g, '/');
                     if (!dependencyPackage(file, rootDir, dependencyPackages)) return undefined;
-                    const result = optimizeDependency.call(undefined, await fs.promises.readFile(id, 'utf8'), file);
+                    // The dev server never compiles in the pool, so this settles at once.
+                    const result = await optimizeDependency.call(undefined, await fs.promises.readFile(id, 'utf8'), file);
                     if (result === null) return undefined;
                     const ext = /\.([jt]sx?)$/.exec(id)?.[1];
                     return { contents: result.code, loader: ext ?? (/\.[cm]ts$/.test(id) ? 'ts' : 'js') };

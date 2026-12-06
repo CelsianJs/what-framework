@@ -303,9 +303,13 @@ export function registerTools(server, bridge) {
       const extras = refused.length ? { refused } : {};
       if (!live.length && !id) {
         const { total, available } = describeToolAvailability(false);
+        const down = bridge.failure?.();
         return ok({
           connected: false,
-          hint: 'No browser connected. Open or refresh the app in a browser with the dev server running (the what-devtools-mcp Vite plugin connects it), then call again.',
+          ...(down ? { bridge: { listening: false, error: down.error } } : {}),
+          hint: down
+            ? down.hint
+            : 'No browser connected. Open or refresh the app in a browser with the dev server running (the what-devtools-mcp Vite plugin connects it), then call again.',
           offlineTools: available.map((t) => t.name),
           toolCount: total,
           ...extras,
@@ -370,10 +374,10 @@ export function registerTools(server, bridge) {
     'Signals with current values and async computeds with status, in-flight run and last error. Filter by name regex or id; named signals come first. Values are previews; one id returns a longer preview. Pages with offset.',
     {
       filter: z.string().optional().describe('Regex on signal names (ignored if id is set)'),
-      id: z.number().optional().describe('One writable signal by signal id'),
-      effectId: z.number().optional().describe('One async computed by its effect id'),
-      limit: z.number().optional().default(20).describe('Max signals (default 20, max 100)'),
-      offset: z.number().optional().default(0).describe('Skip this many matches (from a previous answer\'s next)'),
+      id: z.number().int().optional().describe('One writable signal by signal id'),
+      effectId: z.number().int().optional().describe('One async computed by its effect id'),
+      limit: z.number().int().min(1).optional().default(20).describe('Max signals (default 20, max 100)'),
+      offset: z.number().int().min(0).optional().default(0).describe('Skip this many matches (from a previous answer\'s next)'),
       named_only: z.boolean().optional().default(false).describe('Drop signals without a debug name'),
       session: sessionParam(z),
     },
@@ -416,11 +420,11 @@ export function registerTools(server, bridge) {
     'what_effects',
     'Effects, bindings and computeds with run counts, dependencies and async status. Use what_why for causal history. Filter by run count, name regex or a dependency. Pages with offset.',
     {
-      minRunCount: z.number().optional().describe('Only effects that ran at least this many times'),
+      minRunCount: z.number().int().min(0).optional().describe('Only effects that ran at least this many times'),
       filter: z.string().optional().describe('Regex on effect names'),
-      depSignalId: z.number().optional().describe('Only effects that read this signal'),
-      limit: z.number().optional().default(50).describe('Max effects (default 50, max 200)'),
-      offset: z.number().optional().default(0).describe('Skip this many matches (from a previous answer\'s next)'),
+      depSignalId: z.number().int().optional().describe('Only effects that read this signal'),
+      limit: z.number().int().min(1).optional().default(50).describe('Max effects (default 50, max 200)'),
+      offset: z.number().int().min(0).optional().default(0).describe('Skip this many matches (from a previous answer\'s next)'),
       session: sessionParam(z),
     },
     async ({ minRunCount, filter, depSignalId, limit, offset, session: sid }) => withState(sid, async ({ session, state, seq }) => {
@@ -461,10 +465,10 @@ export function registerTools(server, bridge) {
     {
       filter: z.string().optional().describe('Regex on component names'),
       tree: z.boolean().optional().default(false).describe('Return the nested hierarchy with per-component signal/effect counts'),
-      rootId: z.number().optional().describe('With tree:true, start at this component'),
-      depth: z.number().optional().default(10).describe('With tree:true, max depth (default 10)'),
-      limit: z.number().optional().default(100).describe('Flat list: max components (default 100)'),
-      offset: z.number().optional().default(0).describe('Flat list: skip this many matches'),
+      rootId: z.number().int().optional().describe('With tree:true, start at this component'),
+      depth: z.number().int().min(0).optional().default(10).describe('With tree:true, max depth (default 10)'),
+      limit: z.number().int().min(1).optional().default(100).describe('Flat list: max components (default 100)'),
+      offset: z.number().int().min(0).optional().default(0).describe('Flat list: skip this many matches'),
       session: sessionParam(z),
     },
     async ({ filter, tree, rootId, depth, limit, offset, session: sid }) => withState(sid, async ({ state, seq }) => {
@@ -519,8 +523,8 @@ export function registerTools(server, bridge) {
     'All state at once (signals, effects, components). mode "save" stores a baseline for this page; mode "diff" returns what changed since: signals changed (by revision, so any write counts)/added/removed, effects that re-ran (with run deltas), components mounted/unmounted, new diagnostics. A diff never crosses pages.',
     {
       mode: z.enum(['full', 'save', 'diff']).optional().default('full').describe('full (default), save a baseline, or diff against it'),
-      maxSignals: z.number().optional().default(100).describe('full: max signals (default 100)'),
-      maxEffects: z.number().optional().default(100).describe('full: max effects (default 100)'),
+      maxSignals: z.number().int().min(0).optional().default(100).describe('full: max signals (default 100)'),
+      maxEffects: z.number().int().min(0).optional().default(100).describe('full: max effects (default 100)'),
       session: sessionParam(z),
     },
     async ({ mode, maxSignals, maxEffects, session: sid }) => withState(sid, async ({ session, state, seq }) => {
@@ -618,10 +622,10 @@ export function registerTools(server, bridge) {
     'what_errors',
     'Coded diagnostics the page reported (code, severity, count, owner path, source location) and errors it threw (in effects, event handlers, promises), oldest first, each code with its fix. summary counts everything; the list pages: pass after (a seq from any answer) or next.',
     {
-      after: z.number().optional().describe('Only entries newer than this seq'),
+      after: z.number().int().min(0).optional().describe('Only entries newer than this seq'),
       code: z.string().optional().describe('Exact diagnostic or error code, e.g. ERR_HYDRATION_MISMATCH'),
       severity: z.enum(['error', 'warning', 'all']).optional().default('all').describe('Filter by severity (default all)'),
-      limit: z.number().optional().default(20).describe('Max entries (default 20, max 100)'),
+      limit: z.number().int().min(1).optional().default(20).describe('Max entries (default 20, max 100)'),
       session: sessionParam(z),
     },
     async ({ after, severity, limit, code, session: sid }) => {
@@ -703,7 +707,15 @@ export function registerTools(server, bridge) {
       const closedNote = session.socket === null ? { note: `Session ${session.id} has closed; showing what it reported.` } : {};
 
       if (!all.length) {
-        return ok({ diagnostics: [], errors: [], note: after ? `Nothing new after seq ${after}.` : 'No diagnostics or errors on this page load.', ...(Object.keys(lost).length ? { lost } : {}), ...closedNote }, seq);
+        // With a filter, say what the filter left out: "nothing on this page"
+        // would be false while the page reported other codes.
+        const filtered = code || severity !== 'all';
+        const other = filtered ? bridge.getDiagnostics(session, { after: cursor }).length + bridge.getErrors(session, { after: cursor }).length : 0;
+        const what = [code && `code ${code}`, severity !== 'all' && `severity ${severity}`].filter(Boolean).join(' and ');
+        const note = filtered
+          ? `Nothing matches ${what}${after ? ` after seq ${after}` : ''}${other ? `; ${other} other entr${other === 1 ? 'y does' : 'ies do'} (call without the filter).` : '.'}`
+          : after ? `Nothing new after seq ${after}.` : 'No diagnostics or errors on this page load.';
+        return ok({ diagnostics: [], errors: [], note, ...(Object.keys(lost).length ? { lost } : {}), ...closedNote }, seq);
       }
       return ok({
         summary,
@@ -722,10 +734,10 @@ export function registerTools(server, bridge) {
     'what_events',
     'What happened, without waiting: events after a cursor, oldest first (includes async, transitions, optimistic overlays, Suspense and hydration) (writes with their writer, effect runs with their cause, mounts, diagnostics, errors, page loads). Pass after = the seq or since from an earlier answer. more:true means call again with after = next; reading from next never repeats or skips.',
     {
-      after: z.number().optional().describe('Return events with seq greater than this (default: the oldest kept)'),
+      after: z.number().int().min(0).optional().describe('Return events with seq greater than this (default: the oldest kept)'),
       types: z.array(z.enum(['diagnostic', 'error', 'write', 'run', 'mount', 'lifecycle', 'page', 'async', 'transition', 'optimistic', 'suspense', 'hydration', 'action', 'hmr'])).optional()
         .describe('Only these kinds (default: all)'),
-      limit: z.number().optional().default(50).describe('Max events (default 50, max 500)'),
+      limit: z.number().int().min(1).optional().default(50).describe('Max events (default 50, max 500)'),
       session: sessionParam(z),
     },
     async ({ after, types, limit, session: sid }) => {
@@ -819,9 +831,9 @@ export function registerTools(server, bridge) {
 
   server.tool(
     'what_set_signal',
-    'Write a signal in the running app. Returns the previous and new values, the effects that ran, and since: what_events({after: since}) shows everything the write caused, including later async work.',
+    'Write a signal in the running app. Returns its name, the previous and new values, the effects that ran, and since: what_events({after: since}) shows everything the write caused, including later async work. Pass a signal id from what_signals: effect and computed ids are another numbering.',
     {
-      signalId: z.number().describe('Signal id (from what_signals)'),
+      signalId: z.number().int().describe('Signal id: the id of a writable signal in what_signals, not an effect or computed id'),
       value: z.any().describe('New value (JSON). A string that parses as JSON (a number, boolean, null, array or object) is parsed ("42" becomes 42); pass rawString:true to write the string exactly.'),
       rawString: z.boolean().optional().describe('Write a string value exactly as given, without JSON parsing'),
       session: sessionParam(z),
@@ -833,7 +845,7 @@ export function registerTools(server, bridge) {
         const written = rawString && typeof value === 'string' ? value : coerceJsonValue(value);
         const { data, seq, since } = await bridge.request(session, 'set-signal', { signalId, value: written });
         if (data?.error) return fail(data.error, 'Signal ids change when the page reloads; call what_signals again.');
-        return ok({ signalId, previous: data.previous, current: data.current, ...(await actionEvents(bridge, session, since, seq)) }, seq);
+        return ok({ signalId, ...(typeof data.name === 'string' ? { name: data.name } : {}), previous: data.previous, current: data.current, ...(await actionEvents(bridge, session, since, seq)) }, seq);
       } catch (e) {
         return fail(e.message);
       }

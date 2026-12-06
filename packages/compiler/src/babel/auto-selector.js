@@ -80,7 +80,7 @@ export function lowerRowSelectors(rowJsx, mapFn, state) {
         && !inside.has(callee.object.name) && state.signalNames && state.signalNames.propsObjects
         && state.signalNames.propsObjects.has(callee.object.name)) {
       const binding = state._jsxScope && state._jsxScope.getBinding(callee.object.name);
-      return binding && binding.kind === 'param' && binding.constant && binding.path.parentPath.node._whatPropsPattern === true
+      return binding && binding.kind === 'param' && binding.constantViolations.length === 0 && binding.path.parentPath.node._whatPropsPattern === true
         ? `${callee.object.name}.${callee.property.name}` : null;
     }
     if (!t.isIdentifier(callee)) return null;
@@ -90,7 +90,7 @@ export function lowerRowSelectors(rowJsx, mapFn, state) {
       (state.importedIdentifiers && state.importedIdentifiers.has(name));
     if (!accessor) return null;
     const binding = state._jsxScope && state._jsxScope.getBinding(name);
-    return binding && binding.constant ? name : null;
+    return binding && binding.constantViolations.length === 0 ? name : null;
   };
 
   const isRowKey = (node) => {

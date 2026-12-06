@@ -79,7 +79,7 @@
     "node": ">=20"
   },
   "devDependencies": {
-    "@celsian/vura-contract": "^0.8.3",
+    "@celsian/vura-contract": "^0.10.0",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.5",
     "esbuild": "^0.28.2",
@@ -90,7 +90,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "@chenglou/pretext": "^0.0.8"
+    "@chenglou/pretext": "^1.0.0"
   },
   "overrides": {
     "esbuild": "^0.28.2",

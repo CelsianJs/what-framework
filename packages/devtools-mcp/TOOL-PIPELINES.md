@@ -2,7 +2,7 @@
 
 > **Audience:** AI coding agents (Claude Code, Cursor, Windsurf, Copilot, etc.)
 > **Purpose:** Call the right tools, in the right order, using the fewest tokens.
-> **Tools covered:** 24
+> **Tools covered:** 26
 
 This document is available as an MCP resource at `what://docs/tool-pipelines`.
 
@@ -22,6 +22,7 @@ Approximate response sizes on a 20-component app (estimates; values and lists sc
 | `what_fix` | Fix and worked example for one error code or pasted message | 100-250 |
 | `what_lint` | Lint rules plus a real compile of a snippet | 50-300 |
 | `what_scaffold` | Boilerplate for a component, page, form, store or island | 100-300 |
+| `what_docs` | Import line for a What export, and the best-matching docs sections | 300-1500 |
 
 ### Cheap (~100-400 tokens)
 
@@ -50,6 +51,7 @@ Approximate response sizes on a 20-component app (estimates; values and lists sc
 | Tool | What it does |
 |------|-------------|
 | `what_explain` | One component: signals, effects, DOM, diagnostics |
+| `what_why` | Why one effect, binding or component last ran or skipped, back to the write that caused it |
 | `what_dependency_graph` | Read edges between signals and effects |
 | `what_dom_inspect` | Rendered DOM of one component |
 | `what_snapshot` (full) | All signals, effects and components |
@@ -90,6 +92,7 @@ what_set_signal { signalId, value }                   -> the write and every run
 what_events { after: seq, types: ["write", "run"] }   -> the writes (with writer) and runs (with cause) since
 what_signal_trace { signalId }                        -> recent writes: from/to, by (writer), ran
 what_dependency_graph { signalId, direction: "downstream" }   -> who should have re-run
+what_why { bindingId }                                -> the binding's last run or skip, back to the write
 ```
 A write with no run of the binding you expected means the value is read once (component body, `peek()`), not in a tracked function.
 
@@ -101,9 +104,10 @@ what_components { filter: "Name" } -> what_explain { componentId }
 ### E: "I'm building a new feature"
 ```
 what_look { componentId }            -> match existing styling
+what_docs { query: "useQuery" }      -> the import line and the API's docs
 what_scaffold { type, name }         -> structure
 (write code)
-what_lint { code }                   -> rules plus a real compile; repeat until clean
+what_lint { code }                   -> rules, a real compile and missing imports; repeat until clean
 what_snapshot { mode: "save" }
 what_set_signal { signalId, value }  -> simulate the trigger
 what_snapshot { mode: "diff" }       -> verify the cascade
@@ -165,7 +169,7 @@ Is the app connected?
 
 **Multi-agent:** give each agent a subset so they do not repeat calls.
 
-- **Build agent:** `what_scaffold`, `what_lint`, `what_snapshot`, `what_errors`, `what_look`
+- **Build agent:** `what_docs`, `what_scaffold`, `what_lint`, `what_snapshot`, `what_errors`, `what_look`
 - **Debug agent:** `what_errors`, `what_fix`, `what_events`, `what_signals`, `what_signal_trace`, `what_dependency_graph`
 - **Review agent:** `what_connection_status`, `what_diagnose`, `what_page_map`, `what_components`, `what_explain`
 - **UI agent:** `what_page_map`, `what_look`, `what_screenshot` (sparingly)

@@ -323,7 +323,7 @@ export function connectDevToolsMCP({ port = 9229, token = '', discoveryUrl = '' 
         if (devtools.withWriteOrigin) devtools.withWriteOrigin({ kind: 'what_set_signal' }, () => entry.ref(args.value));
         else entry.ref(args.value);
         settleEffects();
-        return { previous, current: devtools.preview(entry.ref.peek(), 300), rev: entry.rev };
+        return { name: entry.name, previous, current: devtools.preview(entry.ref.peek(), 300), rev: entry.rev };
       }
       case 'invalidate-cache': {
         const result = invalidateCache(window.__WHAT_CORE__ || {}, args.key);

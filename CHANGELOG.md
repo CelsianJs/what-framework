@@ -2,6 +2,78 @@
 
 All notable changes to What Framework will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- what-compiler works with Babel 7.29.17 and later. That Babel reports every
+  import as a binding that can change, and the compiler read the flag to ask
+  whether a binding is reassigned. With a fresh install the auto-selector
+  stopped rewriting `selected() === row.id` when `selected` was imported, and
+  the warning for a stateful snapshot field read from a relative hook was
+  lost. Compiled output is byte-identical to the output under Babel 7.29.7.
+
+### Performance
+
+- `vite build` compiles in worker threads once a build has compiled 128
+  modules, so a large app compiles on several cores. The main thread keeps
+  compiling until a worker has loaded the compiler, so a build of a few
+  hundred modules is no slower than before. The output is byte-identical. `what({ workers: false })` or `WHAT_COMPILER_WORKERS=0`
+  compiles on the main thread; `what({ workers: n })` sets the pool size
+  (default: available cores minus one, at most 4).
+- Compile a module with no JSX (one the Vite plugin compiles for its server
+  actions or development names) about 20% faster: the compiler no longer runs
+  its JSX-only passes and call analysis on it. The output is unchanged.
+- Reconcile a keyed list after a single row moves (a drag-and-drop reorder)
+  reading each key in the moved range once instead of three times: the rows
+  the move shifts hold the same items, so their keys are not read. A key that
+  builds a string (`key={`${a}-${b}`}`) makes such a move about 40% faster.
+
+### CLI and agent tooling
+
+- what-devtools-mcp: add `what_docs` (offline, the 26th tool): the import
+  line for any What export, read from the installed packages, and the
+  best-matching sections of the what://docs guides, for clients that cannot
+  read MCP resources. Every tool now carries MCP annotations (a title,
+  `readOnlyHint`, `destructiveHint`, `openWorldHint`), so a client can run
+  the read-only ones in parallel without asking.
+- what-devtools-mcp: `what_lint` names each What export used without an
+  import (`MISSING_IMPORT`, with the import line), and code ESLint cannot
+  parse (TypeScript without a project config) is a `NOT_LINTED` error
+  instead of an answer with no issues. Without a project config the
+  snippet is linted under its `filePath`. `what_scaffold` refuses a
+  reserved word as a signal or prop name, and takes a store name with or
+  without `use`.
+- what-devtools-mcp: a server whose bridge port is taken (two agent
+  sessions in one project) stays up with its offline tools and docs, and
+  says which PID holds the port; it used to exit, and the client saw only
+  "Connection closed". `what_screenshot`'s JPEG is no longer black where
+  the component is transparent. `what_navigate` reports `redirected` for a
+  guard or middleware redirect, and no longer reports a relative path that
+  arrived as `cancelled`.
+- create-what: `--css=<none|tailwind|stylex>` picks the SPA styling without
+  a prompt, so every prompt now has a flag. An unknown option is an error
+  (a typo such as `--templat=islands` scaffolded the default SPA).
+- what-framework-cli: `what dev` no longer starts its own what-devtools-mcp.
+  That copy held the bridge ports, so the server an agent's MCP client
+  started from `.mcp.json` exited with "port in use". `--no-mcp` and
+  `--mcp-port` are accepted and ignored.
+- what-framework-cli: add `what info` (project kind, the command for each
+  step, What package versions, MCP and agent setup) and `what doctor` (setup
+  checks with a fix for each, exit 1 on a failure), both with `--json`, and
+  `--json` for `what build` and `what generate`.
+- what-framework-cli: `what <command> --help` prints the command's options
+  and no longer runs it (`what build --help` built, `what dev --help` started
+  a server). An unknown option or a bad value (`--port abc`) is an error, and
+  `--name=value` works. A busy port, a syntax error in a module and a
+  `what.config.js` that does not load end with a message saying what to do
+  instead of a stack trace or silently using the defaults.
+- what-framework-cli: `what dev`, `what build` and `what preview` refuse a
+  Vite or full-stack app (which they served as raw JSX or built into a
+  `dist/` with no page) and name its own npm script. `what preview` listens
+  on `--host` (default localhost) as its help said; it listened on every
+  interface.
+
 ## [0.15.1] - Unreleased
 
 - Recompile mixed What and React importers when a component changes runtime,
