@@ -21,6 +21,25 @@ All notable changes to What Framework will be documented in this file.
 - Keep the compiler's smaller function helper for known What components
   with current Babel versions.
 - Improve the plain and mixed SPA starters' accessibility and form examples.
+- what-framework-cli: `what dev` no longer starts its own what-devtools-mcp.
+  That copy held the bridge ports, so the server an agent's MCP client
+  started from `.mcp.json` exited with "port in use". `--no-mcp` and
+  `--mcp-port` are accepted and ignored.
+- what-framework-cli: add `what info` (project kind, the command for each
+  step, What package versions, MCP and agent setup) and `what doctor` (setup
+  checks with a fix for each, exit 1 on a failure), both with `--json`, and
+  `--json` for `what build` and `what generate`.
+- what-framework-cli: `what <command> --help` prints the command's options
+  and no longer runs it (`what build --help` built, `what dev --help` started
+  a server). An unknown option or a bad value (`--port abc`) is an error, and
+  `--name=value` works. A busy port, a syntax error in a module and a
+  `what.config.js` that does not load end with a message saying what to do
+  instead of a stack trace or silently using the defaults.
+- what-framework-cli: `what dev`, `what build` and `what preview` refuse a
+  Vite or full-stack app (which they served as raw JSX or built into a
+  `dist/` with no page) and name its own npm script. `what preview` listens
+  on `--host` (default localhost) as its help said; it listened on every
+  interface.
 
 ## [0.15.0] - Unreleased
 

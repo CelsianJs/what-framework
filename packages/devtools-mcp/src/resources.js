@@ -747,13 +747,17 @@ Projects from \`create-what\` run on their own scripts: the SPA and islands temp
 ## Commands
 
 \`\`\`bash
-what dev        # dev server with HMR (--port, default 3000; --host)
-what build      # production build: minified, content-hashed, gzipped
-what preview    # serve the production build (--port, default 4000)
-what generate   # pre-render every page in pagesDir to dist/<route>/index.html
+what dev        # buildless dev server with live reload (--port, default 3000; --host, default localhost; --allowed-hosts a,b)
+what build      # production build: minified, content-hashed, gzipped (--json)
+what preview    # serve the production build (--port, default 4000; --host; --allowed-hosts)
+what generate   # pre-render every page in pagesDir to dist/<route>/index.html (--json)
 what start      # run the project's server.js (full-stack template)
 what init       # create a new project (same scaffold as npm create what@latest)
+what info       # project kind, the command for each step, What package versions, MCP setup (--json)
+what doctor     # check the setup, with a fix per problem; exits 1 when a check fails (--json)
 \`\`\`
+
+In any What project, \`what info --json\` says which command runs each step (\`npm run dev\` for a Vite app, \`what dev\` for a buildless one), and \`what doctor --json\` finds what is set up wrong: packages from two releases, a missing Vite plugin, MCP config. \`what dev\`, \`what build\` and \`what preview\` refuse a Vite or full-stack app and name its script. \`what <command> --help\` prints a command's options without running it, an unknown option is an error, and every failure exits 1.
 
 ## Configuration
 
