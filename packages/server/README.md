@@ -732,19 +732,30 @@ in the browser as native ES modules through an import map. Three Node-only
 helpers serve it:
 
 ```js
+import { fileURLToPath } from 'node:url';
 import { clientPackages, importMapFor, modulePreloads, modulePreloadTags, sendFile } from 'what-framework/server';
+import { resolveStaticFile } from './static-files.js'; // your allowlist: a URL path -> an absolute file, or null
 
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const isProd = process.env.NODE_ENV === 'production';
 // Every subpath what-framework, what-core, what-router and what-server
 // export, at /node_modules/<name>/: production builds (dist/*.min.js) in
 // production, sources in development.
 const importMap = importMapFor(clientPackages({ root: ROOT, production: isProd }));
 // <link rel="modulepreload"> for the entry's static import graph. Only URLs
-// your own static file check accepts are listed. Put them after the map.
+// your own static file check accepts are listed. They go after the map.
 const preloads = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
+export const documentOptions = {
+  clientEntry: '/src/entry-client.js',
+  head: `<script type="importmap">${JSON.stringify(importMap)}</script>${preloads}`,
+};
 
-// In the request listener, for a file your allowlist accepted:
-if (file) return sendFile(req, res, file, { production: isProd });
+export function serveStatic(req, res) {
+  const file = resolveStaticFile(new URL(req.url, 'http://localhost').pathname);
+  if (!file) return false;
+  sendFile(req, res, file, { production: isProd });
+  return true;
+}
 ```
 
 `sendFile(req, res, file, options)` answers GET and HEAD. Text (JS, CSS,

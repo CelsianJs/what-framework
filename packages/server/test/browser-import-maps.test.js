@@ -7,7 +7,9 @@
 //
 // This walks each buildless smoke app's client graph the way a browser does
 // (static and dynamic imports, through the packages) and checks that the app's
-// own import map resolves every bare specifier to the file the package exports.
+// own import map (clientPackages() and importMapFor(), as its server.js builds
+// it) resolves every bare specifier to the file the package exports, in
+// development (sources) and in production (dist/*.min.js).
 // It also pins what what-server/islands, the browser half of this package,
 // asks an import map for, since every buildless app that loads it has to map
 // each of them.
@@ -16,8 +18,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
+import { clientPackages, importMapFor } from '../src/node.js';
 
 const repo = resolve(import.meta.dirname, '../../..');
 const appsDir = join(repo, 'smoke/apps');
@@ -29,14 +31,14 @@ const SKIP = { skip: true };
  * `browser`, `import`, `default`), not with esbuild's own defaults, whose
  * `module` condition is the bundler tier.
  */
-async function browserImports(entry) {
+async function browserImports(entry, conditions = ['browser']) {
   const found = [];
   await build({
     entryPoints: [entry],
     bundle: true,
     write: false,
     platform: 'browser',
-    conditions: ['browser'],
+    conditions,
     format: 'esm',
     logLevel: 'silent',
     plugins: [{
@@ -48,7 +50,7 @@ async function browserImports(entry) {
             kind: args.kind, importer: args.importer, resolveDir: args.resolveDir, pluginData: SKIP,
           });
           if (r.errors.length) return { errors: r.errors };
-          found.push({ spec: args.path, importer: args.importer, file: r.path });
+          found.push({ spec: args.path, importer: args.importer, file: r.path, kind: args.kind });
           return { path: r.path };
         });
       },
@@ -57,14 +59,9 @@ async function browserImports(entry) {
   return found;
 }
 
-// The app's `const importMap = { ... };` as development builds it (isProd
-// false maps the devtools entries too).
-function appImportMap(serverFile) {
-  const src = readFileSync(serverFile, 'utf8');
-  const m = /^const importMap = (\{[\s\S]*?\n\});$/m.exec(src);
-  assert.ok(m, `${relative(repo, serverFile)} declares \`const importMap = { ... };\``);
-  const { imports, scopes = {} } = runInNewContext(`(${m[1]})`, { isProd: false, Object });
-  return { imports, scopes };
+// The app's import map, as its server.js builds it for each mode.
+function appImportMap(dir, production) {
+  return importMapFor(clientPackages({ root: dir, dev: !production, production }));
 }
 
 // The URL a map entry points at, as a file: /node_modules/<name>/<path> is
@@ -96,26 +93,29 @@ function scoped(scopes, spec, importer) {
 
 const apps = readdirSync(appsDir)
   .filter((name) => existsSync(join(appsDir, name, 'server.js')))
-  .filter((name) => /^const importMap = /m.test(readFileSync(join(appsDir, name, 'server.js'), 'utf8')));
+  .filter((name) => /importMapFor\(clientPackages\(/.test(readFileSync(join(appsDir, name, 'server.js'), 'utf8')));
 
 test('every buildless smoke app is checked', () => {
   assert.deepEqual(apps.sort(), ['newsroom', 'ops-console', 'scrollytelling', 'storefront']);
 });
 
-for (const app of apps) {
-  test(`${app}: the import map resolves every bare import its client entry reaches`, async () => {
+for (const [app, production] of apps.flatMap((name) => [[name, false], [name, true]])) {
+  test(`${app}: the ${production ? 'production' : 'development'} import map resolves every bare import its client entry reaches`, async () => {
     const dir = join(appsDir, app);
     const server = readFileSync(join(dir, 'server.js'), 'utf8');
     const entries = [...new Set([...server.matchAll(/clientEntry:\s*'([^']+)'/g)].map((m) => m[1]))];
     assert.ok(entries.length > 0, `${app} names a client entry`);
-    const { imports: map, scopes } = appImportMap(join(dir, 'server.js'));
+    const { imports: map, scopes } = appImportMap(dir, production);
 
     const problems = [];
     for (const [spec, url] of Object.entries(map)) {
       if (!mappedFile(url, packageName(spec))) problems.push(`${spec} maps to ${url}, which is not a file in ${packageName(spec)}`);
     }
     for (const entry of entries) {
-      for (const { spec, importer, file } of await browserImports(join(dir, entry))) {
+      for (const { spec, importer, file, kind } of await browserImports(join(dir, entry), production ? ['production'] : ['browser'])) {
+        // The devtools: imported only behind __WHAT_DEV__, never mapped or
+        // served in production.
+        if (production && kind === 'dynamic-import' && spec.startsWith('what-devtools')) continue;
         const from = relative(repo, importer);
         const [name, url] = spec.startsWith('#') ? scoped(scopes, spec, importer) ?? [] : [packageName(spec), map[spec]];
         if (url === undefined) {
