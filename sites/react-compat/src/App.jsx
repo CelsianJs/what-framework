@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'what-framework';
 import { pkgs, categories, sortOrder, badgeMap, labelMap, npmPkg, REPOS } from './data.js';
 
+// Libraries the React package matrix drives on every pull request (data.js).
+const verified = pkgs.filter((p) => p.s === 'pass').length;
+
 // ── SVG Icons ──
 function DownloadIcon() {
   return (
@@ -188,11 +191,11 @@ function Hero() {
         <h1><span class="grad">Your React Libraries.</span><br />Same Imports.</h1>
         <p class="hero-sub">
           What Framework's <code>what-react</code> compat layer reimplements React's public API
-          on a signals-powered engine. Every library below earned its badge in a real app —
-          verified working, or tracked until it is.
+          on a signals-powered engine. Each library below shows its real status: verified by a
+          browser test on every pull request, or not tested yet.
         </p>
         <div class="stats-bar">
-          <Counter target={pkgs.filter((p) => p.s === 'pass').length} suffix="" colorClass="c-blue">Verified Working</Counter>
+          <Counter target={verified} suffix="" colorClass="c-blue">Verified in CI</Counter>
           <Counter target={pkgs.length} suffix="" colorClass="c-cyan">Libraries Tracked</Counter>
           <Counter target={0} suffix="" colorClass="c-purple">Lines Changed (Same Imports)</Counter>
           <Counter target={500} suffix="M+" colorClass="c-green">Ecosystem Downloads/wk</Counter>
@@ -214,8 +217,8 @@ function Packages() {
       <div class="container">
         <div class="reveal" ref={revealRef}>
           <div class="section-label">Ecosystem</div>
-          <h2 class="section-title">Every Library You Already Use</h2>
-          <p class="section-desc">Each package was installed, imported, and tested in a live app running on What's compat layer. No wrappers. No patches. No forks.</p>
+          <h2 class="section-title">The Libraries You Already Use</h2>
+          <p class="section-desc">{verified} of {pkgs.length} are verified: installed, built and driven in a real browser on What's compat layer on every pull request, with real React as the control. The rest are not tested yet. No wrappers. No patches. No forks.</p>
         </div>
 
         <div class="reveal" ref={filterRef}>
@@ -467,7 +470,7 @@ function CallToAction() {
     <section class="cta-section">
       <div class="container reveal" ref={ref}>
         <h2 class="cta-title">Your React code.<br />Our signals engine.</h2>
-        <p class="cta-desc">Migrate your entire project in under a minute. Keep every library you depend on.</p>
+        <p class="cta-desc">Add one plugin and keep your imports. {verified} libraries are verified on every pull request.</p>
         <div class="cta-buttons">
           <a href="https://github.com/CelsianJs/what-framework" class="btn btn-primary">
             <GitHubStroke />
