@@ -37,6 +37,12 @@
       "import": "./src/server.js",
       "default": "./src/server.js"
     },
+    "./actions": {
+      "types": "./actions.d.ts",
+      "production": "./dist/actions.min.js",
+      "import": "./src/actions.js",
+      "default": "./src/actions.js"
+    },
     "./render": {
       "types": "./render.d.ts",
       "production": "./dist/render.min.js",
@@ -113,6 +119,7 @@
     "data.d.ts",
     "router.d.ts",
     "server.d.ts",
+    "actions.d.ts",
     "ssr-runtime.d.ts",
     "testing.d.ts",
     "hot.d.ts",

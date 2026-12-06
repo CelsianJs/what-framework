@@ -372,6 +372,13 @@ export { useOptimistic } from 'what-core';
 
 export { onRevalidate, invalidatePath } from 'what-core/data';
 
+// --- Cache revalidation ---
+// The registry the deploy adapter binds what-isr to. Exported here too, so a
+// module the browser loads can declare an action that calls revalidatePath()
+// without importing the whole of what-server.
+
+export { revalidatePath, revalidateTag } from './revalidation-registry.js';
+
 // --- Server-side action handler ---
 // Add this to your server middleware.
 

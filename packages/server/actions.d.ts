@@ -10,4 +10,6 @@ export {
   invalidatePath,
   handleActionRequest,
   getRegisteredActions,
+  revalidatePath,
+  revalidateTag,
 } from './index.js';

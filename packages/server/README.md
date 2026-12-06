@@ -932,7 +932,8 @@ covered by automated tests.
 |---|---|
 | `what-server` | `renderToString`, `renderToStream`, `definePage`, `generateStaticPage`, `server` |
 | `what-server/islands` | Islands hydration runtime |
-| `what-server/actions` | Server actions and mutations |
+| `what-server/actions` | Server actions and mutations, `revalidatePath`, `revalidateTag` |
+| `what-server/form` | `<Form>` and `ACTION_ENDPOINT`, without the renderer or adapters |
 | `what-server/ssr-runtime` | The runtime half of what-compiler's server target (compiled output imports it as `what-framework/ssr-runtime`); not for application code |
 
 ## API
