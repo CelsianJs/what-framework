@@ -781,7 +781,7 @@ class Element extends Html {
     const inner = _resolveInnerHTML(props);
     if (inner != null) return open + String(inner) + '</' + tag + '>';
     const head = open + _afterOpen(tag, ns);
-    const content = field && field.text !== null ? escapeHtml(field.text) : children === null ? '' : children.parts(ns);
+    const content = field && field.text !== null ? escapeHtml(field.text) : children === null ? '' : Array.isArray(children) ? children.map(childPart) : children.parts(ns);
     if (typeof content !== 'string') return [head, ...content, '</' + tag + '>'];
     return head + content + '</' + tag + '>';
   }
@@ -793,6 +793,12 @@ class Element extends Html {
   rootTag() {
     return this.tag;
   }
+}
+
+// One of an element's h() children as a part (compiled.js): its text as
+// HTML, or what the stream renders in its place.
+function childPart(child) {
+  return typeof child === 'string' ? escapeHtml(child) : child;
 }
 
 function renderContent(children, renderChild, hk, ns) {
