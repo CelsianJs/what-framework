@@ -14,11 +14,12 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { installDOM } from '../../../test-utils/dom.js';
+import { withResolvers } from '../../../test-utils/with-resolvers.js';
 import { loadCompiled } from '../../../test-utils/load-compiled.js';
 
 installDOM();
 
-const { h, hydrate, flushSync, signal } = await import('../src/index.js');
+const { h, hydrate, flushSync, signal, computed } = await import('../src/index.js');
 const { getDiagnostics, clearDiagnostics } = await import('../src/diagnostics.js');
 
 const quiet = (fn) => {
@@ -288,6 +289,34 @@ describe('text the server holds in more than one node', () => {
       assert.equal(p.firstChild, nodes[0], 'the differing node took the client\'s text in place');
       assert.equal(p.lastChild, nodes[1], 'and the node the text runs on into is the server\'s');
       assert.equal(nodes[1].data, 'd');
+    } finally {
+      stop();
+      host.remove();
+    }
+  });
+});
+
+describe('a reactive attribute whose first value has not landed', () => {
+  it('the server\'s attribute goes until the value lands, as a client render shows none yet', async () => {
+    const gate = withResolvers();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    host.innerHTML = '<p title="from the server">x</p>';
+    const p = host.querySelector('p');
+    const reports = [];
+    function App() {
+      const name = computed(() => gate.promise);
+      return h('p', { title: () => name() }, 'x');
+    }
+    const stop = quiet(() => hydrate(h(App), host, { onHydrationError: (info) => reports.push(info) }));
+    try {
+      assert.equal(host.querySelector('p'), p, 'the server\'s element');
+      assert.equal(p.hasAttribute('title'), false, 'no attribute while the value is on its way');
+      assert.deepEqual(reports, []);
+      gate.resolve('ada');
+      await new Promise((resolve) => setImmediate(resolve));
+      flushSync();
+      assert.equal(p.getAttribute('title'), 'ada');
     } finally {
       stop();
       host.remove();
