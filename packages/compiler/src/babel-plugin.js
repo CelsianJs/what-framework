@@ -78,7 +78,7 @@ function constantTag(elPath) {
   const name = elPath.node.openingElement.name;
   if (!t.isJSXIdentifier(name) || !/^[A-Z]/.test(name.name)) return null;
   const binding = elPath.scope.getBinding(name.name);
-  if (!binding || !binding.constant || !t.isVariableDeclarator(binding.path.node)) return null;
+  if (!binding || binding.constantViolations.length > 0 || !t.isVariableDeclarator(binding.path.node)) return null;
   const init = binding.path.node.init;
   return t.isStringLiteral(init) && /^[a-z][a-zA-Z0-9]*(-[a-zA-Z0-9]+)*$/.test(init.value) ? init.value : null;
 }

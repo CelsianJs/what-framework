@@ -923,7 +923,7 @@ function functionName(fn) {
   const holder = fn.parentPath;
   if (holder.isVariableDeclarator({ init: fn.node }) && t.isIdentifier(holder.node.id)) {
     const binding = holder.scope.getBinding(holder.node.id.name);
-    return binding && binding.constant ? binding : null;
+    return binding && binding.constantViolations.length === 0 ? binding : null;
   }
   return null;
 }
@@ -933,8 +933,8 @@ function declaredFunction(callee, scope) {
   if (!t.isIdentifier(callee)) return null;
   const binding = bindingOf(callee, scope);
   if (!binding) return null;
-  if (binding.path.isFunctionDeclaration()) return binding.constant ? binding.path : null;
-  if (!binding.constant || !binding.path.isVariableDeclarator()) return null;
+  if (binding.path.isFunctionDeclaration()) return binding.constantViolations.length === 0 ? binding.path : null;
+  if (binding.constantViolations.length > 0 || !binding.path.isVariableDeclarator()) return null;
   const init = binding.path.get('init');
   return init.isArrowFunctionExpression() || init.isFunctionExpression() ? init : null;
 }
@@ -1042,7 +1042,7 @@ function declaredKind(binding) {
 function declarationKind(binding, lookup) {
   if (binding.kind === 'module' || binding.kind === 'param') return U;
   const path = binding.path;
-  if (!binding.constant) return countedKind(binding, lookup);
+  if (binding.constantViolations.length > 0) return countedKind(binding, lookup);
   if (path.isFunctionDeclaration()) return { f: path };
   if (!path.isVariableDeclarator() || !t.isIdentifier(path.node.id)) return U;
   const init = path.get('init');
@@ -1361,7 +1361,7 @@ function identKind(id, ev) {
     const kind = at.env.get(binding);
     if (kind !== undefined) return kind;
   }
-  if (!binding.constant) {
+  if (binding.constantViolations.length > 0) {
     const around = binding.scope.getFunctionParent();
     for (let at = ev; at !== null; at = at.outer) {
       if (around !== null && at.fn !== null && at.fn.node === around.block) return writtenKind(binding, at);
@@ -1528,7 +1528,7 @@ function assign(e, ev) {
 function destructure(pattern, kind, ev) {
   if (t.isIdentifier(pattern)) {
     const binding = bindingOf(pattern, ev.scope) || (ev.fn ? ev.fn.scope.getBinding(pattern.name) : null);
-    if (binding && binding.constant) ev.env.set(binding, kind);
+    if (binding && binding.constantViolations.length === 0) ev.env.set(binding, kind);
     else if (binding && binding.kind === 'param') ev.params.set(binding, kind);
     return;
   }

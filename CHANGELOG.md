@@ -4,6 +4,15 @@ All notable changes to What Framework will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- what-compiler works with Babel 7.29.17 and later. That Babel reports every
+  import as a binding that can change, and the compiler read the flag to ask
+  whether a binding is reassigned. With a fresh install the auto-selector
+  stopped rewriting `selected() === row.id` when `selected` was imported, and
+  the warning for a stateful snapshot field read from a relative hook was
+  lost. Compiled output is byte-identical to the output under Babel 7.29.7.
+
 ### Performance
 
 - Compile a module with no JSX (one the Vite plugin compiles for its server
