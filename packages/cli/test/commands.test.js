@@ -243,6 +243,48 @@ describe('failures say what to do', () => {
   });
 });
 
+test('what preview serves the pages what build and what generate wrote, and 404 for a missing file', async () => {
+  const cwd = tempDir('what-cli-preview-pages-');
+  try {
+    write(cwd, {
+      'dist/index.html': '<!doctype html><p>home</p>\n',
+      'dist/about/index.html': '<!doctype html><p>about</p>\n',
+      'dist/app.js': 'export const app = 1;\n',
+    });
+    const free = await busyPort();
+    free.server.close();
+    await new Promise((r) => free.server.once('close', r));
+    const { child, done } = start(['preview', '--port', String(free.port), '--host', '127.0.0.1'], cwd, /Local:/);
+    await done;
+    try {
+      const base = `http://127.0.0.1:${free.port}`;
+      const get = async (path, headers = {}) => {
+        const res = await fetch(base + path, { headers, redirect: 'manual' });
+        return { status: res.status, location: res.headers.get('location'), body: await res.text() };
+      };
+      const about = await get('/about/');
+      assert.equal(about.status, 200);
+      assert.match(about.body, /about/, 'the pre-rendered page, not the home page');
+      assert.deepEqual(await get('/about?tab=2'), { status: 302, location: '/about/?tab=2', body: '' }, 'the directory URL, as a static host answers');
+
+      const missing = await get('/nope.js');
+      assert.equal(missing.status, 404, 'a missing file is not answered with the home page');
+      assert.equal((await get('/app.js')).body, 'export const app = 1;\n');
+
+      // Navigations that match no file get the single-page fallback.
+      for (const [path, headers] of [['/dashboard/settings', {}], ['/users/ada.lovelace', { accept: 'text/html,*/*;q=0.8' }]]) {
+        const page = await get(path, headers);
+        assert.equal(page.status, 200, path);
+        assert.match(page.body, /home/, path);
+      }
+    } finally {
+      child.kill();
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('what dev starts no MCP server of its own, even with what-devtools-mcp installed', async () => {
   // The agent's MCP client starts what-devtools-mcp; a second copy started by
   // the dev server took its ports and the agent's server exited.

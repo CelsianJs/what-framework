@@ -70,6 +70,15 @@ what preview
 what preview --port 4000 --host 0.0.0.0
 ```
 
+It serves `dist/` the way a static host does: a file as it is, a directory URL
+(`/about/`) from its `index.html` (the pages `what generate` writes), and a
+directory without its trailing slash (`/about`) with a 302 to the slash. A
+navigation that matches no file gets `dist/index.html`, the single-page
+fallback. A navigation is a path whose last segment has no extension
+(`/dashboard`), or any request that accepts `text/html`, so a route such as
+`/users/ada.lovelace` still opens in the browser. Any other missing path
+(`/nope.js`) gets 404.
+
 ### `what generate`
 
 Static site generation. Runs a build, then pre-renders every page module in

@@ -934,22 +934,27 @@ async function preview() {
       res.end('Bad Request');
       return;
     }
-    if (pathname === '/') pathname = '/index.html';
-
-    // Security: Prevent path traversal
+    // As a static host serves the build: the file, else the directory's
+    // index.html (a page `what generate` wrote), else the single-page
+    // fallback for a navigation. A missing file (`/nope.js`) gets 404, so a
+    // broken import fails as one instead of loading the home page as code.
     const filePath = safePath(outDir, pathname);
-    if (filePath && existsSync(filePath) && statSync(filePath).isFile()) {
-      serveFile(res, filePath);
-    } else {
-      // SPA fallback
-      const indexPath = join(outDir, 'index.html');
-      if (existsSync(indexPath)) {
-        serveFile(res, indexPath);
-      } else {
-        res.writeHead(404);
-        res.end('Not found');
-      }
+    const stat = filePath === null ? undefined : statSync(filePath, { throwIfNoEntry: false });
+    if (filePath !== null && stat?.isFile()) return serveFile(res, filePath);
+    if (filePath !== null && stat?.isDirectory() && isFile(join(filePath, 'index.html'))) {
+      if (pathname.endsWith('/')) return serveFile(res, join(filePath, 'index.html'));
+      // The page's relative links resolve against the directory URL.
+      const query = req.url.indexOf('?');
+      res.writeHead(302, { Location: `${pathname}/${query === -1 ? '' : req.url.slice(query)}` });
+      res.end();
+      return;
     }
+    const indexPath = join(outDir, 'index.html');
+    const lastSegment = pathname.slice(pathname.lastIndexOf('/') + 1);
+    const navigation = !lastSegment.includes('.') || String(req.headers.accept).includes('text/html');
+    if (navigation && isFile(indexPath)) return serveFile(res, indexPath);
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('Not found');
   }));
 
   listen(server, port, host, 'what preview', () => {
@@ -1932,6 +1937,10 @@ function bundleRuntime(outDir, runtimeDirs) {
     writeFileSync(join(runtimeDir, name), code + '\n');
     writeFileSync(join(runtimeDir, name + '.gz'), gzipSync(code + '\n'));
   }
+}
+
+function isFile(path) {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 }
 
 function serveFile(res, filepath) {

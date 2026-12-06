@@ -6,6 +6,13 @@ All notable changes to What Framework will be documented in this file.
 
 ### Fixed
 
+- `what preview` serves what `what build` and `what generate` wrote. `/about/`
+  answered with the home page although `dist/about/index.html` existed, and
+  every path answered 200, so a missing script loaded the home page as code.
+  Now a directory URL serves its `index.html`, `/about` redirects (302) to
+  `/about/`, and a missing file such as `/nope.js` gets 404. A navigation that
+  matches no file (no extension in its last segment, or `Accept: text/html`)
+  still gets `dist/index.html`.
 - `sendFile()` no longer crashes the server or drops the connection on a file
   it cannot read. An unreadable text file of 1 KB or more threw EACCES from
   the request handler and ended the process; a smaller or binary one reset
