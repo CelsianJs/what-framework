@@ -53,11 +53,19 @@ export const packages = ['core', 'router', 'server', 'cache', 'what', 'compiler'
 // The source modules each tier is built from, read from the package's export
 // map: every `production` target (`./dist/<path>.min.js`) and `module` target
 // (`./dist/<path>.js`) is the output of the same condition object's `import`
-// target, `./src/<path>.js`. Returns package-relative `src/` paths.
+// target, `./src/<path>.js`. Returns package-relative `src/` paths, and for
+// the buildless tier (buildBuildlessTier) its entries' dist-relative paths.
 export function tierEntries(pkgDir) {
   const { exports } = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
-  const tiers = { production: [], bundler: [] };
+  const tiers = { production: [], bundler: [], buildless: [] };
   const visit = (conditions) => {
+    if (typeof conditions.buildless === 'string') {
+      const output = /^\.\/dist\/(buildless\/[^/]+\.js)$/.exec(conditions.buildless)?.[1];
+      if (!output || output === 'buildless/core.js' || typeof conditions.import !== 'string') {
+        throw new Error(`${pkgDir}: export condition "buildless" names ${conditions.buildless}, not ./dist/buildless/<name>.js beside an "import" target`);
+      }
+      tiers.buildless.push(output);
+    }
     if (typeof conditions.import === 'string') {
       const path = /^\.\/src\/(.+)\.js$/.exec(conditions.import)?.[1];
       for (const [tier, key, extension] of [['production', 'production', '.min.js'], ['bundler', 'module', '.js']]) {
@@ -266,12 +274,57 @@ export async function buildModules(pkgDir, distDir) {
     minifyIdentifiers: true,
     entryNames: '[dir]/[name].min',
   }, '.min.js');
+  await buildBuildlessTier(pkgDir, distDir);
+}
+
+// The buildless tier (dist/buildless/, the `buildless` export condition): for
+// a page that loads the package through an import map, with no bundler
+// (clientPackages in what-server). The production tier's one file per module
+// costs such a page one request each, about 30 for what-core. Here every
+// export's code is one minified core.js, built with the production tier's
+// options, and each export is a file that re-exports its names from it: one
+// module instance, and a page loads its entries plus core.js. Each export of
+// an entry is re-exported under its own name; core.js names it `<name>` the
+// first time and `<name>$<n>` when an earlier entry already took the name,
+// since two entries may export different bindings under one name.
+async function buildBuildlessTier(pkgDir, distDir) {
+  if (tierEntries(pkgDir).buildless.length === 0) return;
+  const { exports } = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
+  const entries = Object.values(exports)
+    .filter((conditions) => typeof conditions?.buildless === 'string')
+    .map((conditions) => ({ source: join(pkgDir, conditions.import), output: join(pkgDir, conditions.buildless) }));
+  const common = { bundle: true, packages: 'external', format: 'esm', platform: 'neutral', target: 'es2022', absWorkingDir: pkgDir, logLevel: 'silent', ...PRODUCTION };
+  const names = await build({ ...common, entryPoints: entries.map((entry) => entry.source), outdir: join(distDir, 'buildless-names'), metafile: true, write: false });
+  const exportsOf = new Map(Object.values(names.metafile.outputs).filter((output) => output.entryPoint).map((output) => [resolve(pkgDir, output.entryPoint), output.exports]));
+  const taken = new Set();
+  const lines = [];
+  for (const [index, entry] of entries.entries()) {
+    entry.names = exportsOf.get(entry.source).map((name) => {
+      const alias = taken.has(name) ? `${name}$${index}` : name;
+      taken.add(alias);
+      return [name, alias];
+    });
+    lines.push(`export { ${entry.names.map(([name, alias]) => `${name} as ${alias}`).join(', ')} } from ${JSON.stringify(entry.source)};`);
+  }
+  const core = await build({
+    ...common,
+    stdin: { contents: lines.join('\n'), resolveDir: pkgDir, sourcefile: 'buildless-core.js', loader: 'js' },
+    outfile: join(distDir, 'buildless', 'core.js'),
+    minify: true,
+    sourcemap: 'external',
+    write: false,
+  });
+  writeOutputs(core.outputFiles);
+  for (const entry of entries) {
+    const specifiers = entry.names.map(([name, alias]) => (name === alias ? name : `${alias} as ${name}`)).join(',');
+    writeFileSync(entry.output, `export{${specifiers}}from"./core.js";\n`);
+  }
 }
 
 // Bytes of one tier: `.min.js` files, or the readable `.js` files beside them.
 function distBytes(distDir, minified) {
   return filesUnder(distDir)
-    .filter((file) => file.endsWith('.js') && file.endsWith('.min.js') === minified)
+    .filter((file) => file.endsWith('.js') && file.endsWith('.min.js') === minified && !file.startsWith('buildless'))
     .reduce((total, file) => total + statSync(join(distDir, file)).size, 0);
 }
 
