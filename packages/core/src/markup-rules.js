@@ -40,6 +40,9 @@ export function isUrlAttr(name) {
 // reachable from JSON) is refused rather than allowed to throw mid-render.
 export function isUnsafeUrl(value) {
   if (value == null) return false;
+  // Every refused scheme ends in a colon, and removing characters or
+  // lowercasing never makes one: a string without one is a relative URL.
+  if (typeof value === 'string' && value.indexOf(':') === -1) return false;
   let normalized;
   try {
     normalized = String(value).replace(/[\p{Cc}\s]+/gu, '').toLowerCase();
