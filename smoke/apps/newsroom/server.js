@@ -52,16 +52,18 @@ const importMap = importMapFor(clientPackages({ root: ROOT, production: isProd }
 const devFlagScript = isProd ? '' : '<script>globalThis.__WHAT_DEV__=true</script>';
 
 // The modulepreload hints for the entry's static import graph go after the
-// import map (a preload before it makes the browser ignore the map). Computed
-// once in production, per render in development.
+// import map (a preload before it makes the browser ignore the map) and after
+// the stylesheet (on HTTP/1.1 the render-blocking CSS would otherwise queue
+// behind them). Computed once in production, per render in development.
 let preloads = null;
 export const documentOptions = {
   clientEntry: '/src/entry-client.js',
   get head() {
     if (preloads === null || !isProd) preloads = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
-    return `<script type="importmap">${JSON.stringify(importMap)}</script>${preloads}${devFlagScript}`
+    return `<script type="importmap">${JSON.stringify(importMap)}</script>${devFlagScript}`
       + '<link rel="stylesheet" href="/src/styles.css">'
-      + '<link rel="icon" type="image/svg+xml" href="/favicon.svg">';
+      + '<link rel="icon" type="image/svg+xml" href="/favicon.svg">'
+      + preloads;
   },
 };
 

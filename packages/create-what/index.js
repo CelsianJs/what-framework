@@ -1918,10 +1918,10 @@ const documentOptions = {
       preloads = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
     }
     return \`<script type="importmap">\${JSON.stringify(importMap)}</script>\` +
-      preloads +
       devToolsHead() +
       '<link rel="stylesheet" href="/src/styles.css">' +
-      '<link rel="icon" type="image/svg+xml" href="/favicon.svg">';
+      '<link rel="icon" type="image/svg+xml" href="/favicon.svg">' +
+      preloads;
   },
 };
 

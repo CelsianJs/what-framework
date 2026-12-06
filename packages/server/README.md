@@ -743,11 +743,13 @@ const isProd = process.env.NODE_ENV === 'production';
 // production, sources in development.
 const importMap = importMapFor(clientPackages({ root: ROOT, production: isProd }));
 // <link rel="modulepreload"> for the entry's static import graph. Only URLs
-// your own static file check accepts are listed. They go after the map.
+// your own static file check accepts are listed. They go after the map, and
+// after the stylesheet so the render-blocking CSS is not queued behind them.
+const css = '<link rel="stylesheet" href="/src/styles.css">';
 const preloads = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
 export const documentOptions = {
   clientEntry: '/src/entry-client.js',
-  head: `<script type="importmap">${JSON.stringify(importMap)}</script>${preloads}`,
+  head: `<script type="importmap">${JSON.stringify(importMap)}</script>${css}${preloads}`,
 };
 
 export function serveStatic(req, res) {

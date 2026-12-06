@@ -130,10 +130,10 @@ export const documentOptions = {
   // A getter, so devToolsHead() re-reads the token on every render.
   get head() {
     return `<script type="importmap">${JSON.stringify(importMap)}</script>` +
-      preloadTags() +
       devToolsHead() +
       '<link rel="stylesheet" href="/src/styles.css">' +
-      '<link rel="icon" type="image/svg+xml" href="/favicon.svg">';
+      '<link rel="icon" type="image/svg+xml" href="/favicon.svg">' +
+      preloadTags();
   },
 };
 

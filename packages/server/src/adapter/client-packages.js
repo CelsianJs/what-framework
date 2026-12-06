@@ -291,8 +291,9 @@ export function modulePreloads(entry, { importMap, resolveFile }) {
 
 /**
  * `<link rel="modulepreload">` tags for a list of URLs (modulePreloads()).
- * Put them after the page's import map: a preload placed before it makes
- * browsers ignore the map.
+ * Put them after the page's import map (a preload placed before it makes
+ * browsers ignore the map) and after its stylesheets (over HTTP/1.1 the
+ * render-blocking CSS would otherwise wait behind them).
  *
  * @param {string[]} urls
  */

@@ -212,5 +212,5 @@ export function modulePreloads(
   },
 ): string[];
 
-/** `<link rel="modulepreload">` tags for `urls`. Place them after the page's import map. */
+/** `<link rel="modulepreload">` tags for `urls`. Place them after the page's import map and its stylesheets. */
 export function modulePreloadTags(urls: string[]): string;

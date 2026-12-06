@@ -54,14 +54,15 @@ const sharedHead =
   '<link rel="icon" type="image/svg+xml" href="/favicon.svg">';
 
 // The modulepreload hints for the entry's static import graph go after the
-// import map (a preload before it makes the browser ignore the map). Computed
-// once in production, per render in development.
+// import map (a preload before it makes the browser ignore the map) and after
+// the stylesheet (on HTTP/1.1 the render-blocking CSS would otherwise queue
+// behind them). Computed once in production, per render in development.
 let preloads = null;
 const hydratedDocument = {
   clientEntry: '/src/entry-client.js',
   get head() {
     if (preloads === null || !isProd) preloads = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
-    return `<script type="importmap">${JSON.stringify(importMap)}</script>${preloads}${devFlagScript}${sharedHead}`;
+    return `<script type="importmap">${JSON.stringify(importMap)}</script>${devFlagScript}${sharedHead}${preloads}`;
   },
 };
 
