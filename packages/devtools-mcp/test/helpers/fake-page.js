@@ -24,34 +24,17 @@ function listen(server, port) {
   });
 }
 
-// Pairs are drawn below Linux's default ephemeral range (32768 to 60999),
-// where outgoing connections and their TIME-WAIT sockets take ports, so a
-// machine with thousands of those still has free pairs to offer.
-const PAIR_LOW = 20000;
-const PAIR_HIGH = 32766;
-
-function randomPairs() {
-  return { next: () => ({ done: false, value: PAIR_LOW + Math.floor(Math.random() * (PAIR_HIGH - PAIR_LOW)) }) };
-}
-
-/**
- * Two adjacent free ports: the bridge's WebSocket port and its control port.
- * Both are bound before the pair is offered, and a pair either of which is
- * taken is skipped. `candidates` (an iterator of first ports, random by
- * default) is for the helper's own test.
- */
-export async function freePortPair({ candidates = randomPairs(), attempts = 200 } = {}) {
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    const { done, value: first } = candidates.next();
-    if (done) break;
+/** Two adjacent free ports: the bridge's WebSocket port and its control port. */
+export async function freePortPair() {
+  for (let attempt = 0; attempt < 20; attempt++) {
     const a = createServer();
     const b = createServer();
     try {
-      await listen(a, first);
+      const first = await listen(a, 0);
       await listen(b, first + 1);
       return first;
     } catch {
-      // taken: try another pair
+      // try another pair
     } finally {
       a.close();
       b.close();
