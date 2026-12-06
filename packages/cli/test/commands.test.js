@@ -112,6 +112,11 @@ describe('options', () => {
     assert.match(parseArgs('dev', ['--port', '--host', 'x']).error, /--port needs a value/);
     assert.match(parseArgs('dev', ['--port', 'abc']).error, /port number from 1 to 65535/);
     assert.match(parseArgs('dev', ['--port', '70000']).error, /port number/);
+    // Both ends of the range are ports; one past either end is not.
+    assert.equal(parseArgs('dev', ['--port', '65535']).options.get('--port'), 65535);
+    assert.equal(parseArgs('preview', ['--port=1']).options.get('--port'), 1);
+    assert.match(parseArgs('dev', ['--port', '65536']).error, /port number from 1 to 65535/);
+    assert.match(parseArgs('dev', ['--port', '0']).error, /port number from 1 to 65535/);
     assert.match(parseArgs('build', ['--json=yes']).error, /takes no value/);
     assert.match(parseArgs('dev', ['src']).error, /takes no arguments/);
     // Ignored for compatibility: what dev used to start an MCP server.
