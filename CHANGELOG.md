@@ -38,8 +38,27 @@ All notable changes to What Framework will be documented in this file.
   stopped rewriting `selected() === row.id` when `selected` was imported, and
   the warning for a stateful snapshot field read from a relative hook was
   lost. Compiled output is byte-identical to the output under Babel 7.29.7.
+- `renderToStream` writes an element that compiled JSX decides where it is
+  placed (an `<option>` whose text is its value, the elements inside one) in
+  a template that also holds `<svg>` or `<math>`. It reported
+  `children.parts is not a function` and failed the page, while
+  `renderToString` and `renderToHydratableString` wrote it.
 
 ### Performance
+
+- Server rendering is faster where pages use URL attributes or compiled
+  fragments, with byte-identical HTML. The URL rule (`isUnsafeUrl`, used by
+  every renderer and the client) allows a string without a colon at once
+  instead of normalizing and splitting it, and a component given h()'s
+  shared empty props (every compiled `<>...</>`) gets its props without
+  V8's slow object copy. Indicative, one pinned core, 5 interleaved pairs,
+  not yet confirmed under the benchmark lock, renders per second with
+  `renderToString` (`renderToHydratableString` in brackets): a compiled
+  120-deep component tree 748 to 934 (790 to 892), a compiled 60-article
+  blog 4,706 to 5,482 (3,973 to 4,429), the same blog as h() calls 3,618 to
+  4,116 (3,374 to 3,864), a compiled 60-card catalogue page 6,109 to 6,771
+  (5,363 to 5,737). An 800-row table and the h() deep tree are unchanged,
+  and streaming is unchanged or slightly faster.
 
 - `sendFile()` compresses on libuv's thread pool instead of the request
   path. The first br request for a large text file ran `brotliCompressSync`
