@@ -3,7 +3,7 @@
 // until the file changes, and HEAD, Vary and Cache-Control are right.
 
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -118,4 +118,23 @@ test('sendFile: HEAD, small and binary files, development caching, other methods
 
   assert.equal((await get('app.js', {}, 'POST')).status, 405);
   assert.equal((await get('missing.js')).status, 404);
+});
+
+test('sendFile: the compression cache is bounded by maxCacheBytes', async (t) => {
+  // A file rewritten with the same size and mtime is only noticed when its
+  // cache entry is gone. With a bound of 1 byte, serving another file evicts it.
+  const { dir, get } = await serve(t, { production: true, maxCacheBytes: 1 });
+  const a = join(dir, 'a.js');
+  const mtime = new Date(1_700_000_000_000);
+  await writeFile(a, SOURCE);
+  await utimes(a, mtime, mtime);
+  assert.equal(brotliDecompressSync((await get('a.js', { 'accept-encoding': 'br' })).body).toString(), SOURCE);
+  await writeFile(join(dir, 'b.js'), SOURCE.replace('row 1', 'ROW 1'));
+  await get('b.js', { 'accept-encoding': 'br' });
+
+  const same = SOURCE.replace('row 2', 'ROW 2');
+  await writeFile(a, same);
+  await utimes(a, mtime, mtime);
+  const again = await get('a.js', { 'accept-encoding': 'br' });
+  assert.equal(brotliDecompressSync(again.body).toString(), same, 'a.js was evicted and read again');
 });

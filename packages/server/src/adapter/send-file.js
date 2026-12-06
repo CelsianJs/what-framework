@@ -43,7 +43,7 @@ const MAX_COMPRESS_BYTES = 4 * 1024 * 1024;
 const BROTLI_QUALITY = 6;
 const GZIP_LEVEL = 6;
 
-// path -> { size, mtimeMs, raw, tag, br?, gzip? }, oldest first.
+// path -> { size, mtimeMs, raw, tag, br?, gzip?, bytes }, least recently used first.
 const cache = new Map();
 let cachedBytes = 0;
 
@@ -91,7 +91,9 @@ export function sendFile(req, res, file, options = {}) {
     return;
   }
 
-  const entry = cachedEntry(file, stat, options.maxCacheBytes ?? 64 * 1024 * 1024);
+  const maxCacheBytes = options.maxCacheBytes ?? 64 * 1024 * 1024;
+  const entry = cachedEntry(file, stat);
+  evict(maxCacheBytes, file);
   const encoding = negotiate(req.headers['accept-encoding']);
   headers.vary = 'Accept-Encoding';
   headers.etag = encoding ? `"${entry.tag}-${encoding === 'br' ? 'br' : 'gz'}"` : `"${entry.tag}"`;
@@ -101,16 +103,22 @@ export function sendFile(req, res, file, options = {}) {
   if (encoding) {
     body = encodedBody(entry, encoding);
     headers['content-encoding'] = encoding;
+    evict(maxCacheBytes, file);
   }
   headers['content-length'] = body.length;
   res.writeHead(200, headers);
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
-function cachedEntry(file, stat, maxCacheBytes) {
+// The entry for this version of the file, moved to the newest end.
+function cachedEntry(file, stat) {
   const hit = cache.get(file);
-  if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit;
   if (hit) forget(file, hit);
+  if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) {
+    cache.set(file, hit);
+    cachedBytes += hit.bytes;
+    return hit;
+  }
   const raw = readFileSync(file);
   const entry = {
     size: stat.size,
@@ -121,7 +129,6 @@ function cachedEntry(file, stat, maxCacheBytes) {
   };
   cache.set(file, entry);
   cachedBytes += entry.bytes;
-  evict(maxCacheBytes, file);
   return entry;
 }
 
@@ -147,7 +154,8 @@ function forget(file, entry) {
   cachedBytes -= entry.bytes;
 }
 
-// Drop the oldest entries until the cache fits, never the one just used.
+// Drop the least recently used entries until the cache fits, never the one
+// just used.
 function evict(maxCacheBytes, keep) {
   for (const [file, entry] of cache) {
     if (cachedBytes <= maxCacheBytes) return;
