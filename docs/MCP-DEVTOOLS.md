@@ -342,7 +342,7 @@ Where the page is, from two sources that can disagree while a navigation guard r
 | `value` | any | A string that parses as JSON (number, boolean, null, array, object) is parsed once, on the server |
 | `rawString` | boolean | Write a string value exactly as given |
 
-Returns `{ signalId, previous, current, since, events, seq }`. The page writes exactly the value it receives.
+Returns `{ signalId, name, previous, current, since, events, seq }`; `name` shows which signal the id named (effect and computed ids are another numbering, so check it). The page writes exactly the value it receives.
 
 #### `what_navigate`
 

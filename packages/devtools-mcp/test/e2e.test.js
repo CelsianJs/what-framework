@@ -251,6 +251,7 @@ e2eDescribe('E2E: Chromium → Vite plugin pairing → bridge → MCP', () => {
   it('a write is read back at once, and its events are exactly the action (critical 3, major 1)', async () => {
     const { signals } = await call('what_signals', { filter: '^refresh$' });
     const write = await call('what_set_signal', { signalId: signals[0].id, value: 99 });
+    assert.equal(write.name, 'refresh', 'the answer names the signal it wrote');
     assert.ok(write.events.some((l) => / write refresh=99 at main\.jsx:\d+:\d+$/.test(l)), JSON.stringify(write.events));
     assert.ok(write.events.some((l) => / run .*← refresh#/.test(l)), 'the binding re-ran, caused by the write');
     const read = await call('what_signals', { id: signals[0].id });

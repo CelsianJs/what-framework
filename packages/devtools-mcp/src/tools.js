@@ -831,9 +831,9 @@ export function registerTools(server, bridge) {
 
   server.tool(
     'what_set_signal',
-    'Write a signal in the running app. Returns the previous and new values, the effects that ran, and since: what_events({after: since}) shows everything the write caused, including later async work.',
+    'Write a signal in the running app. Returns its name, the previous and new values, the effects that ran, and since: what_events({after: since}) shows everything the write caused, including later async work. Pass a signal id from what_signals: effect and computed ids are another numbering.',
     {
-      signalId: z.number().int().describe('Signal id (from what_signals)'),
+      signalId: z.number().int().describe('Signal id: the id of a writable signal in what_signals, not an effect or computed id'),
       value: z.any().describe('New value (JSON). A string that parses as JSON (a number, boolean, null, array or object) is parsed ("42" becomes 42); pass rawString:true to write the string exactly.'),
       rawString: z.boolean().optional().describe('Write a string value exactly as given, without JSON parsing'),
       session: sessionParam(z),
@@ -845,7 +845,7 @@ export function registerTools(server, bridge) {
         const written = rawString && typeof value === 'string' ? value : coerceJsonValue(value);
         const { data, seq, since } = await bridge.request(session, 'set-signal', { signalId, value: written });
         if (data?.error) return fail(data.error, 'Signal ids change when the page reloads; call what_signals again.');
-        return ok({ signalId, previous: data.previous, current: data.current, ...(await actionEvents(bridge, session, since, seq)) }, seq);
+        return ok({ signalId, ...(typeof data.name === 'string' ? { name: data.name } : {}), previous: data.previous, current: data.current, ...(await actionEvents(bridge, session, since, seq)) }, seq);
       } catch (e) {
         return fail(e.message);
       }
