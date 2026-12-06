@@ -16,9 +16,11 @@ import { claudeMd, agentsMd } from './agent-instructions.js';
 // ---------------------------------------------------------------------------
 const args = process.argv.slice(2);
 const positional = [];
+// Options that take a value, as `--name value` or `--name=value`.
+const VALUE_OPTIONS = ['--template', '--css'];
 for (let i = 0; i < args.length; i += 1) {
   const arg = args[i];
-  if (arg === '--template') {
+  if (VALUE_OPTIONS.includes(arg)) {
     i += 1;
     continue;
   }
@@ -35,6 +37,19 @@ if (templateArgIndex !== -1) {
   const value = args[templateArgIndex + 1];
   templateFlag = value && !value.startsWith('-') ? value.trim() : '';
 }
+// The value of a value option, '' when it is given without one, or null.
+function optionValue(name) {
+  let value = null;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i].startsWith(`${name}=`)) value = args[i].slice(name.length + 1).trim();
+    else if (args[i] === name) value = args[i + 1] && !args[i + 1].startsWith('-') ? args[i + 1].trim() : '';
+  }
+  return value;
+}
+const cssFlag = optionValue('--css');
+const validCss = new Set(['none', 'tailwind', 'stylex']);
+const BOOLEAN_FLAGS = new Set(['--yes', '-y', '--react', '--fullstack', '--help', '-h']);
+const unknownFlags = [...flags].filter((f) => !BOOLEAN_FLAGS.has(f) && !VALUE_OPTIONS.some((name) => f === name || f.startsWith(`${name}=`)));
 const packageVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 const whatVersionRange = `^${packageVersion}`;
 const validTemplates = new Set(['spa', 'fullstack', 'islands']);
@@ -64,12 +79,22 @@ if (showHelp) {
     --template=<name>   'spa' (default), 'fullstack', or 'islands' (JSX pages
                         prerendered to static HTML, with interactive islands)
     --react             Add React library support to the SPA template
+    --css=<name>        SPA styling: 'none' (default), 'tailwind' (v4) or
+                        'stylex'; skips the CSS prompt
     -y, --yes           Skip prompts and use defaults
     -h, --help          Show this help message
 `);
   process.exit(0);
 }
 
+if (unknownFlags.length) {
+  console.error(`\nError: unknown option ${unknownFlags.join(', ')}. Run create-what --help for the options.`);
+  process.exit(1);
+}
+if (cssFlag !== null && !validCss.has(cssFlag)) {
+  console.error(`\nError: ${cssFlag ? `unknown CSS approach "${cssFlag}"` : '--css requires a value'}. Expected "none", "tailwind" or "stylex".`);
+  process.exit(1);
+}
 if (templateFlag && !validTemplates.has(templateFlag)) {
   console.error(`\nError: unknown template "${templateFlag}". Expected ${templateList}.`);
   process.exit(1);
@@ -150,7 +175,7 @@ function createPrompter() {
 async function gatherOptions() {
   let projectName = positional[0];
   let reactCompat = enableReact;
-  let cssApproach = 'none'; // 'none' | 'tailwind' | 'stylex'
+  let cssApproach = cssFlag || 'none'; // 'none' | 'tailwind' | 'stylex'
 
   if (skipPrompts) {
     projectName = projectName || 'my-what-app';
@@ -177,7 +202,7 @@ async function gatherOptions() {
   if (template === 'spa') {
     reactCompat ||= await prompter.confirm('Add React library support? (what-react)');
 
-    cssApproach = await prompter.select('CSS approach:', [
+    if (cssFlag === null) cssApproach = await prompter.select('CSS approach:', [
       { label: 'None (vanilla CSS)', value: 'none' },
       { label: 'Tailwind CSS v4', value: 'tailwind' },
       { label: 'StyleX', value: 'stylex' },
@@ -2584,6 +2609,10 @@ async function main() {
   const { projectName, reactCompat, cssApproach } = options;
   if (reactCompat && options.template !== 'spa') {
     console.error('\nError: --react requires the SPA template (--template=spa).');
+    process.exit(1);
+  }
+  if (cssFlag !== null && cssFlag !== 'none' && options.template !== 'spa') {
+    console.error('\nError: --css requires the SPA template (--template=spa); the full-stack and islands templates write their own styles.');
     process.exit(1);
   }
 

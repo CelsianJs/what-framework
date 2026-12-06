@@ -21,6 +21,9 @@ All notable changes to What Framework will be documented in this file.
 - Keep the compiler's smaller function helper for known What components
   with current Babel versions.
 - Improve the plain and mixed SPA starters' accessibility and form examples.
+- create-what: `--css=<none|tailwind|stylex>` picks the SPA styling without
+  a prompt, so every prompt now has a flag. An unknown option is an error
+  (a typo such as `--templat=islands` scaffolded the default SPA).
 - what-framework-cli: `what dev` no longer starts its own what-devtools-mcp.
   That copy held the bridge ports, so the server an agent's MCP client
   started from `.mcp.json` exited with "port in use". `--no-mcp` and
