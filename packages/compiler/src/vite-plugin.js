@@ -693,9 +693,10 @@ export default function whatVitePlugin(options = {}) {
         if (out.failed) return compileInline();
         try {
           for (const metadata of out.actionIds) registerActionId(metadata);
-        } catch {
+        } catch (error) {
           // A duplicate id: compile inline from the registry as it was, so
           // the build fails with the inline error at the same call.
+          if (error?.code !== 'ERR_DUPLICATE_ACTION_ID') throw error;
           clearActionIdsForFile(actionFilenameForFile(cleanId));
           return compileInline();
         }
