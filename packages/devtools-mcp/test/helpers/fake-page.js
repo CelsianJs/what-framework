@@ -24,17 +24,25 @@ function listen(server, port) {
   });
 }
 
-/** Two adjacent free ports: the bridge's WebSocket port and its control port. */
+/**
+ * Two adjacent free ports: the bridge's WebSocket port and its control port.
+ *
+ * Drawn from below the range the OS hands out to outgoing connections (32768
+ * and up on Linux, 49152 and up on macOS and Windows). Asking the OS for a
+ * free port puts the pair inside that range, and on a machine with many open
+ * sockets it has few adjacent free pairs left.
+ */
 export async function freePortPair() {
-  for (let attempt = 0; attempt < 20; attempt++) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const first = 10240 + 2 * Math.floor(Math.random() * 11264);
     const a = createServer();
     const b = createServer();
     try {
-      const first = await listen(a, 0);
+      await listen(a, first);
       await listen(b, first + 1);
       return first;
     } catch {
-      // try another pair
+      // taken, try another pair
     } finally {
       a.close();
       b.close();
