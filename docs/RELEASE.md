@@ -52,6 +52,25 @@ When packages are published, it also runs `npm run -s verify:registry` and uploa
 `artifacts/registry-smoke.json`. A release is not complete until this registry
 smoke passes against npm.
 
+### Recover verification after npm propagation
+
+If **Publish npm packages** succeeded and the registry check exhausted its
+retries, run **Verify Published Release** from `main` once npm can serve the
+published tarballs. Set `PUBLISH_SHA` to the original run's full commit SHA
+and `VERSION` to its exact npm version.
+
+```bash
+gh workflow run verify-published-release.yml --ref main \
+  -f "release_sha=$PUBLISH_SHA" -f "version=$VERSION" -f npm_tag=latest
+```
+
+Use the original run's full commit SHA and the dist-tag that still points to
+the release. The recovery verifies every published package's version, tag,
+and npm `gitHead` against that checkout, then runs the full Chromium app
+suite against the exact npm version. Both reports are in the
+`what-published-release-verification` artifact. This workflow is read-only
+and uses no publish credentials.
+
 ## Release Qualification
 
 `npm run release:verify` runs on one Node version inside the workspace. Before
