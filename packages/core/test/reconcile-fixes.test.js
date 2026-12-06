@@ -11,7 +11,7 @@ import { installDOM } from '../../../test-utils/dom.js';
 
 installDOM();
 
-const { signal, effect, flushSync, onCleanup, createRoot } = await import('../src/reactive.js');
+const { signal, effect, flushSync, onCleanup, createRoot, __DEV__ } = await import('../src/reactive.js');
 const { mapArray, insert, setProp, spread } = await import('../src/render.js');
 const { h } = await import('../src/h.js');
 
@@ -765,6 +765,39 @@ describe('reconcileKeyed: swap and single-move fast paths', () => {
       assert.equal(after[1], nodes[998]);
       assert.equal(after[998], nodes[1]);
       assert.ok(after.every((n, i) => n === nodes[i === 1 ? 998 : i === 998 ? 1 : i]), 'every row kept its node');
+    });
+  }
+
+  // A drag-and-drop move of one row past 997 others (fast path B): the rows
+  // it passes hold the same items one place along, so they cost no key read.
+  // The general path reads every key in the range twice, and a check of the
+  // shift by key read it three times; a key that builds a string (`${a}-${b}`)
+  // pays for each read.
+  for (const [from, to] of [[1, 998], [998, 1]]) {
+    it(`a move of one row from ${from} to ${to} among 1,000 reads each key in its range once`, async () => {
+      const container = getContainer();
+      let keyReads = 0;
+      const key = (i) => { keyReads++; return `row-${i.id}`; };
+      const Row = (item) => { const el = document.createElement('div'); el.dataset.id = item.id; return el; };
+      const initial = Array.from({ length: 1000 }, (_, i) => ({ id: String(i) }));
+      const items = signal(initial);
+      mapArray(items, Row, { key, raw: true })(container, null);
+      flushSync(); await flush();
+      const nodes = [...container.children];
+
+      keyReads = 0;
+      const moved = initial.slice();
+      moved.splice(to, 0, ...moved.splice(from, 1));
+      items(moved);
+      flushSync(); await flush();
+
+      // A development build reads every key once to report duplicates.
+      const reconcileReads = keyReads - (__DEV__ ? initial.length : 0);
+      const range = Math.abs(to - from) + 1;
+      assert.ok(reconcileReads <= range + 24, `the reconciler read ${reconcileReads} keys for a move across ${range} rows`);
+      const after = [...container.children];
+      assert.deepEqual(after.map((n) => n.dataset.id), moved.map((m) => m.id));
+      assert.ok(after.every((n) => nodes.includes(n)), 'every row kept its node');
     });
   }
 

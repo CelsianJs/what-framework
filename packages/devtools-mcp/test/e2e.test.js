@@ -228,11 +228,30 @@ e2eDescribe('E2E: Chromium → Vite plugin pairing → bridge → MCP', () => {
     assert.ok(!result.isError, result.content[0].text);
     const image = result.content.find((c) => c.type === 'image');
     assert.ok(image && image.data.length > 100);
+    // The default is a JPEG, which has no alpha: the page's white background
+    // must be painted, not encoded as black. Decoded in the page itself.
+    const pixels = await pageA.evaluate(async ({ data, mimeType }) => {
+      const img = new Image();
+      img.src = `data:${mimeType};base64,${data}`;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(0, 0, img.width, img.height).data;
+      let light = 0;
+      for (let i = 0; i < d.length; i += 4) if ((d[i] + d[i + 1] + d[i + 2]) / 3 > 200) light++;
+      return { light: light / (d.length / 4) };
+    }, { data: image.data, mimeType: image.mimeType });
+    assert.equal(image.mimeType, 'image/jpeg');
+    assert.ok(pixels.light > 0.5, `the screenshot is mostly dark: ${JSON.stringify(pixels)}`);
   });
 
   it('a write is read back at once, and its events are exactly the action (critical 3, major 1)', async () => {
     const { signals } = await call('what_signals', { filter: '^refresh$' });
     const write = await call('what_set_signal', { signalId: signals[0].id, value: 99 });
+    assert.equal(write.name, 'refresh', 'the answer names the signal it wrote');
     assert.ok(write.events.some((l) => / write refresh=99 at main\.jsx:\d+:\d+$/.test(l)), JSON.stringify(write.events));
     assert.ok(write.events.some((l) => / run .*← refresh#/.test(l)), 'the binding re-ran, caused by the write');
     const read = await call('what_signals', { id: signals[0].id });

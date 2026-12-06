@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -356,7 +356,10 @@ test('what build fails loudly when the runtime cannot be resolved', () => {
   try {
     const cliDir = join(root, 'node_modules/what-framework-cli/src');
     mkdirSync(cliDir, { recursive: true });
-    copyFileSync(cli, join(cliDir, 'cli.js'));
+    // The published package's src/, as npm installs it.
+    for (const file of readdirSync(resolve(repoRoot, 'packages/cli/src'))) {
+      copyFileSync(resolve(repoRoot, 'packages/cli/src', file), join(cliDir, file));
+    }
     copyFileSync(resolve(repoRoot, 'packages/cli/package.json'), join(root, 'node_modules/what-framework-cli/package.json'));
 
     const cwd = join(root, 'app');

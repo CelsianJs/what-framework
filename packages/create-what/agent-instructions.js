@@ -140,9 +140,12 @@ Put the action declaration in a browser-served module, such as
 \`src/components/post-actions.js\`. Give it an explicit, unique ID so both
 the server and browser address the same action. Import the database or a
 server-only helper inside the action callback. The callback runs on the server.
+A module the browser loads imports \`action\`, \`revalidatePath\` and \`Form\`
+from \`what-framework/actions\`. \`what-framework/server\` would also work, but
+the browser would load the whole server entry (renderer, streams, adapters).
 
 \`\`\`js
-import { action } from 'what-framework/server';
+import { action } from 'what-framework/actions';
 
 export const addPost = action(async function addPost({ title, body }) {
   const { createPost } = await import('../db.js');
@@ -156,7 +159,7 @@ from the loader for that fallback.
 
 \`\`\`js
 import { h, useLoaderData } from 'what-framework';
-import { Form } from 'what-framework/server';
+import { Form } from 'what-framework/actions';
 import { addPost } from '../components/post-actions.js';
 
 export const page = { mode: 'server' };
@@ -210,7 +213,7 @@ dispatched), so a signal bound to it still holds the server's: read the field in
 
 \`\`\`js
 import { h, useActionState } from 'what-framework';
-import { Form } from 'what-framework/server';
+import { Form } from 'what-framework/actions';
 import { savePostAction } from '../components/post-actions.js';
 
 export function EditTitle({ post }) {
@@ -258,7 +261,8 @@ Each page load that connects is a session (\`s1\`, \`s2\`, …) with its own ids
 | Change a signal live | \`what_set_signal\` | \`signalId\`, \`value\`, \`rawString\` |
 | Check code before saving (offline) | \`what_lint\` | \`code\`, \`filePath\` |
 | Boilerplate (offline) | \`what_scaffold\` | \`type\`, \`name\` |
-| Read a page value (\`document.title\`), or run JavaScript with \`--unsafe-eval\` | \`what_eval\` | \`code\`, \`filePath\` |
+| An API's import line, or the docs on a topic (offline) | \`what_docs\` | \`query\` |
+| Read a page value (\`document.title\`), or run JavaScript with \`--unsafe-eval\` | \`what_eval\` | \`code\`, \`timeout\` |
 
 ### Act, then read what happened
 
@@ -283,8 +287,9 @@ Every live answer carries \`seq\`, the cursor for the state it describes. \`what
 - Signals and effects belong to the component that created them; module-scope stores appear in \`what_signals\`, not in \`what_explain\`.
 - Reactive text and attribute bindings are tracked effects, so they show as readers in \`what_dependency_graph\`. Initial runs are reported: a one-shot setup effect shows \`runs: 1\` and no deps without any later write.
 - A prop whose value reads a signal is live: \`<Row text={text()} />\` updates \`{props.text}\`, and a destructured \`{ text }\`, where it renders, and the child keeps its state. A value computed in the body outside JSX (\`const upper = props.text.toUpperCase()\`) is read once: compute it in JSX or \`computed()\`. An accessor passed as itself (\`text={text}\`) is called where it renders: \`{text()}\`.
-- Not connected: open the app in a browser, wait 2-3 s, retry. \`what_lint\`, \`what_scaffold\` and \`what_fix\` work offline.
-- \`what_lint({ code, filePath })\` uses the project ESLint config like \`npm run lint\` for that path, followed by a compile check when the compiler is installed. Without a project config it uses the \`compiler\` preset.
+- Not connected: open the app in a browser, wait 2-3 s, retry. \`what_lint\`, \`what_scaffold\`, \`what_docs\` and \`what_fix\` work offline. If the answer says the bridge could not start because its port is in use, another agent session in this project runs what-devtools-mcp: the answer names its PID.
+- \`what_lint({ code, filePath })\` uses the project ESLint config like \`npm run lint\` for that path, followed by a compile check when the compiler is installed, and names What exports used without an import (\`MISSING_IMPORT\`, with the line to add). Without a project config it uses the \`compiler\` preset.
+- \`npx what-framework-cli doctor\` checks the setup (every What package installed and on one release, the Vite plugins, the MCP config) and prints a fix for each problem; \`info --json\` names the command for each step.
 - In tests, act, then \`await settled()\` (from \`what-framework\` or \`what-framework/testing\`, whose \`act()\` waits for it too) before reading the DOM: it resolves once nothing is fetching, queued or in a transition. \`captureDiagnostics(fn)\` from \`what-framework/testing\` returns the diagnostics and the effects that ran, with the component that created each, and \`expectNoDiagnostics(cap, { allow })\`, \`expectDiagnostic(cap, { code, exact | min | max })\` and \`expectRuns(cap, { effect, component, exact | min | max })\` assert on them; without \`effect\` or \`component\`, \`expectRuns\` counts the whole interaction, and a name or component that matched nothing throws.`;
 
 const BUILDLESS_MCP_GUIDE = MCP_GUIDE

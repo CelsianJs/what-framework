@@ -16,9 +16,11 @@ import { claudeMd, agentsMd } from './agent-instructions.js';
 // ---------------------------------------------------------------------------
 const args = process.argv.slice(2);
 const positional = [];
+// Options that take a value, as `--name value` or `--name=value`.
+const VALUE_OPTIONS = ['--template', '--css'];
 for (let i = 0; i < args.length; i += 1) {
   const arg = args[i];
-  if (arg === '--template') {
+  if (VALUE_OPTIONS.includes(arg)) {
     i += 1;
     continue;
   }
@@ -35,6 +37,19 @@ if (templateArgIndex !== -1) {
   const value = args[templateArgIndex + 1];
   templateFlag = value && !value.startsWith('-') ? value.trim() : '';
 }
+// The value of a value option, '' when it is given without one, or null.
+function optionValue(name) {
+  let value = null;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i].startsWith(`${name}=`)) value = args[i].slice(name.length + 1).trim();
+    else if (args[i] === name) value = args[i + 1] && !args[i + 1].startsWith('-') ? args[i + 1].trim() : '';
+  }
+  return value;
+}
+const cssFlag = optionValue('--css');
+const validCss = new Set(['none', 'tailwind', 'stylex']);
+const BOOLEAN_FLAGS = new Set(['--yes', '-y', '--react', '--fullstack', '--help', '-h']);
+const unknownFlags = [...flags].filter((f) => !BOOLEAN_FLAGS.has(f) && !VALUE_OPTIONS.some((name) => f === name || f.startsWith(`${name}=`)));
 const packageVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 const whatVersionRange = `^${packageVersion}`;
 const validTemplates = new Set(['spa', 'fullstack', 'islands']);
@@ -64,12 +79,22 @@ if (showHelp) {
     --template=<name>   'spa' (default), 'fullstack', or 'islands' (JSX pages
                         prerendered to static HTML, with interactive islands)
     --react             Add React library support to the SPA template
+    --css=<name>        SPA styling: 'none' (default), 'tailwind' (v4) or
+                        'stylex'; skips the CSS prompt
     -y, --yes           Skip prompts and use defaults
     -h, --help          Show this help message
 `);
   process.exit(0);
 }
 
+if (unknownFlags.length) {
+  console.error(`\nError: unknown option ${unknownFlags.join(', ')}. Run create-what --help for the options.`);
+  process.exit(1);
+}
+if (cssFlag !== null && !validCss.has(cssFlag)) {
+  console.error(`\nError: ${cssFlag ? `unknown CSS approach "${cssFlag}"` : '--css requires a value'}. Expected "none", "tailwind" or "stylex".`);
+  process.exit(1);
+}
 if (templateFlag && !validTemplates.has(templateFlag)) {
   console.error(`\nError: unknown template "${templateFlag}". Expected ${templateList}.`);
   process.exit(1);
@@ -150,7 +175,7 @@ function createPrompter() {
 async function gatherOptions() {
   let projectName = positional[0];
   let reactCompat = enableReact;
-  let cssApproach = 'none'; // 'none' | 'tailwind' | 'stylex'
+  let cssApproach = cssFlag || 'none'; // 'none' | 'tailwind' | 'stylex'
 
   if (skipPrompts) {
     projectName = projectName || 'my-what-app';
@@ -177,7 +202,7 @@ async function gatherOptions() {
   if (template === 'spa') {
     reactCompat ||= await prompter.confirm('Add React library support? (what-react)');
 
-    cssApproach = await prompter.select('CSS approach:', [
+    if (cssFlag === null) cssApproach = await prompter.select('CSS approach:', [
       { label: 'None (vanilla CSS)', value: 'none' },
       { label: 'Tailwind CSS v4', value: 'tailwind' },
       { label: 'StyleX', value: 'stylex' },
@@ -1100,6 +1125,14 @@ PUBLIC_ORIGIN=https://blog.example \\
 NODE_ENV=production npm start
 \`\`\`
 
+With \`NODE_ENV=production\` the page maps the framework's production modules
+(\`dist/*.min.js\`, and what-core as a few bundled files) and lists every module the client entry imports as
+\`<link rel="modulepreload">\`, so the browser fetches them all at once.
+\`server.js\` sends static files through \`sendFile()\`: br or gzip for text,
+an ETag with 304 on a repeat visit, and \`Cache-Control: no-cache\` (revalidate
+each time; the URLs carry no content hash). Development serves the sources
+with \`no-store\`. The HTML itself is never compressed.
+
 Set \`PUBLIC_ORIGIN\` to the site's public origin (several, comma-separated).
 Only its pages are cached: a request naming any other Host is rendered for
 itself, never stored. Development defaults to \`http://localhost:PORT\` and
@@ -1119,7 +1152,8 @@ with an error naming the value. Behind a TLS proxy, have it send
   is a single scale-to-zero Function that renders pages, runs server actions
   and answers the revalidate webhook, using the same \`createHandler()\` as
   \`server.js\`. It has no \`node_modules\`, so the build first writes the page's
-  import map to \`import-map.json\` (gitignored) for it to bundle.
+  import map to \`import-map.json\` and its module preloads to
+  \`module-preloads.json\` (both gitignored) for it to bundle.
 - \`dist/manifest.json\`: one catch-all serverless route, so the deploy fits the
   free tier (static files plus one Function, no dedicated server).
 
@@ -1151,7 +1185,10 @@ call \`POST /__what_revalidate\` with \`WHAT_REVALIDATE_SECRET\` set.
 - \`src/actions/*\` — server-only mutations and helpers. To call an action from a
   hydrated page, put its declaration in a browser-served module such as
   \`src/components/post-actions.js\` and import any server-only helpers inside
-  its callback. See the example in CLAUDE.md.
+  its callback. See the example in CLAUDE.md. A module the browser loads
+  imports \`action\`, \`revalidatePath\` and \`<Form>\` from
+  \`what-framework/actions\`; \`what-framework/server\` is for the files only
+  the server runs (\`server.js\`, \`function.js\`, \`build.js\`, \`src/actions/\`).
 - \`src/routes.js\` — the route table (loaders/getStaticPaths/page bound per route).
 - \`src/entry-client.js\` — client hydration entry: re-renders the matched page
   with the server's loader data (\`#__what_data\`) and attaches interactivity.
@@ -1286,9 +1323,13 @@ export function updatePostTitle(slug, title) {
 // a 303 without JavaScript, a client navigation with it. Like createPost, it
 // checks no caller: anyone can call it with any slug. In a real app, check the
 // session here first (getRequest() is the caller's request).
+//
+// action and revalidatePath come from what-framework/actions, the part of
+// what-framework/server a browser module needs: importing the full server
+// entry here would make the browser load its renderer and adapters too.
 
 import { getResponse } from 'what-framework';
-import { action, revalidatePath } from 'what-framework/server';
+import { action, revalidatePath } from 'what-framework/actions';
 
 export const savePostAction = action(async (previous, fields) => {
   const typed = String(fields.title ?? '');
@@ -1422,9 +1463,11 @@ export default function Post() {
 // A call the server refuses (a body over its bodyLimit: ERR_PAYLOAD_TOO_LARGE,
 // with \`limit\`) or an action that throws reaches the <ErrorBoundary> around
 // the component whose useActionState dispatched it, which says so.
+// <Form> comes from what-framework/actions, the client-safe part of
+// what-framework/server, because the browser loads this page.
 
 import { h, ErrorBoundary, Head, useActionState, useLoaderData } from 'what-framework';
-import { Form } from 'what-framework/server';
+import { Form } from 'what-framework/actions';
 import { savePostAction } from '../components/post-actions.js';
 
 export const page = { mode: 'server' };
@@ -1731,10 +1774,17 @@ textarea {
 
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { existsSync, statSync, createReadStream } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRequestHandler, createRouteRenderer, toNodeListener } from 'what-framework/server';
+import {
+  createRequestHandler,
+  createRouteRenderer,
+  modulePreloads,
+  modulePreloadTags,
+  sendFile,
+  toNodeListener,
+} from 'what-framework/server';
 import {
   createCacheEngine,
   createMemoryStore,
@@ -1836,15 +1886,21 @@ scheduler.register(
 // The browser loads /src/entry-client.js as a native ES module, and the page's
 // import map resolves its bare imports: every subpath the client packages
 // export (client-files.js), at the URLs this server serves them from. It is
-// read from node_modules on first use. The Vura Function has no node_modules,
-// so build.js writes the map to import-map.json and function.js passes it to
-// createHandler().
+// read from node_modules on first use. After the map, the page lists every
+// module the entry imports statically as <link rel="modulepreload">, so the
+// browser fetches the whole graph at once instead of one level of imports per
+// round trip: computed once in production, per render in development (a
+// rescan reads only files that changed). The Vura Function has no
+// node_modules, so build.js writes the map to import-map.json and the preload
+// list to module-preloads.json, and function.js passes both to createHandler().
 //
 // In development the map also carries the devtools bridge. This template is
 // buildless, so there is no Vite plugin to inject it the way the SPA template
 // gets it: entry-client.js imports it behind the __WHAT_DEV__ flag, and
 // production never maps or serves it.
 let importMap = null;
+let preloads = null;
+let preloadsFixed = false;
 
 // Dev only: the page asks this server (same origin) for a bridge credential,
 // and the server pairs with the MCP bridge Node-side, exactly as the Vite
@@ -1867,10 +1923,14 @@ const documentOptions = {
   // A getter, so devToolsHead() re-reads the token on every render.
   get head() {
     importMap ??= importMapFor(clientPackages({ dev: !isProd, production: isProd }));
+    if (!preloadsFixed && (preloads === null || !isProd)) {
+      preloads = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
+    }
     return \`<script type="importmap">\${JSON.stringify(importMap)}</script>\` +
       devToolsHead() +
       '<link rel="stylesheet" href="/src/styles.css">' +
-      '<link rel="icon" type="image/svg+xml" href="/favicon.svg">';
+      '<link rel="icon" type="image/svg+xml" href="/favicon.svg">' +
+      preloads;
   },
 };
 
@@ -1887,6 +1947,10 @@ function renderRoute(routeMatch, cacheCtx) {
 
 export function createHandler(options = {}) {
   if (options.importMap) importMap = options.importMap;
+  if (options.preloads) {
+    preloads = modulePreloadTags(options.preloads);
+    preloadsFixed = true;
+  }
   return createRequestHandler({
     routes,
     cache: appCache,
@@ -1898,19 +1962,6 @@ export function createHandler(options = {}) {
 }
 
 // --- Static files (client entry, page modules, framework sources, public/) ---
-
-const MIME = {
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.ico': 'image/x-icon',
-  '.txt': 'text/plain; charset=utf-8',
-  '.woff2': 'font/woff2',
-};
 
 // Deny-by-default static serving: ONLY the client files listed in
 // client-files.js are served from the project root (plus public/ at the root),
@@ -1963,12 +2014,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         return res.end('Bad Request');
       }
       if (mcpDiscovery && pathname === MCP_DISCOVERY_PATH) return mcpDiscovery(req, res);
+      // sendFile compresses text (br or gzip), answers If-None-Match with 304,
+      // and sends Cache-Control: no-cache in production (revalidate every
+      // time: these URLs carry no content hash), no-store in development.
       const file = resolveStaticFile(pathname);
-      if (file) {
-        res.writeHead(200, { 'content-type': MIME[extname(file)] || 'application/octet-stream' });
-        if (req.method === 'HEAD') return res.end();
-        return createReadStream(file).pipe(res);
-      }
+      if (file) return sendFile(req, res, file, { production: isProd });
     }
     app(req, res);
   });
@@ -1994,10 +2044,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
 // absent. A new client-side file or folder goes here, or neither the dev
 // server nor a deploy will serve it.
 
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clientPackages as packagesFrom } from 'what-framework/server';
+
+export { importMapFor } from 'what-framework/server';
 
 export const CLIENT_FILES = ['/src/entry-client.js', '/src/styles.css'];
 
@@ -2011,126 +2061,14 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url));
 
 // The packages the browser loads as ES modules: what-framework and the
 // packages its entries re-export, with every subpath they export, plus, in
-// development, the two devtools entries entry-client imports (the rest of
-// what-devtools-mcp is the Node MCP server). Each is found the way Node finds
-// it, wherever the package manager put it: the re-exported packages from
-// what-framework itself, since a package manager that does not hoist installs
-// them only there. Each one is served at /node_modules/<name>/. For
-// production (\`production: true\`) each export maps to the package's
-// production build (dist/*.min.js), which carries no development code, and
-// only that build's files are served and published: not the development
-// build beside it, and not the source maps.
-const DEVTOOLS = { 'what-devtools': ['.'], 'what-devtools-mcp': ['./client'] };
-
+// development, the two devtools entries entry-client imports. Each is found
+// the way Node finds it, wherever the package manager put it, and served at
+// /node_modules/<name>/. For production (\`production: true\`) each export
+// maps to the package's production build (what-core's dist/buildless/, the
+// others' dist/*.min.js), and only that build's files are served and
+// published.
 export function clientPackages({ dev = false, production = false } = {}) {
-  const conditions = production ? PRODUCTION_CONDITIONS : BROWSER_CONDITIONS;
-  const framework = clientPackage('what-framework', ROOT, undefined, conditions);
-  const packages = [framework, ...['what-core', 'what-router', 'what-server'].map((name) => clientPackage(name, framework.dir, undefined, conditions))];
-  if (dev) {
-    for (const [name, subpaths] of Object.entries(DEVTOOLS)) {
-      const pkg = installed(name, subpaths);
-      if (pkg) packages.push(pkg);
-    }
-  }
-  return packages;
-}
-
-// A package's own \`#\` imports (package.json \`imports\`, what-core's \`#env\`)
-// resolve only inside the package, so they sit in the scope of its URL.
-export function importMapFor(packages) {
-  return {
-    imports: Object.fromEntries(packages.flatMap((pkg) => pkg.imports)),
-    scopes: Object.fromEntries(packages.filter((pkg) => pkg.scope.length).map((pkg) => [pkg.url, Object.fromEntries(pkg.scope)])),
-  };
-}
-
-// The devtools are devDependencies: absent from a production install.
-function installed(name, subpaths) {
-  try {
-    return clientPackage(name, ROOT, subpaths);
-  } catch (err) {
-    if (err.code === 'MODULE_NOT_FOUND') return null;
-    throw err;
-  }
-}
-
-// { name, dir, url, imports: [[specifier, url]], scope: [[specifier, url]],
-// dirs: [{ url, dir }] }, mapping the given subpaths, or every one the package
-// exports, and the package's own \`#\` imports. \`dir\` is where Node
-// found the package, which is where its own dependencies resolve from.
-function clientPackage(name, from, subpaths, conditions = BROWSER_CONDITIONS) {
-  let dir = dirname(createRequire(join(from, 'package.json')).resolve(name));
-  while (!isPackage(dir, name)) {
-    if (dirname(dir) === dir) throw new Error(\`no package.json names \${name}\`);
-    dir = dirname(dir);
-  }
-  // Served and published through the project's node_modules when that path
-  // leads to the same package (hoisted, or linked): the build publishes only
-  // from inside the project.
-  const local = join(ROOT, 'node_modules', name);
-  const home = existsSync(local) && realpathSync(local) === realpathSync(dir) ? local : dir;
-
-  const url = \`/node_modules/\${name}/\`;
-  const imports = [];
-  const tops = new Set();
-  for (const [subpath, target] of Object.entries(readPackage(dir).exports)) {
-    if (subpaths && !subpaths.includes(subpath)) continue;
-    const file = browserFile(target, conditions);
-    if (!file) continue;
-    imports.push([name + subpath.slice(1), url + file.slice(2)]);
-    tops.add(file.slice(2).split('/')[0]);
-  }
-  const scope = [];
-  for (const [specifier, target] of Object.entries(readPackage(dir).imports ?? {})) {
-    const file = browserFile(target, conditions);
-    if (!file) continue;
-    scope.push([specifier, url + file.slice(2)]);
-    tops.add(file.slice(2).split('/')[0]);
-  }
-  const dirs = [...tops].map((top) => ({ url: \`\${url}\${top}/\`, dir: join(home, top) }));
-  return { name, dir, url, imports, scope, dirs: conditions === PRODUCTION_CONDITIONS ? dirs.flatMap(productionFiles) : dirs };
-}
-
-// The production build's files under a directory, each as its own entry
-// (a URL with no trailing '/' names one file): its *.min.js, which import only
-// each other.
-function productionFiles({ url, dir }) {
-  const files = [];
-  const pending = [''];
-  while (pending.length > 0) {
-    const at = pending.pop();
-    for (const entry of readdirSync(join(dir, at), { withFileTypes: true })) {
-      const path = at + entry.name;
-      if (entry.isDirectory()) pending.push(path + '/');
-      else if (entry.name.endsWith('.min.js')) files.push({ url: url + path, dir: join(dir, path) });
-    }
-  }
-  return files;
-}
-
-// The file a browser import of an export resolves to: its \`browser\`,
-// \`import\` or \`default\` condition, whichever the package lists first;
-// for production, its \`production\` build. \`node\` is the server's. An
-// import with no production build (what-core's \`#env\`, which the
-// production build does not import) is not mapped for production.
-const BROWSER_CONDITIONS = new Set(['browser', 'import', 'default']);
-const PRODUCTION_CONDITIONS = new Set(['production']);
-
-function browserFile(target, conditions) {
-  if (typeof target === 'string') return conditions === PRODUCTION_CONDITIONS ? null : target;
-  for (const [condition, value] of Object.entries(target)) {
-    const file = conditions.has(condition) ? browserFile(value, BROWSER_CONDITIONS) : null;
-    if (file) return file;
-  }
-  return null;
-}
-
-function readPackage(dir) {
-  return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-}
-
-function isPackage(dir, name) {
-  return existsSync(join(dir, 'package.json')) && readPackage(dir).name === name;
+  return packagesFrom({ root: ROOT, dev, production });
 }
 `);
 
@@ -2148,10 +2086,11 @@ function isPackage(dir, name) {
 import { createVuraHandler } from 'what-framework/server';
 import { createHandler } from './server.js';
 // Written by build.js: the Function has no node_modules to derive the page's
-// import map from.
+// import map and its module preloads from.
 import importMap from './import-map.json';
+import preloads from './module-preloads.json';
 
-export default createVuraHandler(createHandler({ importMap }));
+export default createVuraHandler(createHandler({ importMap, preloads }));
 `);
 
   // \`npm run build\`: Vura deploy output.
@@ -2159,16 +2098,17 @@ export default createVuraHandler(createHandler({ importMap }));
 //   dist/static/**             public/, the files in client-files.js and the
 //                              client packages, served by the CDN at the same
 //                              URL paths
-//   import-map.json            the page's import map, which function.js
-//                              bundles (the Function has no node_modules)
+//   import-map.json            the page's import map and the URLs it
+//   module-preloads.json       preloads, which function.js bundles (the
+//                              Function has no node_modules)
 //   dist/functions/_/index.js  function.js bundled into one file (esbuild)
 //   dist/manifest.json         one catch-all serverless route, nothing else
 // \`npm start\` does not need this step; it is only for deploying.
 
-import { writeFileSync } from 'node:fs';
+import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildVuraOutput } from 'what-framework/server';
+import { buildVuraOutput, modulePreloads } from 'what-framework/server';
 import { CLIENT_DIRS, CLIENT_FILES, clientPackages, importMapFor } from './client-files.js';
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url));
@@ -2176,7 +2116,21 @@ const projectRoot = fileURLToPath(new URL('.', import.meta.url));
 // the page maps the packages' production builds, and buildVuraOutput bakes
 // the same mode into the Function.
 const packages = clientPackages({ production: process.env.NODE_ENV !== 'development' });
-writeFileSync(join(projectRoot, 'import-map.json'), JSON.stringify(importMapFor(packages), null, 2) + '\\n');
+const importMap = importMapFor(packages);
+writeFileSync(join(projectRoot, 'import-map.json'), JSON.stringify(importMap, null, 2) + '\\n');
+
+// The modules the entry imports statically, among the files published below.
+const packageDirs = packages.flatMap((pkg) => pkg.dirs);
+function publishedFile(url) {
+  if (url.includes('..')) return null;
+  const pkgDir = packageDirs.find((d) => (d.url.endsWith('/') ? url.startsWith(d.url) : url === d.url));
+  const file = pkgDir
+    ? join(pkgDir.dir, url.slice(pkgDir.url.length))
+    : CLIENT_FILES.includes(url) || CLIENT_DIRS.some((dir) => url.startsWith(dir)) ? join(projectRoot, url) : null;
+  return file && existsSync(file) && statSync(file).isFile() ? file : null;
+}
+const preloads = modulePreloads('/src/entry-client.js', { importMap, resolveFile: publishedFile });
+writeFileSync(join(projectRoot, 'module-preloads.json'), JSON.stringify(preloads, null, 2) + '\\n');
 
 const { copied } = await buildVuraOutput({
   projectRoot,
@@ -2586,6 +2540,10 @@ async function main() {
     console.error('\nError: --react requires the SPA template (--template=spa).');
     process.exit(1);
   }
+  if (cssFlag !== null && cssFlag !== 'none' && options.template !== 'spa') {
+    console.error('\nError: --css requires the SPA template (--template=spa); the full-stack and islands templates write their own styles.');
+    process.exit(1);
+  }
 
   const root = resolve(process.cwd(), projectName);
   const packageName = basename(root);
@@ -2673,10 +2631,11 @@ function App() {
 \`\`\`
 `
         : `Components run ONCE. This is the SPA template: Vite + \`what-compiler\` compile JSX into
-fine-grained DOM operations, so write JSX and use \`() => ...\` for reactive text.
+fine-grained DOM operations. An expression that reads state by calling it stays live, because
+the compiler wraps it: \`{count()}\` updates by itself, with no \`() =>\` around it.
 
 \`\`\`jsx
-<p>{() => \`Count: \${count()}\`}</p>
+<p>Count: {count()}</p>
 \`\`\`
 `;
 
@@ -2705,7 +2664,7 @@ Run \`npm run dev\`, open the app, then use the live \`what_*\` tools below. \`w
   }, null, 2) + '\n');
 
   // .gitignore (.ssr is the islands build's temporary server bundle)
-  writeFileSync(resolve(root, '.gitignore'), `node_modules\ndist\n${isIslands ? '.ssr\n' : ''}${isFullstack ? 'import-map.json\n' : ''}.DS_Store\n`);
+  writeFileSync(resolve(root, '.gitignore'), `node_modules\ndist\n${isIslands ? '.ssr\n' : ''}${isFullstack ? 'import-map.json\nmodule-preloads.json\n' : ''}.DS_Store\n`);
 
   // package.json
   writeFileSync(resolve(root, 'package.json'), generatePackageJson(packageName, options));

@@ -32,8 +32,19 @@ npm create what@latest my-app -- --yes
 npm create what@latest my-app -- --yes --template=spa --react
 ```
 
-`--react` adds a React island to the native What SPA. Omit `--yes` to choose
-the CSS approach interactively.
+`--react` adds a React island to the native What SPA.
+
+### SPA styling
+
+```bash
+npm create what@latest my-app -- --yes --css=tailwind   # or --css=stylex, --css=none
+```
+
+Omit `--css` and `--yes` to choose the CSS approach interactively. Every
+prompt has a flag (`--template`, `--react`, `--css`, the project name), so an
+agent or a CI job never has to answer one. An option create-what does not
+know is an error, so a typo such as `--templat=islands` stops before
+anything is written instead of scaffolding the default SPA.
 
 ### Full-stack template
 
@@ -86,8 +97,8 @@ The scaffolder prompts you for:
 1. **Project name** -- directory to create
 2. **Template** -- SPA (default), full-stack (`--fullstack` / `--template=fullstack`),
    or static site + islands (`--template=islands`)
-3. **React compat** (SPA only) -- include `what-react` for using React libraries (zustand, TanStack Query, etc.)
-4. **CSS approach** (SPA only) -- vanilla CSS, Tailwind CSS v4, or StyleX
+3. **React compat** (SPA only, `--react`) -- include `what-react` for using React libraries (zustand, TanStack Query, etc.)
+4. **CSS approach** (SPA only, `--css=<none|tailwind|stylex>`) -- vanilla CSS, Tailwind CSS v4, or StyleX
 
 ## What You Get
 

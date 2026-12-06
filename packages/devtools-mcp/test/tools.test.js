@@ -217,6 +217,16 @@ describe('what_errors', () => {
     assert.ok(none.note.includes('Nothing new'));
   });
 
+  it('a filter that matches nothing says the page reported other entries', async () => {
+    const { call, pages } = await setup();
+    pages[0].push('error:captured', { message: 'boom', type: 'effect' });
+    await settle();
+    const none = (await call('what_errors', { code: 'ERR_NOPE' })).parsed;
+    assert.deepEqual([none.diagnostics, none.errors], [[], []]);
+    assert.match(none.note, /Nothing matches code ERR_NOPE; 1 other entry does/);
+    assert.doesNotMatch(none.note, /No diagnostics or errors on this page/);
+  });
+
   it('pages a flood with a complete summary and a bounded answer (major 6)', async () => {
     const { call, pages } = await setup();
     for (let i = 0; i < 505; i++) pages[0].emit('diagnostic', { code: 'ERR_MISSING_SIGNAL_READ', severity: 'warning', message: `Signal "warning${i}" was converted to a string without being called, so the page shows the function's source text instead of its value.`, subject: { kind: 'signal', id: 1000 + i }, count: 1 });
@@ -403,6 +413,8 @@ describe('sessions (critical 1)', () => {
     const ambiguous = await call('what_signals');
     assert.equal(ambiguous.isError, true);
     assert.deepEqual(ambiguous.parsed.sessions.map((s) => s.id), ['s1', 's2']);
+    // A title is page text: delimited in an error's session list as everywhere.
+    assert.deepEqual(ambiguous.parsed.sessions.map((s) => s.title), ['«Test app»', '«Other app»']);
     assert.equal((await call('what_signals', { id: 1, session: 's1' })).parsed.signals[0].name, 'count');
     assert.equal((await call('what_signals', { id: 1, session: 's2' })).parsed.signals[0].name, 'startup');
 

@@ -185,7 +185,7 @@ function analyze(t, path, code) {
       const names = Object.keys(t.getBindingIdentifiers(declarator.id));
       const reassigned = names.some((n) => {
         const binding = path.scope.getBinding(n);
-        return binding !== undefined && !binding.constant;
+        return binding !== undefined && binding.constantViolations.length > 0;
       });
       const init = declarator.init;
       if (t.isIdentifier(declarator.id) && init != null && isFunctionNode(t, init)) {

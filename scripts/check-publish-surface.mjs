@@ -208,7 +208,8 @@ console.log(
 // scripts/build.js cleans dist/ on every run, so after a build the ONLY files
 // allowed in packages/<name>/dist are:
 //   - the tier output (+ .map) of each source module an export names
-//     (tierEntries: <path>.min.js for `production`, <path>.js for `module`)
+//     (tierEntries: <path>.min.js for `production`, <path>.js for `module`),
+//     and each `buildless` entry (dist/buildless/<name>.js)
 //   - the sibling modules those files import, followed transitively
 //   - *.d.ts type declarations
 // Anything else is a stale artifact from a previous build (an "orphan") and
@@ -251,6 +252,11 @@ for (const name of buildPackages) {
         distMissing.push(`packages/${name}/dist/${output} (expected build output is missing)`);
       }
     }
+  }
+  for (const output of tiers.buildless) {
+    allowed.add(output);
+    if (existsSync(join(distDir, output))) entryFiles.push(output);
+    else distMissing.push(`packages/${name}/dist/${output} (expected build output is missing)`);
   }
 
   // Follow relative imports transitively from this build's entry files so the

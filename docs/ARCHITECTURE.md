@@ -54,7 +54,7 @@ Your component function executes a single time and returns real DOM nodes. Every
 |                                                      |
 |  +--------------------------------------------------+ |
 |  |           MCP DevTools Bridge                    | |
-|  |  25 tools: signals, effects, components, DOM,    | |
+|  |  26 tools: signals, effects, components, DOM,    | |
 |  |  cache, errors, dependency graph, diagnostics    | |
 |  +--------------------------------------------------+ |
 |                                                      |
@@ -298,6 +298,7 @@ An owner can carry handlers. `_onError` receives errors: an error thrown by an e
 
 - `production`: `dist/*.min.js`, where it is the literal `false`, so devtools hooks, dev warnings and the devtools pre-install buffer are removed from the bundle. what-compiler/vite, webpack 5, Rollup's node-resolve (its default with `NODE_ENV` unset or `production`) and `node --conditions=production` select it; any non-development `vite build` through `what-compiler/vite` also folds it in the source.
 - `module`: `dist/*.js`, where each use reads `(process.env.NODE_ENV !== "production")` in place. A bundler that names neither `development` nor `production` selects it: esbuild and rolldown with their default conditions, `bun build --production`. Each defines `process.env.NODE_ENV` itself: `"production"` when it minifies (Bun: with `--production`), `"development"` otherwise. So an unminified esbuild or rolldown build with no `NODE_ENV` of its own is a development build, diagnostics included, and a production build must minify or define `process.env.NODE_ENV` as `"production"`. Node, Vite, webpack, Rollup with node-resolve and the buildless template's import map never select `module`.
+- `buildless` (what-core only): `dist/buildless/`, the production tier for a page with an import map and no bundler. Every export re-exports from one minified `core.js`, so the page fetches its entries plus `core.js` instead of one file per module, and never loads this tier and the per-module one together. Only what-server's `clientPackages({ production: true })` asks for it; Node and bundlers skip it.
 - `development`, `node`, `import`, `default`: `src/`, for dev servers, Node, server bundles and tests. `node` comes before `module`, so a server bundle (esbuild for Node, `bun build --target=bun`) resolves the source exactly as Node does.
 
 The source reads the flag through what-core's `#env` import (package.json `imports`), which follows the same conditions:
@@ -817,7 +818,7 @@ The bridge:
 1. Receives state snapshots (signals, effects, components) from the browser client
 2. Stamps every event with a sequence number and keeps a bounded log, the page's coded diagnostics and an error log
 3. Forwards commands from the agent to the browser (eval, navigate, set-signal, etc.)
-4. Exposes 25 MCP tools for agents to query and manipulate app state
+4. Exposes 26 MCP tools for agents to query and manipulate app state
 
 See `/docs/MCP-DEVTOOLS.md` for the complete tool reference.
 
@@ -850,7 +851,7 @@ packages/
 +-- server/             SSR, SSG, islands hydration, server actions
 +-- react-compat/       React compatibility layer (see REACT-COMPAT.md for the tested matrix)
 +-- devtools/           In-page instrumentation (__WHAT_DEVTOOLS__) and the DevPanel component
-+-- devtools-mcp/       MCP-based AI debugging bridge (25 tools)
++-- devtools-mcp/       MCP-based AI debugging bridge (26 tools)
 +-- eslint-plugin/      Lint rules for What Framework patterns
 +-- mcp-server/         MCP documentation server (deprecated — see what-devtools-mcp)
 +-- cli/                Development tools (dev, build, preview, generate)

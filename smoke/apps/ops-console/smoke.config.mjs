@@ -14,7 +14,7 @@
 // loaded pages. And the lazy-chunk hold is installed before the first
 // navigation, because the module is only ever fetched once.
 
-import { startProcess, waitForHttp, withPage } from '../../harness/index.mjs';
+import { appServerEnv, startProcess, waitForHttp, withPage } from '../../harness/index.mjs';
 
 const PAGE_SIZE = 8;
 
@@ -50,6 +50,9 @@ export default {
   // Buildless: `npm run dev` is `node --watch server.js`, the server and the
   // development tier the suite runs in either mode (smoke/README.md).
   dev: 'buildless: `npm run dev` runs the same server and development tier as the build mode',
+  // `--mode=production` serves it with NODE_ENV=production and asserts the
+  // page loaded what-core's buildless tier (smoke/README.md).
+  production: true,
 
   covers: [
     'cmp:suspense-lazy',
@@ -68,7 +71,7 @@ export default {
 
     const server = startProcess('node', ['server.js'], {
       cwd: workDir,
-      env: { ...process.env, PORT: String(appPort) },
+      env: appServerEnv({ PORT: String(appPort) }),
     });
     await waitForHttp(`${base}/api/acks`, { child: server });
 
