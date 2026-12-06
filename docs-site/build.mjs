@@ -13,6 +13,7 @@ import { catalogLlms, publicCatalog, publishedTemplates, validateCatalog } from 
 import { learningFor, validateLearning } from './templates/learning.mjs';
 import { renderAgentGuide, renderGallery, renderStatusOverview, renderStatusReference } from './templates/render.mjs';
 import { publicStatus, statusLlms, statusPath, validateStatus } from './templates/status.mjs';
+import { runDocsSearch } from './search/build-step.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const DIST = join(ROOT, 'dist');
@@ -55,9 +56,9 @@ function stampVersion(html) {
     .replace(/(<span class="logo-badge">)v[^<]+(<\/span>)/g, `$1${BADGE}$2`)
     .replace(/(<div class="footer-meta">)v[^\s<&]+/g, `$1${BADGE}`);
 }
-const SEARCH_BOX = `<button class="search-placeholder" type="button" aria-label="Search docs">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        Search docs...
+const SEARCH_BOX = `<button class="search-placeholder" type="button" aria-label="Search docs" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span class="search-label">Search docs...</span>
         <span class="search-shortcut">/</span>
       </button>`;
 const THEME_TOGGLE = `<button class="theme-toggle" aria-label="Toggle theme">
@@ -72,7 +73,17 @@ const NAV_ITEMS = [
   ['templates', '/templates', 'Templates'],
 ];
 
-function navInner(activeSection) {
+function mobileNav(links, sidebar = '') {
+  return `<details class="docs-menu">
+        <summary>Docs menu</summary>
+        <div class="docs-menu-panel">
+          <div class="docs-menu-links">${links}</div>
+          ${sidebar}
+        </div>
+      </details>`;
+}
+
+function navInner(activeSection, layoutInner) {
   const links = NAV_ITEMS.map(([key, href, label]) =>
     `        <a href="${href}"${key === activeSection ? ' class="active"' : ''}>${label}</a>`
   ).join('\n');
@@ -84,6 +95,7 @@ ${links}
       </div>
     </div>
     <div class="nav-right">
+      ${mobileNav(links, layoutInner.match(/<aside class="sidebar">([\s\S]*?)<\/aside>/)?.[1])}
       ${SEARCH_BOX}
       ${THEME_TOGGLE}
     </div>
@@ -143,7 +155,9 @@ function rewriteLinks(html, base) {
 
 // ---------------------------------------------------------------------------
 // Search index, extracted from each page's <main> at build time and written
-// to dist/search-index.json. docs/search.js queries it client-side (T6-03).
+// to dist/search-index.json. docs/search.js searches Headband first and falls
+// back to this index client-side (T6-03); it also lists the pages the Headband
+// index holds (search/records.mjs).
 // ---------------------------------------------------------------------------
 const SEARCH_INDEX = [];
 
@@ -171,7 +185,8 @@ function indexPage({ route, title, section, layoutInner }) {
     : layoutInner;
   main = main.replace(/<aside class="toc">[\s\S]*?<\/aside>/, ' '); // skip the TOC
   const headings = [...main.matchAll(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/g)].map((m) => textify(m[2]));
-  SEARCH_INDEX.push({ route, title, section, headings, text: textify(main).slice(0, 6000) });
+  // The title is raw <title> text ("&lt;For&gt;"); the index holds plain text.
+  SEARCH_INDEX.push({ route, title: decodeEntities(title), section, headings, text: textify(main).slice(0, 6000) });
 }
 
 const HEAD = (title) => `<head>
@@ -227,7 +242,7 @@ function stripTocSpy(html) {
 }
 
 function renderPage({ title, navSection, layoutInner, trailing }) {
-  const nav = renderToString(h('nav', { dangerouslySetInnerHTML: { __html: navInner(navSection) } }));
+  const nav = renderToString(h('nav', { 'aria-label': 'Documentation', dangerouslySetInnerHTML: { __html: navInner(navSection, layoutInner) } }));
   const layout = renderToString(h('div', { class: 'layout', dangerouslySetInnerHTML: { __html: layoutInner } }));
   const tocSpy = layoutInner.includes('toc-links') ? '\n\n  ' + TOC_SPY : '';
   const body = `  ${nav}\n\n  ${layout}${trailing ? '\n\n  ' + trailing : ''}${tocSpy}`;
@@ -389,6 +404,8 @@ buildStandalone({
   bodyReplaces: [
     [/href="\.\/(learn|reference|tutorial)\//g, 'href="/docs/$1/'],
     [/href="\.\.\/"/g, 'href="/"'],
+    [/<div class="nav-links">([\s\S]*?)<\/div>(\s*<\/div>\s*<div class="nav-right">)/,
+      (_, links, right) => `<div class="nav-links">${links}</div>${right}${mobileNav(links)}`],
   ],
 });
 total++;
@@ -423,6 +440,16 @@ total += 1 + STARTER_STATUS.entries.length;
 console.log(`✓ starter status: ${1 + STARTER_STATUS.entries.length} pages`);
 writeFileSync(join(DIST, 'search-index.json'), JSON.stringify(SEARCH_INDEX));
 console.log(`✓ search-index.json (${SEARCH_INDEX.length} pages indexed)`);
+
+// Headband docs search (search/build-step.mjs): writes /docs/search.js with its
+// config, and on a Vercel production build syncs the Headband index from the
+// pages above. It never fails the build: the box then searches the index it
+// had, and search-index.json is its fallback either way.
+try {
+  await runDocsSearch({ distDir: DIST, entries: SEARCH_INDEX });
+} catch (err) {
+  console.warn(`[docs-search] warning: skipped: ${err instanceof Error ? err.message : String(err)}`);
+}
 
 // ---------------------------------------------------------------------------
 // 404
