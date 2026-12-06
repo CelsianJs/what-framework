@@ -103,6 +103,11 @@ All notable changes to What Framework will be documented in this file.
 
 ### CLI and agent tooling
 
+- `what_docs` and the missing-import check in `what_lint` read
+  `what-framework/actions` too, and give it first for the server action APIs
+  (`action`, `revalidatePath`, `<Form>`): `revalidatePath` named only
+  `what-framework/server`, which a module the browser loads should not
+  import.
 - GETTING-STARTED.md gave the 26 MCP tools as 21 live plus 4 offline. Five
   answer with no page connected (`what_connection_status`, `what_lint`,
   `what_scaffold`, `what_fix`, `what_docs`) and 21 need one. The docs

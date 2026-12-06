@@ -381,7 +381,16 @@ effect(() => { count(count() + 1); });
       assert.match(found.sections[0].text, /useQuery\(\{ queryKey, queryFn/);
       // A name two entries export lists both, the root entry first.
       const both = await docs({ query: 'useOptimistic' });
-      assert.deepEqual(both.export.from, ['what-framework', 'what-framework/server']);
+      assert.deepEqual(both.export.from, ['what-framework', 'what-framework/actions', 'what-framework/server']);
+    });
+
+    it('gives what-framework/actions first for a server action API, the entry a browser module may import', async () => {
+      ({ client, server } = await setupMcp());
+      for (const name of ['revalidatePath', 'action']) {
+        const found = await docs({ query: name });
+        assert.deepEqual(found.export.from, ['what-framework/actions', 'what-framework/server'], name);
+        assert.equal(found.export.import, `import { ${name} } from 'what-framework/actions';`);
+      }
     });
 
     it('suggests the export for a name written in the wrong case', async () => {
