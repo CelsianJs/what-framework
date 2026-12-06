@@ -146,6 +146,16 @@ All notable changes to What Framework will be documented in this file.
   on `--host` (default localhost) as its help said; it listened on every
   interface.
 
+### Repository
+
+- `npm test` builds the packages first (a `pretest` script running
+  `scripts/build.js`, about a fifth of a second here). On a fresh clone,
+  `npm install && npm test` failed 20 to 28 tests that import `dist/` until
+  `npm run build` ran. CONTRIBUTING.md and docs/DEVELOPMENT.md say so.
+  Node 24 still prints an EBADENGINE warning for the devDependency
+  `@celsian/vura-contract` (0.10.0, the latest release, declares
+  `node >=20 <23`); it does not affect the tests.
+
 ## [0.15.1] - Unreleased
 
 - Recompile mixed What and React importers when a component changes runtime,
