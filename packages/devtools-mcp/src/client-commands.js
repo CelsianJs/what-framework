@@ -81,14 +81,6 @@ function routeState(devtools) {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Handle an extended command sent from the MCP server via the bridge.
- *
- * @param {string} command - The command name
- * @param {Record<string, any>} [args] - Command arguments
- * @param {any} [devtools] - window.__WHAT_DEVTOOLS__
- * @returns {Promise<Record<string, any>|null>} Result object, or null if command not handled
- */
 // The first opaque background color at or behind `el` (white if none): what
 // a screenshot of `el` shows through its transparent parts.
 function backgroundBehind(el) {
@@ -117,6 +109,14 @@ function collapsedTopMargin(el) {
   return margin;
 }
 
+/**
+ * Handle an extended command sent from the MCP server via the bridge.
+ *
+ * @param {string} command - The command name
+ * @param {Record<string, any>} [args] - Command arguments
+ * @param {any} [devtools] - window.__WHAT_DEVTOOLS__
+ * @returns {Promise<Record<string, any>|null>} Result object, or null if command not handled
+ */
 export async function handleExtendedCommand(command, args, devtools) {
   args = args || /** @type {Record<string, any>} */ ({});
   switch (command) {

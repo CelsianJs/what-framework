@@ -435,6 +435,7 @@ export function createBridge({ port = 9229, host = '127.0.0.1', projectRoot = pr
   // The file of another bridge of this project that was running when this one
   // wrote its own: put back when this one closes, so that bridge's dev server
   // finds it again.
+  /** @type {{ text: string, pid: number } | null} */
   let previousFile = null;
 
   function listen(server, listenPort) {

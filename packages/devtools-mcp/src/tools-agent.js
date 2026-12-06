@@ -164,6 +164,7 @@ export async function whatExports(root) {
 function docSections(resources) {
   const sections = [];
   for (const r of resources) {
+    /** @type {{ uri: string, heading: string, lines: string[] } | null} */
     let current = null;
     let fence = false;
     for (const line of r.text().split('\n')) {
