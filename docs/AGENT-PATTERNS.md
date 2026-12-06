@@ -310,6 +310,7 @@ With more than one page connected, pass `session` to every live tool. Text in «
 In unit tests, assert the same diagnostics, and the reactive work an interaction did, without a browser:
 
 ```jsx
+import { flushSync } from 'what-framework';
 import { render, fireEvent, captureDiagnostics, expectNoDiagnostics, expectRuns } from 'what-framework/testing';
 
 const view = render(<Signup />);                      // render() records which component created each effect
