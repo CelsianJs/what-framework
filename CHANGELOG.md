@@ -15,6 +15,11 @@ All notable changes to What Framework will be documented in this file.
 
 ### Performance
 
+- The Vite plugin turns off Vite's modulepreload polyfill, which put about
+  710 bytes in every app's entry chunk for browsers without native
+  `modulepreload` (Safari before 17, Firefox before 115). Those browsers
+  still load every chunk, only later. Set
+  `build.modulePreload: { polyfill: true }` to keep it.
 - `vite build` compiles in worker threads once a build has compiled 64
   modules, so a large app compiles on several cores. The output is
   byte-identical. `what({ workers: false })` or `WHAT_COMPILER_WORKERS=0`
