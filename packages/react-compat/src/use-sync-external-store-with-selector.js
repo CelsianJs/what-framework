@@ -77,3 +77,7 @@ export function useSyncExternalStoreWithSelector(
 
   return value;
 }
+
+// The CommonJS package's exports, for a default import of it (zustand's
+// `zustand/traditional`, which react-three-fiber's store uses).
+export default { useSyncExternalStoreWithSelector };

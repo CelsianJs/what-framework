@@ -1,0 +1,5838 @@
+{
+  "metadata": {
+    "mode": "full",
+    "at": "2026-12-04T21:05:44.337Z",
+    "upstream": "56eb45e84b3f6fcfa867840725e66b59a9b7467a",
+    "node": "v24.22.3",
+    "v8": "13.6.233.17-node.63",
+    "machine": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S (32 logical CPUs, 125 GiB), linux 7.2.8-9-omarchy x64",
+    "elapsedSeconds": 174.078812809,
+    "timeoutMs": 180000,
+    "heapMiB": 768,
+    "versions": {
+      "solid1": "1.9.20",
+      "solid2": "2.0.3",
+      "alien": "3.2.1",
+      "preact": "1.14.5",
+      "what": "18a1d0483ec2f1f35423c63edb9dfd712c180ebebde541215d7099d44ed4bb24"
+    }
+  },
+  "tests": [
+    "avoidablePropagation",
+    "broadPropagation",
+    "deepPropagation",
+    "diamond",
+    "mux",
+    "repeatedObservers",
+    "triangle",
+    "unstable",
+    "molBench",
+    "createSignals",
+    "createComputations",
+    "updateSignals",
+    "cellx1000",
+    "cellx2500",
+    "2-10x5 - lazy80%",
+    "6-10x10 - dyn25% - lazy80%",
+    "4-1000x12 - dyn5%",
+    "25-1000x5",
+    "3-5x500",
+    "6-100x15 - dyn50%"
+  ],
+  "commonPassingTests": [
+    "avoidablePropagation",
+    "broadPropagation",
+    "deepPropagation",
+    "diamond",
+    "mux",
+    "repeatedObservers",
+    "triangle",
+    "unstable",
+    "molBench",
+    "createSignals",
+    "createComputations",
+    "updateSignals",
+    "cellx1000",
+    "cellx2500",
+    "2-10x5 - lazy80%",
+    "6-10x10 - dyn25% - lazy80%",
+    "4-1000x12 - dyn5%",
+    "25-1000x5",
+    "3-5x500",
+    "6-100x15 - dyn50%"
+  ],
+  "geometricMean": {
+    "what": 1.3112752415934374,
+    "solid1": 3.315732633737696,
+    "solid2": 5.425732563914207,
+    "alien": 1.0116962204380033,
+    "preact": 1.305451262888176
+  },
+  "results": [
+    {
+      "id": "what",
+      "suite": "adapter",
+      "names": [],
+      "status": "passed",
+      "phase": "adapter",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "adapter",
+      "names": [],
+      "status": "passed",
+      "phase": "adapter",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "adapter",
+      "names": [],
+      "status": "passed",
+      "phase": "adapter",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "adapter",
+      "names": [],
+      "status": "passed",
+      "phase": "adapter",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "adapter",
+      "names": [],
+      "status": "passed",
+      "phase": "adapter",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "kairo",
+      "names": [
+        "avoidablePropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "avoidablePropagation",
+          "samples": [
+            153.391033,
+            152.285651,
+            152.22994699999998,
+            152.55142900000004,
+            154.15040499999998,
+            153.99219900000003,
+            153.50078900000005,
+            153.53367000000003,
+            152.87581799999998,
+            156.05514599999992
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 2002,
+            "effects": 0
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "kairo",
+      "names": [
+        "avoidablePropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "avoidablePropagation",
+          "samples": [
+            335.396474,
+            329.246388,
+            328.81234399999994,
+            328.53059600000006,
+            328.37307999999985,
+            328.412384,
+            328.27889400000026,
+            328.28901300000007,
+            328.28005600000006,
+            328.3011550000001
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 2002,
+            "effects": 0
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "kairo",
+      "names": [
+        "avoidablePropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "avoidablePropagation",
+          "samples": [
+            31.616404999999993,
+            29.257845000000003,
+            29.755627000000004,
+            29.230953999999997,
+            29.201618999999994,
+            30.035031000000004,
+            29.897954,
+            29.580108999999993,
+            29.173555999999962,
+            29.300114000000008
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 2002,
+            "effects": 0
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "kairo",
+      "names": [
+        "avoidablePropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "avoidablePropagation",
+          "samples": [
+            41.323767999999994,
+            36.54906899999999,
+            36.17068099999999,
+            36.34756199999998,
+            34.71051399999999,
+            35.17988299999999,
+            34.760718,
+            34.69577600000002,
+            35.114791000000025,
+            35.260965999999996
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 2002,
+            "effects": 0
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "kairo",
+      "names": [
+        "avoidablePropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "avoidablePropagation",
+          "samples": [
+            43.111278000000006,
+            40.484285,
+            42.490235,
+            41.717196,
+            41.21700799999999,
+            42.24886200000003,
+            41.99485499999997,
+            41.49451800000003,
+            41.45661799999999,
+            41.58864500000004
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 2002,
+            "effects": 0
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "kairo",
+      "names": [
+        "broadPropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "broadPropagation",
+          "samples": [
+            519.5401909999999,
+            506.26087300000006,
+            490.81781,
+            486.1704100000002,
+            484.2253539999997,
+            482.7270360000002,
+            482.48689600000034,
+            483.821336,
+            483.12075300000015,
+            483.9304609999999
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 5100,
+            "effects": 2550
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "kairo",
+      "names": [
+        "broadPropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "broadPropagation",
+          "samples": [
+            68.017887,
+            60.808054999999996,
+            60.67597700000002,
+            60.712446,
+            61.56822,
+            61.034790000000044,
+            60.765675999999985,
+            61.374927999999954,
+            63.171884999999975,
+            60.746178999999984
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 5100,
+            "effects": 2550
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "kairo",
+      "names": [
+        "broadPropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "broadPropagation",
+          "samples": [
+            88.349092,
+            81.91797799999998,
+            83.248954,
+            82.85071600000003,
+            82.495632,
+            82.12783100000001,
+            81.81739000000005,
+            81.651749,
+            81.28465200000005,
+            80.95378100000005
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 5100,
+            "effects": 2550
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "kairo",
+      "names": [
+        "broadPropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "broadPropagation",
+          "samples": [
+            82.679356,
+            80.21915499999999,
+            81.355153,
+            79.15014099999996,
+            79.61546399999997,
+            78.87731000000002,
+            79.51104700000008,
+            81.87327499999992,
+            80.72510299999999,
+            79.74374300000011
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 5100,
+            "effects": 2550
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "kairo",
+      "names": [
+        "broadPropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "broadPropagation",
+          "samples": [
+            275.014044,
+            273.57009800000003,
+            273.649266,
+            273.4592200000001,
+            272.77357500000016,
+            271.398287,
+            271.1535389999999,
+            270.91788599999995,
+            279.28238299999975,
+            271.74329400000033
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 5100,
+            "effects": 2550
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "kairo",
+      "names": [
+        "deepPropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "deepPropagation",
+          "samples": [
+            23.984641000000003,
+            20.27533000000001,
+            20.090232,
+            20.053103000000007,
+            20.065286,
+            19.969065,
+            20.00483299999999,
+            19.943106,
+            19.968936000000014,
+            19.905797000000007
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 2550,
+            "effects": 51
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "kairo",
+      "names": [
+        "deepPropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "deepPropagation",
+          "samples": [
+            29.844733999999995,
+            25.789553999999995,
+            25.767373000000006,
+            25.626899999999992,
+            25.752665000000007,
+            25.57371900000001,
+            25.709915000000024,
+            25.717158000000012,
+            25.48096499999997,
+            25.572247000000004
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 2550,
+            "effects": 51
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "kairo",
+      "names": [
+        "deepPropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "deepPropagation",
+          "samples": [
+            31.101480000000002,
+            26.891459999999995,
+            26.54648300000001,
+            25.540808,
+            25.55658699999998,
+            25.500663000000003,
+            26.389377999999994,
+            25.561036,
+            25.623402,
+            25.562508000000037
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 2550,
+            "effects": 51
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "kairo",
+      "names": [
+        "deepPropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "deepPropagation",
+          "samples": [
+            109.489171,
+            105.99385999999998,
+            105.95909499999999,
+            105.93402900000001,
+            106.22213900000003,
+            106.30525399999999,
+            105.64450599999998,
+            106.1081650000001,
+            105.84813800000006,
+            105.84170599999993
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 2550,
+            "effects": 51
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "kairo",
+      "names": [
+        "deepPropagation"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "deepPropagation",
+          "samples": [
+            168.184957,
+            158.889776,
+            158.63910600000003,
+            158.44634500000006,
+            158.69865800000002,
+            158.88648999999998,
+            158.96405600000003,
+            158.69369900000015,
+            159.02101300000004,
+            158.72657000000004
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 2550,
+            "effects": 51
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "kairo",
+      "names": [
+        "diamond"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "diamond",
+          "samples": [
+            58.887164,
+            56.166915999999986,
+            55.649877000000004,
+            56.91470800000002,
+            57.611013000000014,
+            55.73476599999998,
+            55.66491500000001,
+            55.61383999999998,
+            55.711682999999994,
+            55.57533799999999
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 3006,
+            "effects": 501
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "kairo",
+      "names": [
+        "diamond"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "diamond",
+          "samples": [
+            56.732876999999995,
+            50.44050400000002,
+            50.312093000000004,
+            50.171790000000016,
+            49.766581,
+            49.70802100000003,
+            49.252557999999965,
+            49.100864,
+            48.809687999999994,
+            48.916788000000054
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 3006,
+            "effects": 501
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "kairo",
+      "names": [
+        "diamond"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "diamond",
+          "samples": [
+            200.67478899999998,
+            195.786287,
+            192.07707400000004,
+            191.15049800000008,
+            190.50300499999992,
+            189.54905700000006,
+            189.99896999999987,
+            190.58830399999988,
+            190.14209800000003,
+            190.16077299999984
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 3006,
+            "effects": 501
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "kairo",
+      "names": [
+        "diamond"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "diamond",
+          "samples": [
+            397.86019699999997,
+            391.477885,
+            391.52171699999997,
+            391.34265099999993,
+            394.13288999999986,
+            391.0759220000002,
+            390.3654300000003,
+            390.15033700000004,
+            387.5447429999999,
+            386.53410900000017
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 3006,
+            "effects": 501
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "kairo",
+      "names": [
+        "diamond"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "diamond",
+          "samples": [
+            38.428772,
+            33.123328,
+            32.91867499999999,
+            32.881726000000015,
+            32.96972099999999,
+            33.02946299999999,
+            32.91930599999998,
+            32.958369000000005,
+            32.95222799999999,
+            32.995739000000015
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 3006,
+            "effects": 501
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "kairo",
+      "names": [
+        "mux"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "mux",
+          "samples": [
+            78.36580000000001,
+            74.47210299999999,
+            71.778695,
+            70.56329700000003,
+            70.29347099999995,
+            70.22852,
+            70.19773199999997,
+            70.42796400000009,
+            70.25644199999999,
+            71.53310500000009
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 1836,
+            "effects": 18
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "kairo",
+      "names": [
+        "mux"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "mux",
+          "samples": [
+            154.857178,
+            153.003755,
+            151.343032,
+            150.10520199999996,
+            151.60598400000003,
+            172.20254599999998,
+            155.92163300000004,
+            155.660533,
+            156.38266699999986,
+            155.156158
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 1836,
+            "effects": 18
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "kairo",
+      "names": [
+        "mux"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "mux",
+          "samples": [
+            172.826214,
+            164.687381,
+            161.77828899999997,
+            160.6385929999999,
+            155.24330099999997,
+            153.14602000000002,
+            153.44786599999998,
+            153.69971899999996,
+            153.41603699999996,
+            155.43381799999997
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 1836,
+            "effects": 18
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "kairo",
+      "names": [
+        "mux"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "mux",
+          "samples": [
+            72.74079799999998,
+            70.568256,
+            67.02435500000001,
+            65.78763700000002,
+            65.67652799999996,
+            65.676919,
+            65.75498500000003,
+            65.81143100000003,
+            65.90011800000002,
+            65.9392610000001
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 1836,
+            "effects": 18
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "kairo",
+      "names": [
+        "mux"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "mux",
+          "samples": [
+            79.605895,
+            73.966024,
+            72.17635999999996,
+            70.82804299999998,
+            70.84180899999996,
+            70.93530499999997,
+            70.83449500000006,
+            70.80861600000003,
+            70.79022199999997,
+            70.76032600000008
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 1836,
+            "effects": 18
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "kairo",
+      "names": [
+        "repeatedObservers"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "repeatedObservers",
+          "samples": [
+            32.031332,
+            28.499633000000003,
+            28.324303999999998,
+            28.306020000000004,
+            28.238794000000013,
+            28.128006,
+            28.07895400000001,
+            24.86021200000002,
+            24.435316,
+            24.591148000000032
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 101,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "kairo",
+      "names": [
+        "repeatedObservers"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "repeatedObservers",
+          "samples": [
+            73.087578,
+            68.133754,
+            67.504955,
+            67.58559699999998,
+            67.53307799999999,
+            67.48927599999996,
+            67.541695,
+            67.41915500000005,
+            67.44710699999996,
+            67.49033800000007
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 101,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "kairo",
+      "names": [
+        "repeatedObservers"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "repeatedObservers",
+          "samples": [
+            10.000672999999999,
+            4.812008000000006,
+            4.527025000000002,
+            4.968761999999998,
+            4.4106160000000045,
+            4.495184999999992,
+            4.489904999999993,
+            4.4947640000000035,
+            4.572389999999999,
+            4.516874999999999
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 101,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "kairo",
+      "names": [
+        "repeatedObservers"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "repeatedObservers",
+          "samples": [
+            9.128498,
+            5.244939000000002,
+            5.074811000000004,
+            5.062438,
+            5.048712000000009,
+            5.102442999999994,
+            5.0847399999999965,
+            5.063779999999994,
+            5.08658299999999,
+            5.070623999999995
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 101,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "kairo",
+      "names": [
+        "repeatedObservers"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "repeatedObservers",
+          "samples": [
+            9.836114000000002,
+            5.038121999999994,
+            4.876850000000005,
+            4.879756,
+            4.908088999999997,
+            4.952821999999998,
+            4.921424000000002,
+            4.885506000000007,
+            4.921032999999994,
+            4.921042999999997
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 101,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "kairo",
+      "names": [
+        "triangle"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "triangle",
+          "samples": [
+            138.34303699999998,
+            129.166087,
+            128.920257,
+            128.68271200000004,
+            128.60794199999998,
+            129.01506500000005,
+            128.75496799999996,
+            128.39259800000002,
+            128.6075209999999,
+            128.63574400000016
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 1010,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "kairo",
+      "names": [
+        "triangle"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "triangle",
+          "samples": [
+            18.970844,
+            13.086335999999996,
+            12.957695000000001,
+            12.917379000000011,
+            12.982611999999989,
+            12.974677,
+            12.902430999999993,
+            12.952776,
+            13.040258999999992,
+            12.995235000000008
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 1010,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "kairo",
+      "names": [
+        "triangle"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "triangle",
+          "samples": [
+            24.752630000000003,
+            19.443179999999998,
+            18.82298800000001,
+            18.795425999999992,
+            18.832314999999994,
+            18.869545000000016,
+            18.865026,
+            18.813319000000007,
+            18.83910799999998,
+            18.86754099999999
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 1010,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "kairo",
+      "names": [
+        "triangle"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "triangle",
+          "samples": [
+            21.690430999999997,
+            16.235819,
+            16.189341,
+            16.530901,
+            16.555476999999996,
+            16.539709000000016,
+            16.99603300000001,
+            16.350022999999993,
+            16.141541999999987,
+            16.20884799999999
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 1010,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "kairo",
+      "names": [
+        "triangle"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "triangle",
+          "samples": [
+            63.36294300000001,
+            57.54917599999999,
+            57.744242000000014,
+            56.82942700000001,
+            57.52670499999999,
+            56.917962999999986,
+            57.67850899999996,
+            57.707092000000046,
+            57.689760000000035,
+            57.69759500000009
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 1111,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "kairo",
+      "names": [
+        "unstable"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "unstable",
+          "samples": [
+            14.698768000000001,
+            11.153362999999999,
+            11.166827999999995,
+            11.041604000000007,
+            11.127144000000001,
+            11.078582999999995,
+            11.117917000000006,
+            11.067531999999986,
+            11.175756000000007,
+            11.110452999999978
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 202,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "kairo",
+      "names": [
+        "unstable"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "unstable",
+          "samples": [
+            18.750472000000002,
+            14.970667999999996,
+            15.666001000000009,
+            15.472116999999997,
+            15.043614000000005,
+            15.156846000000002,
+            14.980586000000017,
+            15.048913999999996,
+            15.004980999999987,
+            15.350128000000012
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 202,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "kairo",
+      "names": [
+        "unstable"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "unstable",
+          "samples": [
+            16.725857000000005,
+            11.118998999999995,
+            10.997691000000003,
+            11.074455999999998,
+            11.013931999999997,
+            10.991009000000005,
+            10.999264999999994,
+            10.96568099999999,
+            11.016667000000012,
+            11.020944999999983
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 202,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "kairo",
+      "names": [
+        "unstable"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "unstable",
+          "samples": [
+            44.205698,
+            38.400548,
+            38.220209999999994,
+            38.20504200000002,
+            38.27715700000002,
+            38.250958,
+            38.32915400000002,
+            38.26329099999998,
+            38.307203000000015,
+            38.24249199999997
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 303,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "kairo",
+      "names": [
+        "unstable"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "unstable",
+          "samples": [
+            120.92778799999999,
+            114.44233300000002,
+            114.42121299999997,
+            114.48154699999998,
+            114.55628699999994,
+            114.48726700000009,
+            114.66458,
+            114.51883599999996,
+            114.53557799999987,
+            110.08688000000006
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 302,
+            "effects": 101
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "kairo",
+      "names": [
+        "molBench"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "molBench",
+          "samples": [
+            18.309555000000003,
+            17.50532700000001,
+            17.498666,
+            17.745797999999994,
+            17.348362999999992,
+            17.387396999999993,
+            17.223839999999996,
+            17.210205000000002,
+            17.225874000000005,
+            17.226225
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 9,
+            "effects": 4
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "kairo",
+      "names": [
+        "molBench"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "molBench",
+          "samples": [
+            18.872771,
+            17.891861999999996,
+            17.599063,
+            17.35006700000001,
+            17.40051100000001,
+            17.397886,
+            17.413314999999983,
+            17.315482000000003,
+            17.30520199999998,
+            17.339707000000004
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 9,
+            "effects": 4
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "kairo",
+      "names": [
+        "molBench"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "molBench",
+          "samples": [
+            23.534467,
+            21.913800000000002,
+            21.17385300000001,
+            21.299567999999994,
+            21.258972999999997,
+            21.53989899999999,
+            21.322531999999995,
+            21.360163,
+            21.623947000000015,
+            21.445020999999997
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 10,
+            "effects": 4
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "kairo",
+      "names": [
+        "molBench"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "molBench",
+          "samples": [
+            28.414183,
+            25.716667,
+            23.569382000000004,
+            22.709772000000015,
+            22.81615099999999,
+            22.761899999999997,
+            22.63601300000002,
+            22.549059999999997,
+            22.693071000000003,
+            22.52279199999998
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 10,
+            "effects": 4
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "kairo",
+      "names": [
+        "molBench"
+      ],
+      "status": "passed",
+      "phase": "kairo",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "molBench",
+          "samples": [
+            18.658388000000002,
+            17.691716999999997,
+            17.488447000000008,
+            17.325741000000008,
+            17.197090000000003,
+            17.168896999999987,
+            17.184516000000002,
+            17.85555500000001,
+            17.188744000000014,
+            17.11426499999999
+          ],
+          "iterations": 500,
+          "computations": {
+            "computed": 9,
+            "effects": 4
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "s",
+      "names": [
+        "createSignals",
+        "createComputations",
+        "updateSignals"
+      ],
+      "status": "passed",
+      "phase": "S.js untimed computation counts",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "createSignals",
+          "time": 9.777735000000007,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "createSignals",
+              "samples": [
+                15.110039,
+                17.167314000000005,
+                10.436068000000006,
+                35.16528499999998,
+                9.945238999999958,
+                9.777735000000007,
+                10.078898999999979,
+                10.741331000000002,
+                12.865742000000012,
+                9.986045000000047
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 0
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 0
+          }
+        },
+        {
+          "test": "createComputations",
+          "time": 51.93433299999964,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "create0to1",
+              "samples": [
+                6.37176199999999,
+                1.8406790000000228,
+                2.0963789999999562,
+                1.8730709999999817,
+                1.8796029999999746,
+                1.646205000000009,
+                1.8397879999999986,
+                1.6541500000000156,
+                1.7491979999999785,
+                1.6236429999999586
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to1",
+              "samples": [
+                9.057726000000002,
+                17.688170000000014,
+                25.279387999999926,
+                14.217606000000046,
+                8.216518999999948,
+                14.294691000000057,
+                7.616214000000014,
+                10.491341999999918,
+                7.616814999999974,
+                14.317923999999948
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create2to1",
+              "samples": [
+                18.77301399999999,
+                6.045259999999985,
+                12.547947000000022,
+                13.365359000000012,
+                10.788689999999974,
+                17.460354000000052,
+                5.606907999999976,
+                11.2698519999999,
+                5.879889999999932,
+                10.435267000000067
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 50000
+              }
+            },
+            {
+              "name": "create4to1",
+              "samples": [
+                13.618323000000146,
+                5.444344000000001,
+                4.558093000000099,
+                5.238698000000113,
+                4.630689000000075,
+                12.884988000000021,
+                8.805973999999878,
+                4.566507999999885,
+                9.326068000000078,
+                11.504952000000003
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 25000
+              }
+            },
+            {
+              "name": "create1000to1",
+              "samples": [
+                2.113880999999992,
+                2.1499200000000656,
+                2.090848000000051,
+                1.9331830000000991,
+                4.74494199999981,
+                2.150030000000015,
+                1.7820299999998497,
+                10.027452999999923,
+                1.962748000000147,
+                2.6583429999998316
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100
+              }
+            },
+            {
+              "name": "create1to2",
+              "samples": [
+                27.117803000000094,
+                7.411790999999994,
+                11.418289999999843,
+                11.704435000000103,
+                11.513487999999825,
+                9.163934000000154,
+                9.439440999999988,
+                9.664312999999993,
+                9.647752000000082,
+                17.96230400000013
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to4",
+              "samples": [
+                15.039455999999973,
+                14.380952999999863,
+                10.601648999999952,
+                13.005625000000009,
+                20.057150000000092,
+                17.83442500000001,
+                15.892826000000014,
+                12.665156999999908,
+                12.545121999999992,
+                20.734118999999964
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to8",
+              "samples": [
+                19.381243000000268,
+                16.638372999999774,
+                12.428912999999739,
+                12.841257000000041,
+                22.768220999999812,
+                7.0347539999997935,
+                8.479702999999972,
+                10.912782999999763,
+                13.691149000000223,
+                14.319557000000259
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to1000",
+              "samples": [
+                8.839496999999938,
+                10.90909499999998,
+                16.361914999999954,
+                14.141653000000133,
+                10.392146000000139,
+                9.484015,
+                18.407529000000068,
+                5.699251000000004,
+                8.840969999999743,
+                9.796760000000177
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 675100
+          }
+        },
+        {
+          "test": "updateSignals",
+          "time": 238.77884800000038,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "update1to1",
+              "samples": [
+                20.96661499999982,
+                15.971251999999822,
+                15.743726000000152,
+                15.460755999999947,
+                15.641325000000052,
+                15.44321200000013,
+                15.334969999999885,
+                15.392166999999972,
+                16.056312000000162,
+                15.004401000000144
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400000
+              }
+            },
+            {
+              "name": "update2to1",
+              "samples": [
+                11.289006999999856,
+                8.758846000000176,
+                8.721595999999863,
+                8.638049000000137,
+                8.652136000000155,
+                8.573828000000049,
+                8.59874499999978,
+                8.625986000000012,
+                8.597223000000213,
+                8.59094099999993
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 200000
+              }
+            },
+            {
+              "name": "update4to1",
+              "samples": [
+                6.937542000000121,
+                7.102641000000403,
+                6.960065000000213,
+                6.9931759999999485,
+                7.287678000000142,
+                7.227425000000039,
+                7.04141699999991,
+                7.025427000000036,
+                7.197779999999966,
+                7.080108999999993
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "update1000to1",
+              "samples": [
+                2.056535000000167,
+                1.5250679999999193,
+                1.47992400000021,
+                1.4922069999997802,
+                1.4803640000000087,
+                1.4868470000001253,
+                1.4916549999998097,
+                1.4939690000001065,
+                1.5995780000002924,
+                1.4780100000002676
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400
+              }
+            },
+            {
+              "name": "update1to2",
+              "samples": [
+                6.103248999999778,
+                5.757851000000301,
+                5.655889999999999,
+                5.746720000000096,
+                5.643326999999772,
+                5.710452000000259,
+                5.684914999999819,
+                5.6402210000001105,
+                5.722886000000017,
+                5.693410999999742
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 200000
+              }
+            },
+            {
+              "name": "update1to4",
+              "samples": [
+                10.014128000000255,
+                9.36613299999999,
+                9.501226999999744,
+                9.404875999999604,
+                9.53525099999979,
+                9.474586999999701,
+                9.356444999999894,
+                9.427648999999747,
+                9.389678000000004,
+                9.50998299999992
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400000
+              }
+            },
+            {
+              "name": "update1to1000",
+              "samples": [
+                205.423135,
+                202.83505400000013,
+                193.8784380000002,
+                199.69011999999975,
+                196.66193399999975,
+                192.66426300000012,
+                199.03990099999965,
+                195.63385800000015,
+                191.7884009999998,
+                197.93360800000028
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 10000000
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 11300400
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "s",
+      "names": [
+        "createSignals",
+        "createComputations",
+        "updateSignals"
+      ],
+      "status": "passed",
+      "phase": "S.js untimed computation counts",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "createSignals",
+          "time": 1.3861279999999994,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "createSignals",
+              "samples": [
+                6.138053999999997,
+                1.3861279999999994,
+                4.5881590000000045,
+                7.263833000000005,
+                1.4207230000000095,
+                1.4299100000000067,
+                1.4366629999999816,
+                1.4235280000000046,
+                3.8691010000000006,
+                8.491945000000015
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 0
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 0
+          }
+        },
+        {
+          "test": "createComputations",
+          "time": 102.93440500000031,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "create0to1",
+              "samples": [
+                20.717157000000014,
+                15.951446000000004,
+                21.698677000000004,
+                10.653988000000027,
+                29.13137599999999,
+                7.905936999999994,
+                12.546444000000008,
+                18.982416,
+                11.233263000000022,
+                25.36735299999998
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to1",
+              "samples": [
+                37.23123700000002,
+                13.315314999999998,
+                50.21055200000001,
+                13.135437000000024,
+                17.589525999999978,
+                21.084055000000035,
+                41.815248,
+                13.686050000000023,
+                18.91839600000003,
+                34.124655000000075
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create2to1",
+              "samples": [
+                34.14466200000004,
+                26.925522,
+                9.712642999999957,
+                33.26692800000001,
+                9.807870999999977,
+                9.634216000000038,
+                9.549658000000022,
+                40.34664600000008,
+                9.193279999999959,
+                31.96696099999997
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 50000
+              }
+            },
+            {
+              "name": "create4to1",
+              "samples": [
+                14.287217000000055,
+                22.07851800000003,
+                7.078717000000097,
+                16.47301299999981,
+                7.109925000000203,
+                29.766316999999844,
+                6.6047379999999976,
+                17.457517999999936,
+                6.623904000000039,
+                18.556718000000046
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 25000
+              }
+            },
+            {
+              "name": "create1000to1",
+              "samples": [
+                4.79420499999992,
+                4.206884999999829,
+                13.655201999999917,
+                4.153655000000072,
+                5.206007,
+                26.62691300000006,
+                4.483121999999867,
+                7.411359999999831,
+                4.648532000000159,
+                4.250505999999859
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100
+              }
+            },
+            {
+              "name": "create1to2",
+              "samples": [
+                38.83437099999992,
+                39.038483999999926,
+                23.907125999999835,
+                24.89781199999993,
+                36.28717699999993,
+                37.68288299999995,
+                34.88901699999997,
+                38.82818999999995,
+                23.984210000000076,
+                24.363732000000027
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to4",
+              "samples": [
+                25.030240999999933,
+                23.239103999999998,
+                15.37577599999986,
+                35.699196000000256,
+                37.579881000000114,
+                33.00750100000005,
+                42.13112999999976,
+                11.198167000000012,
+                11.373865999999907,
+                24.21281799999997
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to8",
+              "samples": [
+                22.19162099999994,
+                19.355495000000246,
+                13.709042999999838,
+                34.83791100000008,
+                44.55535299999974,
+                28.707162000000153,
+                12.000300000000152,
+                13.81222600000001,
+                15.383159999999862,
+                16.009635000000344
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to1000",
+              "samples": [
+                14.922947999999906,
+                32.761029000000235,
+                33.69796499999984,
+                14.940620999999737,
+                32.30450299999984,
+                34.38939100000016,
+                14.835765000000265,
+                29.826890000000276,
+                35.434368999999606,
+                15.593123999999989
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 675100
+          }
+        },
+        {
+          "test": "updateSignals",
+          "time": 610.389130999999,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "update1to1",
+              "samples": [
+                57.82090500000004,
+                47.07350300000007,
+                46.98582899999974,
+                46.94210699999985,
+                46.93227799999977,
+                46.62544300000036,
+                46.80156399999987,
+                46.86649499999976,
+                46.82401499999969,
+                46.78349900000012
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400000
+              }
+            },
+            {
+              "name": "update2to1",
+              "samples": [
+                34.966241999999966,
+                30.424610999999913,
+                30.859366000000136,
+                30.80252900000005,
+                30.853234000000157,
+                30.784916000000067,
+                30.785186000000067,
+                30.706448999999793,
+                30.693755000000237,
+                30.800764999999956
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 200000
+              }
+            },
+            {
+              "name": "update4to1",
+              "samples": [
+                23.530699999999797,
+                23.428297999999813,
+                23.462923000000046,
+                23.54387399999996,
+                23.551258999999845,
+                23.495484000000033,
+                23.631358999999975,
+                23.48119799999995,
+                24.815728000000036,
+                23.449558000000252
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "update1000to1",
+              "samples": [
+                16.12991000000011,
+                16.18610600000011,
+                16.13466900000003,
+                16.637100000000373,
+                16.08061799999996,
+                16.165206000000126,
+                16.115863000000445,
+                16.304095999999845,
+                16.044308999999885,
+                16.01637699999992
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400
+              }
+            },
+            {
+              "name": "update1to2",
+              "samples": [
+                13.93705,
+                13.484663000000182,
+                13.481416000000081,
+                13.408518999999615,
+                13.487378000000263,
+                13.402738999999656,
+                13.383402999999817,
+                13.37303299999985,
+                13.389164000000164,
+                13.413107999999738
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 200000
+              }
+            },
+            {
+              "name": "update1to4",
+              "samples": [
+                26.064970000000358,
+                25.865175000000818,
+                25.79690699999992,
+                25.722177000000556,
+                25.702680999999757,
+                25.64897100000053,
+                25.766389999999774,
+                25.71180699999968,
+                25.616610000000037,
+                25.66238499999963
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400000
+              }
+            },
+            {
+              "name": "update1to1000",
+              "samples": [
+                477.5096650000005,
+                466.4657470000002,
+                459.235506,
+                457.4656789999999,
+                458.6722300000001,
+                457.36317699999927,
+                457.3104570000005,
+                458.22336899999937,
+                455.7665740000002,
+                454.9047589999991
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 10000000
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 11300400
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "s",
+      "names": [
+        "createSignals",
+        "createComputations",
+        "updateSignals"
+      ],
+      "status": "passed",
+      "phase": "S.js untimed computation counts",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "createSignals",
+          "time": 1.659390000000002,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "createSignals",
+              "samples": [
+                2.249356000000006,
+                1.659390000000002,
+                8.326644999999985,
+                1.6733360000000062,
+                2.3488020000000063,
+                2.172111000000001,
+                18.76782399999999,
+                7.188893000000007,
+                2.613006999999982,
+                4.935841000000011
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 0
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 0
+          }
+        },
+        {
+          "test": "createComputations",
+          "time": 154.6673999999989,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "create0to1",
+              "samples": [
+                28.58837900000003,
+                34.51561700000002,
+                13.906432999999993,
+                27.994886000000008,
+                32.984478000000024,
+                32.311507000000006,
+                16.50073500000002,
+                21.811979000000008,
+                32.12712099999999,
+                36.09711100000004
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to1",
+              "samples": [
+                47.10238700000002,
+                21.173571999999922,
+                43.83054500000003,
+                29.095027999999957,
+                24.73557900000003,
+                50.782242999999994,
+                20.787858999999912,
+                45.81214899999998,
+                21.028269999999907,
+                50.85926799999993
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create2to1",
+              "samples": [
+                41.12403199999994,
+                28.822807999999895,
+                21.265775000000076,
+                34.480722000000014,
+                21.90312999999992,
+                21.307804000000033,
+                22.051678000000038,
+                21.081539999999904,
+                21.176807999999937,
+                21.26241899999991
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 50000
+              }
+            },
+            {
+              "name": "create4to1",
+              "samples": [
+                13.875144000000091,
+                15.390484000000015,
+                13.564141000000063,
+                13.077339000000165,
+                13.474964,
+                13.175642999999809,
+                20.843924000000015,
+                12.997168999999985,
+                12.926285999999891,
+                13.223864000000049
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 25000
+              }
+            },
+            {
+              "name": "create1000to1",
+              "samples": [
+                5.282239000000118,
+                4.0214169999999285,
+                4.046313000000055,
+                11.039620000000014,
+                4.916633999999931,
+                4.123156999999992,
+                6.822836999999936,
+                5.248065999999881,
+                4.031054999999924,
+                6.573509999999942
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100
+              }
+            },
+            {
+              "name": "create1to2",
+              "samples": [
+                42.731975999999804,
+                27.982393999999886,
+                42.98960899999997,
+                22.567003999999997,
+                52.913867999999866,
+                24.573214000000007,
+                52.521392000000105,
+                21.836354999999912,
+                49.93090800000027,
+                21.284730999999738
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to4",
+              "samples": [
+                50.18850100000009,
+                21.366434000000027,
+                46.729417999999896,
+                25.382370000000265,
+                53.055473999999776,
+                21.938245999999708,
+                52.4028400000002,
+                21.183791999999812,
+                50.687736000000314,
+                22.990388000000166
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to8",
+              "samples": [
+                45.01598700000022,
+                31.120445000000018,
+                19.37900899999977,
+                44.87991099999999,
+                20.75768300000027,
+                45.99996999999985,
+                25.884872000000087,
+                48.35185799999999,
+                24.30601300000035,
+                46.960691000000224
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to1000",
+              "samples": [
+                20.09633299999996,
+                46.491641999999956,
+                23.96172800000022,
+                45.26569400000017,
+                21.707814000000326,
+                47.257968999999775,
+                22.190046999999595,
+                44.581713000000036,
+                23.93082000000004,
+                46.31253599999991
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 675100
+          }
+        },
+        {
+          "test": "updateSignals",
+          "time": 1415.510001999999,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "update1to1",
+              "samples": [
+                215.05200799999966,
+                187.17120599999998,
+                184.91617899999983,
+                188.2698150000001,
+                188.7003509999995,
+                186.92378199999985,
+                187.40968300000077,
+                184.046249,
+                186.21557500000017,
+                189.56681500000013
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400000
+              }
+            },
+            {
+              "name": "update2to1",
+              "samples": [
+                99.37738699999954,
+                101.28186699999969,
+                102.32430999999997,
+                100.2653020000007,
+                102.33990900000026,
+                100.48436200000015,
+                100.8138600000002,
+                102.48845800000072,
+                100.35938799999985,
+                103.15369499999997
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 200000
+              }
+            },
+            {
+              "name": "update4to1",
+              "samples": [
+                53.84138600000006,
+                53.64417700000013,
+                52.064056000000164,
+                52.31191000000035,
+                53.86280700000043,
+                52.29529899999943,
+                52.81417099999999,
+                52.657617999999275,
+                52.163212000000385,
+                53.97562800000014
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "update1000to1",
+              "samples": [
+                6.019411000000218,
+                6.105964000000313,
+                6.141861000000063,
+                6.277334999999766,
+                6.104631000000154,
+                6.046381999999539,
+                6.206352000000152,
+                6.269048999999541,
+                6.079142999999931,
+                6.05864499999916
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400
+              }
+            },
+            {
+              "name": "update1to2",
+              "samples": [
+                59.9064929999995,
+                58.12893199999962,
+                57.45891599999959,
+                57.486087000000225,
+                60.07752400000027,
+                57.303084000000126,
+                57.766271999999844,
+                58.274515000000065,
+                57.79972499999985,
+                60.55418699999973
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 200000
+              }
+            },
+            {
+              "name": "update1to4",
+              "samples": [
+                78.81423900000027,
+                78.92275199999949,
+                78.56408999999985,
+                78.61874200000057,
+                81.03695499999958,
+                78.81229499999972,
+                79.20239700000002,
+                78.43344499999967,
+                78.45489600000019,
+                81.38891499999954
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400000
+              }
+            },
+            {
+              "name": "update1to1000",
+              "samples": [
+                992.8455429999995,
+                997.009046000001,
+                997.9065470000005,
+                998.1235429999997,
+                998.5564739999991,
+                967.9748190000009,
+                940.5111880000004,
+                953.9322800000009,
+                938.2663699999994,
+                956.1120739999969
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 10000000
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 11300400
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "s",
+      "names": [
+        "createSignals",
+        "createComputations",
+        "updateSignals"
+      ],
+      "status": "passed",
+      "phase": "S.js untimed computation counts",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "createSignals",
+          "time": 1.1787389999999789,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "createSignals",
+              "samples": [
+                7.7261999999999915,
+                3.440507999999994,
+                4.2215419999999995,
+                1.6537100000000038,
+                1.2740280000000013,
+                9.063716,
+                1.4466309999999964,
+                3.547327999999993,
+                1.1787389999999789,
+                1.410462999999993
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 0
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 0
+          }
+        },
+        {
+          "test": "createComputations",
+          "time": 63.77070400000011,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "create0to1",
+              "samples": [
+                12.222616000000016,
+                6.597244000000018,
+                6.739510999999993,
+                13.597363999999999,
+                9.06429799999998,
+                4.142003000000017,
+                12.519622999999996,
+                18.66214599999998,
+                4.4117689999999925,
+                11.936049000000025
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to1",
+              "samples": [
+                18.979030000000023,
+                19.574044000000015,
+                22.707086000000004,
+                10.463520000000017,
+                9.757565999999997,
+                19.09169000000003,
+                10.025560000000041,
+                13.54353199999997,
+                16.404674999999997,
+                10.443962999999997
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create2to1",
+              "samples": [
+                8.616187999999966,
+                6.964022,
+                4.97547499999996,
+                13.431311999999934,
+                5.848219999999969,
+                5.0223419999999805,
+                5.730429999999956,
+                14.976979000000028,
+                13.895040999999992,
+                13.618002000000047
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 50000
+              }
+            },
+            {
+              "name": "create4to1",
+              "samples": [
+                13.568939999999998,
+                13.559902999999963,
+                4.412218999999936,
+                4.348078999999984,
+                8.630433999999923,
+                3.9782260000000633,
+                8.433977000000027,
+                4.102348000000006,
+                8.222489999999993,
+                3.9138149999999996
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 25000
+              }
+            },
+            {
+              "name": "create1000to1",
+              "samples": [
+                8.075293999999985,
+                2.4813500000000204,
+                8.444516000000021,
+                2.499945000000025,
+                2.7624179999999114,
+                2.825505000000021,
+                2.3540719999999737,
+                2.3533200000000534,
+                2.520644000000061,
+                4.748780000000011
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100
+              }
+            },
+            {
+              "name": "create1to2",
+              "samples": [
+                29.737982000000102,
+                26.564255000000003,
+                17.585127000000057,
+                11.693896000000109,
+                10.734668000000056,
+                10.925426000000016,
+                11.132172999999966,
+                10.77462300000002,
+                11.352386000000024,
+                10.844473999999991
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to4",
+              "samples": [
+                29.04228900000021,
+                28.869866000000002,
+                17.957364000000098,
+                12.75628699999993,
+                13.065505999999914,
+                12.41924599999993,
+                12.711634000000004,
+                12.485730000000103,
+                11.81544400000007,
+                12.221124000000145
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to8",
+              "samples": [
+                11.91632299999992,
+                11.036332999999786,
+                11.092317999999977,
+                10.927419999999984,
+                11.454187000000047,
+                10.346600999999964,
+                11.269270000000006,
+                10.962776000000076,
+                11.326006000000007,
+                10.815229000000045
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to1000",
+              "samples": [
+                26.685883000000103,
+                34.241984,
+                5.731811999999991,
+                16.19434000000001,
+                17.256511000000046,
+                16.785057999999935,
+                16.11661499999991,
+                16.989340999999968,
+                16.91592300000002,
+                16.594831000000113
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 675100
+          }
+        },
+        {
+          "test": "updateSignals",
+          "time": 243.01017300000012,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "update1to1",
+              "samples": [
+                15.109427000000096,
+                13.64771699999983,
+                13.788962999999967,
+                13.86489400000005,
+                13.926169000000073,
+                14.167431999999962,
+                14.021477999999888,
+                14.043479000000161,
+                13.882728000000043,
+                14.137204999999994
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400000
+              }
+            },
+            {
+              "name": "update2to1",
+              "samples": [
+                8.897736000000123,
+                8.04079999999999,
+                8.22195899999997,
+                7.893463000000111,
+                7.900596999999834,
+                8.260251000000153,
+                8.029609000000164,
+                8.07915099999991,
+                8.007788000000119,
+                8.107263999999986
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 200000
+              }
+            },
+            {
+              "name": "update4to1",
+              "samples": [
+                5.081243000000086,
+                4.9142400000000634,
+                4.96225000000004,
+                4.947372000000087,
+                4.94966700000009,
+                5.190436999999974,
+                4.9332650000001195,
+                4.924388000000135,
+                4.93454799999995,
+                4.928196000000071
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "update1000to1",
+              "samples": [
+                2.653483000000051,
+                2.5387879999998404,
+                2.4967089999997825,
+                2.5488970000001245,
+                2.5096340000000055,
+                2.4769619999999577,
+                2.5025100000000293,
+                2.5588650000001962,
+                2.5127390000000105,
+                2.4597799999999097
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400
+              }
+            },
+            {
+              "name": "update1to2",
+              "samples": [
+                6.218765000000076,
+                5.874679999999898,
+                5.476985000000013,
+                5.489587999999912,
+                5.496161000000029,
+                5.49683200000004,
+                5.64044100000001,
+                5.528120999999828,
+                5.98481599999991,
+                5.480841000000055
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 200000
+              }
+            },
+            {
+              "name": "update1to4",
+              "samples": [
+                9.937715000000026,
+                9.515664000000015,
+                9.563362999999981,
+                9.532776000000013,
+                9.524229999999989,
+                9.802862000000005,
+                9.568373000000065,
+                9.473094000000174,
+                9.522316000000046,
+                9.522355999999718
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400000
+              }
+            },
+            {
+              "name": "update1to1000",
+              "samples": [
+                199.14489400000002,
+                199.20473599999968,
+                200.26403100000016,
+                199.97921700000006,
+                200.01046599999972,
+                200.37371699999994,
+                199.3929189999999,
+                199.526609,
+                200.01685799999996,
+                200.02233800000022
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 10000000
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 11300400
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "s",
+      "names": [
+        "createSignals",
+        "createComputations",
+        "updateSignals"
+      ],
+      "status": "passed",
+      "phase": "S.js untimed computation counts",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "createSignals",
+          "time": 1.3072700000000168,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "createSignals",
+              "samples": [
+                6.586734000000007,
+                11.678115999999989,
+                1.513146000000006,
+                18.121030999999988,
+                1.3072700000000168,
+                1.7505610000000047,
+                7.520884999999993,
+                2.6390860000000202,
+                2.168613999999991,
+                7.504805000000005
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 0
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 0
+          }
+        },
+        {
+          "test": "createComputations",
+          "time": 68.32408800000019,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "create0to1",
+              "samples": [
+                14.121224999999981,
+                11.623114000000015,
+                11.291731999999996,
+                9.812789999999978,
+                11.028177999999969,
+                10.456285999999977,
+                9.874445999999978,
+                10.091633000000002,
+                9.97829999999999,
+                9.247361000000012
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to1",
+              "samples": [
+                31.83709699999997,
+                15.965710999999999,
+                14.993629999999996,
+                12.93093399999998,
+                15.339268000000004,
+                12.53616500000004,
+                14.308626000000004,
+                14.491198999999938,
+                15.468629999999962,
+                26.776893000000086
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create2to1",
+              "samples": [
+                23.591944000000012,
+                16.474755999999957,
+                9.578170999999998,
+                7.142656000000102,
+                20.135507000000075,
+                8.791727000000037,
+                8.325793999999973,
+                18.20106199999998,
+                8.538742999999954,
+                9.45528999999999
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 50000
+              }
+            },
+            {
+              "name": "create4to1",
+              "samples": [
+                17.178755000000024,
+                8.745160000000055,
+                6.895963999999935,
+                6.948321999999962,
+                8.394281999999976,
+                7.909332999999947,
+                7.812190999999984,
+                7.951763000000028,
+                9.756505000000061,
+                7.10850199999993
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 25000
+              }
+            },
+            {
+              "name": "create1000to1",
+              "samples": [
+                2.958363999999847,
+                3.10918700000002,
+                2.792553999999882,
+                2.8557720000001154,
+                6.562648999999965,
+                3.765566999999919,
+                2.703416000000061,
+                7.095436999999947,
+                3.482257000000118,
+                2.8586170000000948
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100
+              }
+            },
+            {
+              "name": "create1to2",
+              "samples": [
+                27.34327499999995,
+                22.192722000000003,
+                12.35080599999992,
+                15.995808000000125,
+                10.910507000000052,
+                10.754355000000032,
+                6.418990000000122,
+                13.39046600000006,
+                9.070839999999862,
+                8.72154599999999
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to4",
+              "samples": [
+                8.864352999999937,
+                10.485380999999961,
+                10.34710199999995,
+                9.92083300000013,
+                9.868022999999994,
+                10.322987000000012,
+                10.310433999999987,
+                10.192943000000014,
+                10.247716000000082,
+                10.095960999999988
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to8",
+              "samples": [
+                16.810384999999997,
+                8.475834999999961,
+                7.726509999999962,
+                8.068932000000132,
+                7.688239000000067,
+                7.917748999999958,
+                8.600358000000142,
+                8.439886999999999,
+                8.315946000000167,
+                8.428096000000096
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "create1to1000",
+              "samples": [
+                25.971664999999803,
+                7.327352000000019,
+                6.826943999999912,
+                7.665466000000151,
+                7.641562000000022,
+                7.607428000000027,
+                7.56789300000014,
+                7.654886000000033,
+                7.729737000000114,
+                7.500236000000086
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 675100
+          }
+        },
+        {
+          "test": "updateSignals",
+          "time": 247.96092199999998,
+          "size": 100000,
+          "subcases": [
+            {
+              "name": "update1to1",
+              "samples": [
+                16.72777999999994,
+                16.163763000000017,
+                16.011588000000074,
+                14.656548000000157,
+                14.936452999999801,
+                14.968593000000055,
+                14.740616000000045,
+                15.014048999999886,
+                15.00257600000009,
+                14.710489000000052
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400000
+              }
+            },
+            {
+              "name": "update2to1",
+              "samples": [
+                10.364665000000059,
+                9.082151000000067,
+                8.844945999999936,
+                9.550017999999909,
+                8.833235000000059,
+                9.366373000000067,
+                8.782007999999905,
+                8.74709299999995,
+                8.680628999999954,
+                8.743707000000086
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 200000
+              }
+            },
+            {
+              "name": "update4to1",
+              "samples": [
+                7.058177999999998,
+                5.657331999999997,
+                5.876923999999917,
+                6.118597000000136,
+                5.767810000000054,
+                5.6030309999998735,
+                5.603080999999975,
+                5.732774000000063,
+                5.595015999999987,
+                5.704890999999861
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 100000
+              }
+            },
+            {
+              "name": "update1000to1",
+              "samples": [
+                4.069326000000046,
+                3.099860000000035,
+                3.0873260000000755,
+                3.103858000000173,
+                3.0579609999999775,
+                3.055796999999984,
+                3.06303099999991,
+                3.0620490000001155,
+                3.0685010000001967,
+                3.062599999999975
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400
+              }
+            },
+            {
+              "name": "update1to2",
+              "samples": [
+                6.582646999999952,
+                6.423268000000007,
+                5.780203000000029,
+                5.786935999999969,
+                6.509719999999788,
+                5.791484000000082,
+                5.858259000000089,
+                5.733445999999958,
+                5.873778000000129,
+                5.823804999999993
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 200000
+              }
+            },
+            {
+              "name": "update1to4",
+              "samples": [
+                12.475500000000011,
+                9.87210099999993,
+                9.697224000000006,
+                9.929458999999952,
+                9.812829999999849,
+                9.896626999999626,
+                9.77440899999965,
+                9.745413999999982,
+                9.826375999999982,
+                9.83148600000004
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 400000
+              }
+            },
+            {
+              "name": "update1to1000",
+              "samples": [
+                200.83043300000008,
+                201.11626800000022,
+                200.54226199999994,
+                201.63851699999987,
+                200.96219999999994,
+                200.63577799999985,
+                201.057949,
+                200.66014300000006,
+                200.54246300000023,
+                200.766572
+              ],
+              "computations": {
+                "computed": 0,
+                "effects": 10000000
+              }
+            }
+          ],
+          "computations": {
+            "computed": 0,
+            "effects": 11300400
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "cellx",
+      "names": [
+        "cellx1000"
+      ],
+      "status": "passed",
+      "phase": "cellx1000 build and first update",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "cellx1000",
+          "samples": [
+            2.4296429999999987,
+            1.934545,
+            1.238611000000006,
+            1.0748739999999941,
+            1.2019729999999953,
+            0.9927100000000024,
+            1.0032500000000084,
+            1.0317639999999955,
+            1.0198219999999907,
+            0.9863379999999893
+          ],
+          "computations": {
+            "computed": 8000,
+            "effects": 8000
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "cellx",
+      "names": [
+        "cellx1000"
+      ],
+      "status": "passed",
+      "phase": "cellx1000 build and first update",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "cellx1000",
+          "samples": [
+            4.46370499999999,
+            2.298386999999991,
+            2.215733,
+            2.450542999999996,
+            2.2344779999999957,
+            2.3433720000000022,
+            2.0904680000000013,
+            1.9108310000000017,
+            1.799942999999999,
+            2.069168000000019
+          ],
+          "computations": {
+            "computed": 8000,
+            "effects": 8000
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "cellx",
+      "names": [
+        "cellx1000"
+      ],
+      "status": "passed",
+      "phase": "cellx1000 build and first update",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "cellx1000",
+          "samples": [
+            0.5115189999999998,
+            0.5080629999999999,
+            0.306954999999995,
+            0.36773900000000026,
+            0.4181829999999991,
+            0.40475899999999854,
+            0.4111510000000038,
+            0.3974849999999961,
+            0.4080849999999998,
+            0.3144099999999952
+          ],
+          "computations": {
+            "computed": 8000,
+            "effects": 8000
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "cellx",
+      "names": [
+        "cellx1000"
+      ],
+      "status": "passed",
+      "phase": "cellx1000 build and first update",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "cellx1000",
+          "samples": [
+            0.5032130000000024,
+            0.5859179999999995,
+            0.5561519999999973,
+            0.6671110000000056,
+            0.5890839999999997,
+            0.48349699999999984,
+            0.46257700000001023,
+            0.4554940000000016,
+            0.44613600000000986,
+            0.5067189999999897
+          ],
+          "computations": {
+            "computed": 8000,
+            "effects": 8000
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "cellx",
+      "names": [
+        "cellx1000"
+      ],
+      "status": "passed",
+      "phase": "cellx1000 build and first update",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "cellx1000",
+          "samples": [
+            0.5375370000000004,
+            0.5142430000000004,
+            1.0248709999999974,
+            0.5477169999999987,
+            0.5805179999999979,
+            0.5489089999999948,
+            0.5131120000000067,
+            0.5644479999999987,
+            0.5337810000000047,
+            0.46996999999998934
+          ],
+          "computations": {
+            "computed": 8000,
+            "effects": 8000
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "cellx",
+      "names": [
+        "cellx2500"
+      ],
+      "status": "passed",
+      "phase": "cellx2500 build and first update",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "cellx2500",
+          "samples": [
+            7.726641000000001,
+            5.997129000000001,
+            8.422425000000004,
+            6.135428999999988,
+            6.887056999999999,
+            5.308799000000022,
+            7.980998,
+            6.282714999999996,
+            5.152986999999996,
+            7.06260599999996
+          ],
+          "computations": {
+            "computed": 20000,
+            "effects": 20000
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "cellx",
+      "names": [
+        "cellx2500"
+      ],
+      "status": "passed",
+      "phase": "cellx2500 build and first update",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "cellx2500",
+          "samples": [
+            1.3634959999999978,
+            2.1816890000000058,
+            2.741178000000005,
+            1.4673499999999962,
+            1.123145000000008,
+            3.3197219999999987,
+            1.021535,
+            1.4409209999999888,
+            1.214355999999995,
+            1.2515149999999977
+          ],
+          "computations": {
+            "computed": 20000,
+            "effects": 20000
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "cellx",
+      "names": [
+        "cellx2500"
+      ],
+      "status": "passed",
+      "phase": "cellx2500 build and first update",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "cellx2500",
+          "samples": [
+            1.818207000000001,
+            1.7964470000000006,
+            1.5414789999999954,
+            1.9499440000000021,
+            1.4765369999999933,
+            1.6466369999999984,
+            1.913265999999993,
+            1.403681000000006,
+            1.668247000000008,
+            2.145580999999993
+          ],
+          "computations": {
+            "computed": 20000,
+            "effects": 20000
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "cellx",
+      "names": [
+        "cellx2500"
+      ],
+      "status": "passed",
+      "phase": "cellx2500 build and first update",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "cellx2500",
+          "samples": [
+            2.1011279999999886,
+            1.8815159999999906,
+            2.014966000000001,
+            1.7938919999999996,
+            1.9603540000000095,
+            1.8489649999999926,
+            1.6401139999999828,
+            1.757815000000022,
+            1.6244649999999865,
+            1.4390769999999975
+          ],
+          "computations": {
+            "computed": 20000,
+            "effects": 20000
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "cellx",
+      "names": [
+        "cellx2500"
+      ],
+      "status": "passed",
+      "phase": "cellx2500 build and first update",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "cellx2500",
+          "samples": [
+            4.885545999999991,
+            3.723448999999988,
+            3.058271000000005,
+            3.3870979999999804,
+            4.007180000000005,
+            3.31500299999999,
+            3.782139000000001,
+            3.9220109999999977,
+            2.9114270000000033,
+            2.6622990000000186
+          ],
+          "computations": {
+            "computed": 20000,
+            "effects": 20000
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "dynamic",
+      "names": [
+        "2-10x5 - lazy80%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "2-10x5 - lazy80%",
+          "samples": [
+            111.18125699999996,
+            111.67180799999994,
+            111.31310500000006,
+            111.40873399999998,
+            111.28901899999994
+          ],
+          "iterations": 600000,
+          "sampleResults": [
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            }
+          ],
+          "computations": {
+            "computed": 3480000
+          },
+          "verification": {
+            "expected": {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            "actual": {
+              "sum": 19199968,
+              "count": 3480000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "dynamic",
+      "names": [
+        "2-10x5 - lazy80%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "2-10x5 - lazy80%",
+          "samples": [
+            189.91576599999996,
+            190.644943,
+            191.3592010000001,
+            191.889856,
+            191.64313400000015
+          ],
+          "iterations": 600000,
+          "sampleResults": [
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            }
+          ],
+          "computations": {
+            "computed": 3480000
+          },
+          "verification": {
+            "expected": {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            "actual": {
+              "sum": 19199968,
+              "count": 3480000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "dynamic",
+      "names": [
+        "2-10x5 - lazy80%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "2-10x5 - lazy80%",
+          "samples": [
+            151.703752,
+            152.730407,
+            152.41240000000005,
+            152.81464400000004,
+            152.29105200000004
+          ],
+          "iterations": 600000,
+          "sampleResults": [
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            }
+          ],
+          "computations": {
+            "computed": 3480000
+          },
+          "verification": {
+            "expected": {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            "actual": {
+              "sum": 19199968,
+              "count": 3480000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "dynamic",
+      "names": [
+        "2-10x5 - lazy80%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "2-10x5 - lazy80%",
+          "samples": [
+            939.2304650000001,
+            943.8368670000004,
+            940.5570499999994,
+            920.4539339999992,
+            895.3554460000005
+          ],
+          "iterations": 600000,
+          "sampleResults": [
+            {
+              "sum": 19199968,
+              "count": 8400000
+            },
+            {
+              "sum": 19199968,
+              "count": 8400000
+            },
+            {
+              "sum": 19199968,
+              "count": 8400000
+            },
+            {
+              "sum": 19199968,
+              "count": 8400000
+            },
+            {
+              "sum": 19199968,
+              "count": 8400000
+            }
+          ],
+          "computations": {
+            "computed": 8400000
+          },
+          "verification": {
+            "expected": {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            "actual": {
+              "sum": 19199968,
+              "count": 8400000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "dynamic",
+      "names": [
+        "2-10x5 - lazy80%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "2-10x5 - lazy80%",
+          "samples": [
+            1025.4838299999997,
+            1026.4070789999996,
+            1032.2875999999997,
+            1035.6703290000005,
+            1029.3840069999997
+          ],
+          "iterations": 600000,
+          "sampleResults": [
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            {
+              "sum": 19199968,
+              "count": 3480000
+            }
+          ],
+          "computations": {
+            "computed": 3480000
+          },
+          "verification": {
+            "expected": {
+              "sum": 19199968,
+              "count": 3480000
+            },
+            "actual": {
+              "sum": 19199968,
+              "count": 3480000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "dynamic",
+      "names": [
+        "6-10x10 - dyn25% - lazy80%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "6-10x10 - dyn25% - lazy80%",
+          "samples": [
+            121.00677100000001,
+            120.87232899999992,
+            120.72782900000004,
+            120.74828600000001,
+            120.88095500000009
+          ],
+          "iterations": 15000,
+          "sampleResults": [
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            }
+          ],
+          "computations": {
+            "computed": 1155000
+          },
+          "verification": {
+            "expected": {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            "actual": {
+              "sum": 302310782860,
+              "count": 1155000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "dynamic",
+      "names": [
+        "6-10x10 - dyn25% - lazy80%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "6-10x10 - dyn25% - lazy80%",
+          "samples": [
+            96.27970899999997,
+            96.55308200000002,
+            96.31052700000009,
+            95.98002799999995,
+            96.14505699999995
+          ],
+          "iterations": 15000,
+          "sampleResults": [
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            }
+          ],
+          "computations": {
+            "computed": 1155000
+          },
+          "verification": {
+            "expected": {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            "actual": {
+              "sum": 302310782860,
+              "count": 1155000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "dynamic",
+      "names": [
+        "6-10x10 - dyn25% - lazy80%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "6-10x10 - dyn25% - lazy80%",
+          "samples": [
+            316.1950660000001,
+            315.36538100000007,
+            315.49226899999985,
+            316.12817099999984,
+            313.08125999999993
+          ],
+          "iterations": 15000,
+          "sampleResults": [
+            {
+              "sum": 302310782860,
+              "count": 1290000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1290000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1290000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1290000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1290000
+            }
+          ],
+          "computations": {
+            "computed": 1290000
+          },
+          "verification": {
+            "expected": {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            "actual": {
+              "sum": 302310782860,
+              "count": 1290000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "dynamic",
+      "names": [
+        "6-10x10 - dyn25% - lazy80%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "6-10x10 - dyn25% - lazy80%",
+          "samples": [
+            429.3648390000001,
+            428.5002689999999,
+            428.38066500000014,
+            428.1840860000002,
+            427.19923000000017
+          ],
+          "iterations": 15000,
+          "sampleResults": [
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            }
+          ],
+          "computations": {
+            "computed": 1155000
+          },
+          "verification": {
+            "expected": {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            "actual": {
+              "sum": 302310782860,
+              "count": 1155000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "dynamic",
+      "names": [
+        "6-10x10 - dyn25% - lazy80%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "6-10x10 - dyn25% - lazy80%",
+          "samples": [
+            87.08783199999999,
+            89.18780799999996,
+            86.02829599999995,
+            85.57058899999993,
+            85.58126900000002
+          ],
+          "iterations": 15000,
+          "sampleResults": [
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            {
+              "sum": 302310782860,
+              "count": 1155000
+            }
+          ],
+          "computations": {
+            "computed": 1155000
+          },
+          "verification": {
+            "expected": {
+              "sum": 302310782860,
+              "count": 1155000
+            },
+            "actual": {
+              "sum": 302310782860,
+              "count": 1155000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "dynamic",
+      "names": [
+        "4-1000x12 - dyn5%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "4-1000x12 - dyn5%",
+          "samples": [
+            214.37258899999995,
+            211.69781499999988,
+            263.909486,
+            269.90825900000004,
+            217.49148300000002
+          ],
+          "iterations": 7000,
+          "sampleResults": [
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            }
+          ],
+          "computations": {
+            "computed": 1463000
+          },
+          "verification": {
+            "expected": {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            "actual": {
+              "sum": 29355933696000,
+              "count": 1463000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "dynamic",
+      "names": [
+        "4-1000x12 - dyn5%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "4-1000x12 - dyn5%",
+          "samples": [
+            724.1679709999999,
+            719.9985160000001,
+            726.2392519999999,
+            726.5654430000004,
+            729.4457109999994
+          ],
+          "iterations": 7000,
+          "sampleResults": [
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            }
+          ],
+          "computations": {
+            "computed": 1463000
+          },
+          "verification": {
+            "expected": {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            "actual": {
+              "sum": 29355933696000,
+              "count": 1463000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "dynamic",
+      "names": [
+        "4-1000x12 - dyn5%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "4-1000x12 - dyn5%",
+          "samples": [
+            847.4540299999999,
+            845.1278900000002,
+            843.0229639999998,
+            841.1325910000005,
+            840.8324080000002
+          ],
+          "iterations": 7000,
+          "sampleResults": [
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            }
+          ],
+          "computations": {
+            "computed": 1463000
+          },
+          "verification": {
+            "expected": {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            "actual": {
+              "sum": 29355933696000,
+              "count": 1463000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "dynamic",
+      "names": [
+        "4-1000x12 - dyn5%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "4-1000x12 - dyn5%",
+          "samples": [
+            194.68908699999997,
+            196.79331100000002,
+            194.58620499999984,
+            195.979196,
+            193.01015200000006
+          ],
+          "iterations": 7000,
+          "sampleResults": [
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            }
+          ],
+          "computations": {
+            "computed": 1463000
+          },
+          "verification": {
+            "expected": {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            "actual": {
+              "sum": 29355933696000,
+              "count": 1463000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "dynamic",
+      "names": [
+        "4-1000x12 - dyn5%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "4-1000x12 - dyn5%",
+          "samples": [
+            279.98980000000006,
+            273.3645529999999,
+            272.923818,
+            274.365268,
+            275.83491300000014
+          ],
+          "iterations": 7000,
+          "sampleResults": [
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            {
+              "sum": 29355933696000,
+              "count": 1463000
+            }
+          ],
+          "computations": {
+            "computed": 1463000
+          },
+          "verification": {
+            "expected": {
+              "sum": 29355933696000,
+              "count": 1463000
+            },
+            "actual": {
+              "sum": 29355933696000,
+              "count": 1463000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "dynamic",
+      "names": [
+        "25-1000x5"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "25-1000x5",
+          "samples": [
+            763.454812,
+            766.7878479999999,
+            762.7429280000001,
+            759.014279,
+            761.2978889999995
+          ],
+          "iterations": 3000,
+          "sampleResults": [
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            }
+          ],
+          "computations": {
+            "computed": 732000
+          },
+          "verification": {
+            "expected": {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            "actual": {
+              "sum": 1171484375000,
+              "count": 732000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "dynamic",
+      "names": [
+        "25-1000x5"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "25-1000x5",
+          "samples": [
+            1070.5613159999998,
+            1072.0093800000004,
+            1089.0168029999995,
+            1092.207241,
+            1083.0532250000006
+          ],
+          "iterations": 3000,
+          "sampleResults": [
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            }
+          ],
+          "computations": {
+            "computed": 732000
+          },
+          "verification": {
+            "expected": {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            "actual": {
+              "sum": 1171484375000,
+              "count": 732000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "dynamic",
+      "names": [
+        "25-1000x5"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "25-1000x5",
+          "samples": [
+            249.13478199999997,
+            250.99286499999994,
+            246.106086,
+            251.4234509999999,
+            255.5241669999998
+          ],
+          "iterations": 3000,
+          "sampleResults": [
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            }
+          ],
+          "computations": {
+            "computed": 732000
+          },
+          "verification": {
+            "expected": {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            "actual": {
+              "sum": 1171484375000,
+              "count": 732000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "dynamic",
+      "names": [
+        "25-1000x5"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "25-1000x5",
+          "samples": [
+            438.88231700000006,
+            398.20130599999993,
+            399.0636020000002,
+            397.48150699999997,
+            396.66084899999987
+          ],
+          "iterations": 3000,
+          "sampleResults": [
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            }
+          ],
+          "computations": {
+            "computed": 732000
+          },
+          "verification": {
+            "expected": {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            "actual": {
+              "sum": 1171484375000,
+              "count": 732000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "dynamic",
+      "names": [
+        "25-1000x5"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "25-1000x5",
+          "samples": [
+            303.642474,
+            294.8462689999999,
+            317.57032500000014,
+            314.625988,
+            293.0373690000001
+          ],
+          "iterations": 3000,
+          "sampleResults": [
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            {
+              "sum": 1171484375000,
+              "count": 732000
+            }
+          ],
+          "computations": {
+            "computed": 732000
+          },
+          "verification": {
+            "expected": {
+              "sum": 1171484375000,
+              "count": 732000
+            },
+            "actual": {
+              "sum": 1171484375000,
+              "count": 732000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "dynamic",
+      "names": [
+        "3-5x500"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "3-5x500",
+          "samples": [
+            320.95089199999995,
+            332.148146,
+            328.46747700000014,
+            328.00397899999984,
+            327.2341959999999
+          ],
+          "iterations": 500,
+          "sampleResults": [
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            }
+          ],
+          "computations": {
+            "computed": 1246500
+          },
+          "verification": {
+            "expected": {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            "actual": {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "dynamic",
+      "names": [
+        "3-5x500"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "3-5x500",
+          "samples": [
+            60.560996999999986,
+            60.68128200000001,
+            58.816457000000014,
+            58.775870999999995,
+            58.66291899999999
+          ],
+          "iterations": 500,
+          "sampleResults": [
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            }
+          ],
+          "computations": {
+            "computed": 1246500
+          },
+          "verification": {
+            "expected": {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            "actual": {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "dynamic",
+      "names": [
+        "3-5x500"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "3-5x500",
+          "samples": [
+            93.88010000000003,
+            91.86861999999996,
+            91.80096400000002,
+            91.2963269999999,
+            91.44445499999995
+          ],
+          "iterations": 500,
+          "sampleResults": [
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            }
+          ],
+          "computations": {
+            "computed": 1246500
+          },
+          "verification": {
+            "expected": {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            "actual": {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "dynamic",
+      "names": [
+        "3-5x500"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "3-5x500",
+          "samples": [
+            77.28677199999998,
+            72.98278700000003,
+            72.08598599999999,
+            71.694572,
+            72.40397200000007
+          ],
+          "iterations": 500,
+          "sampleResults": [
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            }
+          ],
+          "computations": {
+            "computed": 1246500
+          },
+          "verification": {
+            "expected": {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            "actual": {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "dynamic",
+      "names": [
+        "3-5x500"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "3-5x500",
+          "samples": [
+            209.50293699999997,
+            213.35101800000007,
+            210.59237899999994,
+            220.43926299999998,
+            219.21962700000017
+          ],
+          "iterations": 500,
+          "sampleResults": [
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            }
+          ],
+          "computations": {
+            "computed": 1246500
+          },
+          "verification": {
+            "expected": {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            },
+            "actual": {
+              "sum": 3.0239642676898464e+241,
+              "count": 1246500
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "alien",
+      "suite": "dynamic",
+      "names": [
+        "6-100x15 - dyn50%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "6-100x15 - dyn50%",
+          "samples": [
+            122.15492899999998,
+            119.93014000000005,
+            119.01587599999993,
+            118.15225800000007,
+            117.18930300000011
+          ],
+          "iterations": 2000,
+          "sampleResults": [
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            }
+          ],
+          "computations": {
+            "computed": 1078000
+          },
+          "verification": {
+            "expected": {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            "actual": {
+              "sum": 15664996402790400,
+              "count": 1078000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "preact",
+      "suite": "dynamic",
+      "names": [
+        "6-100x15 - dyn50%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "6-100x15 - dyn50%",
+          "samples": [
+            151.7717540000001,
+            149.67545499999994,
+            148.223113,
+            147.33835499999998,
+            147.65344600000003
+          ],
+          "iterations": 2000,
+          "sampleResults": [
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            }
+          ],
+          "computations": {
+            "computed": 1078000
+          },
+          "verification": {
+            "expected": {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            "actual": {
+              "sum": 15664996402790400,
+              "count": 1078000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "what",
+      "suite": "dynamic",
+      "names": [
+        "6-100x15 - dyn50%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "6-100x15 - dyn50%",
+          "samples": [
+            142.54034199999995,
+            137.60663699999998,
+            137.90254100000004,
+            136.20714299999997,
+            136.41118600000004
+          ],
+          "iterations": 2000,
+          "sampleResults": [
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            }
+          ],
+          "computations": {
+            "computed": 1078000
+          },
+          "verification": {
+            "expected": {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            "actual": {
+              "sum": 15664996402790400,
+              "count": 1078000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid1",
+      "suite": "dynamic",
+      "names": [
+        "6-100x15 - dyn50%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "6-100x15 - dyn50%",
+          "samples": [
+            307.05504800000006,
+            310.41014599999994,
+            308.3307279999999,
+            306.1148659999999,
+            304.37806
+          ],
+          "iterations": 2000,
+          "sampleResults": [
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            }
+          ],
+          "computations": {
+            "computed": 1078000
+          },
+          "verification": {
+            "expected": {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            "actual": {
+              "sum": 15664996402790400,
+              "count": 1078000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    },
+    {
+      "id": "solid2",
+      "suite": "dynamic",
+      "names": [
+        "6-100x15 - dyn50%"
+      ],
+      "status": "passed",
+      "phase": "dynamic graph correctness at upstream iteration count",
+      "code": 0,
+      "signal": null,
+      "stderr": "",
+      "rows": [
+        {
+          "test": "6-100x15 - dyn50%",
+          "samples": [
+            477.573523,
+            474.3911290000001,
+            475.7224729999998,
+            474.816065,
+            475.753882
+          ],
+          "iterations": 2000,
+          "sampleResults": [
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            {
+              "sum": 15664996402790400,
+              "count": 1078000
+            }
+          ],
+          "computations": {
+            "computed": 1078000
+          },
+          "verification": {
+            "expected": {
+              "sum": 15664996402790400,
+              "count": 1078000
+            },
+            "actual": {
+              "sum": 15664996402790400,
+              "count": 1078000
+            }
+          }
+        }
+      ],
+      "checks": [],
+      "assertionFailures": 0
+    }
+  ]
+}

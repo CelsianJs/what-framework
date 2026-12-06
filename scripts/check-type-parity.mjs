@@ -160,7 +160,36 @@ process.on('exit', () => {
   for (const file of jsxTemps) { try { rmSync(file, { force: true }); } catch {} }
 });
 
+// A runtime entry that starts with `#!` is a program (a package's bin):
+// importing what-devtools-mcp or what-mcp starts an MCP server on stdio. Its
+// names are read from its export statements instead.
+async function programExports(runtime) {
+  const { parseSync } = await import('@babel/core');
+  const ast = parseSync(readFileSync(runtime, 'utf8'), {
+    filename: runtime,
+    sourceType: 'module',
+    configFile: false,
+    babelrc: false,
+  });
+  const names = {};
+  for (const node of ast.program.body) {
+    if (node.type === 'ExportAllDeclaration') throw new Error('a program entry re-exports with `export *`, which is checkable only by running it');
+    if (node.type === 'ExportDefaultDeclaration') names.default = true;
+    if (node.type !== 'ExportNamedDeclaration') continue;
+    for (const spec of node.specifiers) names[spec.exported.name ?? spec.exported.value] = true;
+    const declaration = node.declaration;
+    if (!declaration) continue;
+    if (declaration.id) names[declaration.id.name] = true;
+    for (const declarator of declaration.declarations ?? []) {
+      if (declarator.id.type !== 'Identifier') throw new Error('a program entry exports a destructured binding, which is checkable only by running it');
+      names[declarator.id.name] = true;
+    }
+  }
+  return names;
+}
+
 async function importRuntime(runtime) {
+  if (readFileSync(runtime, 'utf8').startsWith('#!')) return programExports(runtime);
   if (!runtime.endsWith('.jsx')) return import(pathToFileURL(runtime).href);
 
   const [{ transformSync }, { default: babelPlugin }] = await Promise.all([
@@ -191,6 +220,34 @@ async function importRuntime(runtime) {
     rmSync(file, { force: true });
     jsxTemps.delete(file);
   }
+}
+
+// A runtime entry that only re-exports another package (`export * from 'x'`)
+// is described by re-exporting x's declarations, never by a copy of them:
+// names match a copy (the parity above passes), and its shapes still drift
+// from the package they describe. what-framework/router's copy lacked
+// `preload` for a release. An entry that gathers its own package's modules
+// (relative specifiers) has no other declarations to re-export.
+const REEXPORT_LINE = /^export\s+(?:\*|(?:type\s+)?\{[^}]*\})\s+from\s+['"]([^'"]+)['"];?$/;
+
+function onlyReexports(source) {
+  const lines = source.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//'));
+  const from = new Set();
+  for (const line of lines) {
+    const m = REEXPORT_LINE.exec(line);
+    if (m === null) return null;
+    from.add(m[1]);
+  }
+  return from;
+}
+
+function barrelCopy(types, runtime) {
+  if (!runtime.endsWith('.js')) return null;
+  const barrel = onlyReexports(readFileSync(runtime, 'utf8'));
+  if (barrel === null || barrel.size === 0 || [...barrel].some((spec) => spec.startsWith('.') || resolveStarTarget(spec, runtime) === null)) return null;
+  const declared = onlyReexports(readFileSync(types, 'utf8'));
+  if (declared !== null && [...barrel].every((spec) => declared.has(spec))) return null;
+  return `its runtime only re-exports ${[...barrel].join(', ')}: declare it as \`export * from\` the same, not a copy`;
 }
 
 export async function checkParity() {
@@ -232,8 +289,10 @@ export async function checkParity() {
         .filter((n) => n !== 'default' && !n.startsWith('_') && !declared.has(n) && !typeNames.has(n))
         .sort();
 
-      if (phantoms.length || undeclared.length) {
-        failures.push({ types: types.slice(root.length + 1), phantoms, undeclared });
+      const copied = barrelCopy(types, runtime);
+
+      if (phantoms.length || undeclared.length || copied) {
+        failures.push({ types: types.slice(root.length + 1), phantoms, undeclared, copied });
       }
     }
   }
@@ -241,6 +300,7 @@ export async function checkParity() {
   for (const f of failures) {
     console.log(`FAIL  ${f.types}`);
     if (f.unimportable) console.log(`        ${f.unimportable}`);
+    if (f.copied) console.log(`        ${f.copied}`);
     for (const p of f.phantoms) console.log(`        declared but not exported: ${p}`);
     for (const u of f.undeclared || []) console.log(`        exported but not declared: ${u}`);
   }
@@ -259,7 +319,7 @@ export async function checkParity() {
 //
 // Each probe is real usage compiled the way a consumer's own tsc would compile
 // it. A diagnostic in one is a declaration the package cannot be used with.
-const CONSUMER_PROBES = ['scripts/types/fixtures/what-server-consumer.ts'];
+const CONSUMER_PROBES = ['scripts/types/fixtures/what-server-consumer.ts', 'scripts/types/fixtures/what-router-consumer.ts', 'scripts/types/fixtures/program-roots-consumer.ts'];
 
 export async function checkConsumerProbes() {
   const failures = [];

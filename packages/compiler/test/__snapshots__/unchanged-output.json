@@ -1,0 +1,202 @@
+{
+  "benchmark/krausest/frameworks/what/main.jsx [dom]": {
+    "sha256": "d557506de17f25c984c4155c9a8aabeb8c6087ef56d7ef5d0e2b6052b2406ca9",
+    "bytes": 5459
+  },
+  "benchmark/krausest/frameworks/what/main.jsx [production]": {
+    "sha256": "d557506de17f25c984c4155c9a8aabeb8c6087ef56d7ef5d0e2b6052b2406ca9",
+    "bytes": 5459
+  },
+  "benchmark/krausest/frameworks/what/main.jsx [hydratable]": {
+    "sha256": "714e95796a28f024d2303eeb74b0ede1a6001dae9a3e451c568c297cf600e6f0",
+    "bytes": 5649
+  },
+  "benchmark/krausest/frameworks/what/main.jsx [dev]": {
+    "sha256": "448d484cf5e08a6b52b3366b816d9f53220ac3474bb72d15d115cb5339fa834b",
+    "bytes": 6789
+  },
+  "benchmark/krausest/frameworks/what/main.jsx [ssr]": {
+    "sha256": "af0e3098607fa1702a0f1d5f61251150b329a8356451c4eaec9305c24e47b587",
+    "bytes": 3927
+  },
+  "benchmark/krausest/frameworks/what-rows/main.jsx [dom]": {
+    "sha256": "71b033b5b027309d0dd38a989064766c81c073f793d66b97e2c87382649618ca",
+    "bytes": 5667
+  },
+  "benchmark/krausest/frameworks/what-rows/main.jsx [production]": {
+    "sha256": "71b033b5b027309d0dd38a989064766c81c073f793d66b97e2c87382649618ca",
+    "bytes": 5667
+  },
+  "benchmark/krausest/frameworks/what-rows/main.jsx [hydratable]": {
+    "sha256": "b303ff99f841ab369465f14b3338b95879c55f87326a0707c5658f5c3190341a",
+    "bytes": 5856
+  },
+  "benchmark/krausest/frameworks/what-rows/main.jsx [dev]": {
+    "sha256": "649cb2f1df058f0602b23601db35c8ce86ecd185fe3b40b945086ce077758bbc",
+    "bytes": 7125
+  },
+  "benchmark/krausest/frameworks/what-rows/main.jsx [ssr]": {
+    "sha256": "80159de938ae57e979a41d63f85761d85f4d6e4d961722f2a9e5ce6daa7ee637",
+    "bytes": 3959
+  },
+  "benchmark/krausest/submission/src/main.jsx [dom]": {
+    "sha256": "4d19c556ad9adc5f3a8f061c2576bb9a1a78906b6d8788a035ec4479dde60519",
+    "bytes": 5427
+  },
+  "benchmark/krausest/submission/src/main.jsx [production]": {
+    "sha256": "4d19c556ad9adc5f3a8f061c2576bb9a1a78906b6d8788a035ec4479dde60519",
+    "bytes": 5427
+  },
+  "benchmark/krausest/submission/src/main.jsx [hydratable]": {
+    "sha256": "293fc244f321d8032d8d6242dd4f119c893f710b428ed49c4ca154139d79024f",
+    "bytes": 5617
+  },
+  "benchmark/krausest/submission/src/main.jsx [dev]": {
+    "sha256": "090be898897e8740646063d077ebe458217c421c0d159a069f3de189b19e6acd",
+    "bytes": 6741
+  },
+  "benchmark/krausest/submission/src/main.jsx [ssr]": {
+    "sha256": "9974d53780d1fa0e7dd381b5a9acf3bcd4fa744046aa667a6f634779d8c20f4d",
+    "bytes": 3895
+  },
+  "benchmark/size/apps/what/hello.jsx [dom]": {
+    "sha256": "d0a7e5f0515f65d70f54935ace066f9773015c540df5c5d405842aa4bfbd9e16",
+    "bytes": 756
+  },
+  "benchmark/size/apps/what/hello.jsx [production]": {
+    "sha256": "d0a7e5f0515f65d70f54935ace066f9773015c540df5c5d405842aa4bfbd9e16",
+    "bytes": 756
+  },
+  "benchmark/size/apps/what/hello.jsx [hydratable]": {
+    "sha256": "fdd831348e1bd2e6451efeb7ed3fdc3a9572f575ae8e5d0c1440bdbce6486480",
+    "bytes": 862
+  },
+  "benchmark/size/apps/what/hello.jsx [dev]": {
+    "sha256": "f227a5340fe0373cae9cfb62b9a5d55119fdc6a68be6f57a04cb3a5712edaa22",
+    "bytes": 997
+  },
+  "benchmark/size/apps/what/hello.jsx [ssr]": {
+    "sha256": "d54b3a43d505622f7c2992135b055250e82f28235af6abea5ef41cb867a52b3d",
+    "bytes": 373
+  },
+  "benchmark/size/apps/what/todo.jsx [dom]": {
+    "sha256": "152c26dbffee782b1da71968b3863bd4a4ab6e6c59719442ce175a328654852e",
+    "bytes": 2907
+  },
+  "benchmark/size/apps/what/todo.jsx [production]": {
+    "sha256": "152c26dbffee782b1da71968b3863bd4a4ab6e6c59719442ce175a328654852e",
+    "bytes": 2907
+  },
+  "benchmark/size/apps/what/todo.jsx [hydratable]": {
+    "sha256": "f3e2c664fcee2cd533a661c7f0cd354a37580ed107817980ce347431debd1539",
+    "bytes": 3001
+  },
+  "benchmark/size/apps/what/todo.jsx [dev]": {
+    "sha256": "ad48bb2cf617051f32007eba7e39deb209c977f0c455f9965571f5e1720e96fd",
+    "bytes": 3940
+  },
+  "benchmark/size/apps/what/todo.jsx [ssr]": {
+    "sha256": "f1746dc90274e574a72e004cd1a9f8a9b38b7791887dd2ac3a6bc073e16bf8e0",
+    "bytes": 1684
+  },
+  "benchmark/ssr/frameworks/whatc/app.jsx [dom]": {
+    "sha256": "bf5b4854f911316cc571a775b9ffc73ebdf503b4b96f24086e252180cf8f4c51",
+    "bytes": 6527
+  },
+  "benchmark/ssr/frameworks/whatc/app.jsx [production]": {
+    "sha256": "bf5b4854f911316cc571a775b9ffc73ebdf503b4b96f24086e252180cf8f4c51",
+    "bytes": 6527
+  },
+  "benchmark/ssr/frameworks/whatc/app.jsx [hydratable]": {
+    "sha256": "8ad4360b757d295dbb08ab32be740ce4337ce30a5f7de9c1cd26bf98c7a018e9",
+    "bytes": 6749
+  },
+  "benchmark/ssr/frameworks/whatc/app.jsx [dev]": {
+    "sha256": "4f11cc16e8d3d0128d12833a66875fc9655f680239bf917c8d8d4a9916336e4e",
+    "bytes": 8504
+  },
+  "benchmark/ssr/frameworks/whatc/app.jsx [ssr]": {
+    "sha256": "34e7f32e184abf57c2cd4636f091e00bb594d3ee2c99dc02ea63561b730394b3",
+    "bytes": 4407
+  },
+  "benchmark/ssr/frameworks/whatc/cards.jsx [dom]": {
+    "sha256": "29c6a500916eeffaeb9e2e0c63af85c9fb24f2cefb4280f84d44c51541e348b5",
+    "bytes": 1795
+  },
+  "benchmark/ssr/frameworks/whatc/cards.jsx [production]": {
+    "sha256": "29c6a500916eeffaeb9e2e0c63af85c9fb24f2cefb4280f84d44c51541e348b5",
+    "bytes": 1795
+  },
+  "benchmark/ssr/frameworks/whatc/cards.jsx [hydratable]": {
+    "sha256": "56f30e4238ccc189f030785fc42775440abd65b7bf3b952eebb658ebc9b76cb1",
+    "bytes": 1914
+  },
+  "benchmark/ssr/frameworks/whatc/cards.jsx [dev]": {
+    "sha256": "1387c82cf0835754f33e33067aa7a629280ecb677a0a6d02b9cdeb555e498fe6",
+    "bytes": 2426
+  },
+  "benchmark/ssr/frameworks/whatc/cards.jsx [ssr]": {
+    "sha256": "de313b4117e89fa3ebd460fb8382679b36c4c11a82adad887d8562c9df001b6a",
+    "bytes": 1058
+  },
+  "benchmark/ssr/frameworks/whatc/page.jsx [dom]": {
+    "sha256": "d5959df7dd04e50486f5dd75cef1f086587e18a986d46ceda43b306083a771e4",
+    "bytes": 11786
+  },
+  "benchmark/ssr/frameworks/whatc/page.jsx [production]": {
+    "sha256": "d5959df7dd04e50486f5dd75cef1f086587e18a986d46ceda43b306083a771e4",
+    "bytes": 11786
+  },
+  "benchmark/ssr/frameworks/whatc/page.jsx [hydratable]": {
+    "sha256": "9bf29eb35539057803d1363ea7936696d6537abb41e38baea175a13c233df042",
+    "bytes": 12279
+  },
+  "benchmark/ssr/frameworks/whatc/page.jsx [dev]": {
+    "sha256": "8ac2be961fc8f97dab281c6e40afb9ce739b4e6e77891d3d5d165c546459c500",
+    "bytes": 16666
+  },
+  "benchmark/ssr/frameworks/whatc/page.jsx [ssr]": {
+    "sha256": "965fbe26349fe2ea106f96e5cf06eee8120529a6bae26785817dc00d815a92d7",
+    "bytes": 8656
+  },
+  "packages/compiler/test/fixtures/inner-html-app.jsx [dom]": {
+    "sha256": "c809945324ef48c8e35ac3255110a4c5e72b1a5da1b97254035faffa3fe1c4a9",
+    "bytes": 2108
+  },
+  "packages/compiler/test/fixtures/inner-html-app.jsx [production]": {
+    "sha256": "c809945324ef48c8e35ac3255110a4c5e72b1a5da1b97254035faffa3fe1c4a9",
+    "bytes": 2108
+  },
+  "packages/compiler/test/fixtures/inner-html-app.jsx [hydratable]": {
+    "sha256": "2e7c92e79162cad026f6ffd379577f1c030f361416f7ce762333521dabd609b9",
+    "bytes": 2188
+  },
+  "packages/compiler/test/fixtures/inner-html-app.jsx [dev]": {
+    "sha256": "e0756b75812d80ecdc87cbe5252b23416cd74b04c75c56a5e015dd830bc6fba8",
+    "bytes": 3019
+  },
+  "packages/compiler/test/fixtures/inner-html-app.jsx [ssr]": {
+    "sha256": "9222e768e097e820fc95d73e41e9e1590e9f0c1f17dea3b8b0aace01ad955a07",
+    "bytes": 1305
+  },
+  "reactivity-oracle (seed 1123, 40 cases) [dom]": {
+    "sha256": "6700592b49e99c1741d8b31d4746744f786da52a9c33369a9719e4784f0c0e85",
+    "bytes": 109753
+  },
+  "reactivity-oracle (seed 1123, 40 cases) [production]": {
+    "sha256": "6700592b49e99c1741d8b31d4746744f786da52a9c33369a9719e4784f0c0e85",
+    "bytes": 109753
+  },
+  "reactivity-oracle (seed 1123, 40 cases) [hydratable]": {
+    "sha256": "171b643e9b5a5423f16dfb149b4b22f3928dc2b464b19445563a82752d06eb56",
+    "bytes": 112085
+  },
+  "reactivity-oracle (seed 1123, 40 cases) [dev]": {
+    "sha256": "23b4e750418c118efbde73ad13c398e40d569236fb7ced7dbdaf4e6aa1dc4050",
+    "bytes": 119364
+  },
+  "reactivity-oracle (seed 1123, 40 cases) [ssr]": {
+    "sha256": "bc5825d53f58e3a0d2b3b5c0473549ca0e414c2a112ac7516f18863ec28bf08a",
+    "bytes": 101138
+  }
+}

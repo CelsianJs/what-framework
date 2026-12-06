@@ -14,7 +14,7 @@
 <body>
   <nav>
     <div class="nav-left">
-      <a href="../" class="logo">What <span class="logo-badge">v0.14.0</span></a>
+      <a href="../" class="logo">What <span class="logo-badge">v0.15.1</span></a>
       <div class="nav-links">
         <a href="./" class="active">Learn</a>
         <a href="../reference/">Reference</a>
@@ -96,7 +96,13 @@
           </div>
 
           <h2 id="create-project">Create a New Project</h2>
-          <p>The fastest way to get started is with our CLI:</p>
+          <p>Choose a template based on what you want to build:</p>
+          <ul>
+            <li><strong>SPA (single-page app)</strong> renders in the browser. Use it for an interactive app that does not need pages rendered on a server. It uses Vite 6.</li>
+            <li><strong>Full-stack</strong> renders each page on the server and can load data and handle forms there. It runs directly on Node without Vite. Start with the <a href="./full-stack.html">full-stack walkthrough</a>.</li>
+            <li><strong>Static site + islands</strong> builds HTML ahead of time and starts JavaScript only for interactive sections. Use it for a content site with interactive widgets. It uses Vite 6. See <a href="./islands.html#start-from-the-template">Islands</a>.</li>
+          </ul>
+          <p>The counter below uses the SPA template with JSX (HTML-like tags in JavaScript), plain CSS, and What’s own compiler. To create it, run:</p>
 
           <div class="code-header">Terminal</div>
 <pre><code>npm create what@latest my-app
@@ -104,12 +110,7 @@ cd my-app
 npm install
 npm run dev</code></pre>
 
-          <p>The CLI asks which template you want (SPA, Full-stack, or Static site + islands), and for the SPA whether to add React library support and a CSS approach. This page follows the default answers: the SPA template, no React support, vanilla CSS. Open <code>http://localhost:5173</code> and you'll see your app running.</p>
-
-          <div class="callout callout-note">
-            <p class="callout-title">If you answer differently</p>
-            <p>The <strong>Full-stack</strong> template is buildless: it has no Vite config, no <code>index.html</code> and no compiler, its pages are written with <code>h()</code> instead of JSX, and <code>npm run dev</code> serves on <code>http://localhost:3000</code>. The <strong>Static site + islands</strong> template prerenders JSX pages to static HTML with <code>npm run build</code> and hydrates only its islands (see <a href="./islands.html#start-from-the-template">Islands</a>). Answering yes to <strong>React library support</strong> replaces the What compiler with the <code>what-react</code> Vite plugin. Everything below assumes the SPA template with the What compiler.</p>
-          </div>
+          <p>Accept the default template choices and open <code>http://localhost:5173</code>. If you turn on React library support instead, the SPA uses the <code>what-react</code> Vite plugin. The <a href="https://github.com/CelsianJs/what-framework/blob/main/README.md#manual-setup">manual setup</a> also uses Vite 6.</p>
 
           <h2 id="project-structure">Project Structure</h2>
           <p>Your new project looks like this:</p>
@@ -236,7 +237,9 @@ npm run dev</code></pre>
       &lt;button onClick={() =&gt; count(c =&gt; c + <span class="number">1</span>)}&gt;+1&lt;/button&gt;
     &lt;/div&gt;
   );
-}</code></pre>
+}
+
+<span class="function">mount</span>(&lt;App /&gt;, <span class="string">'#app'</span>);</code></pre>
 
           <p>Effects auto-track their dependencies, no dependency array needed. Any signal read inside the effect becomes a dependency automatically.</p>
 

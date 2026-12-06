@@ -133,16 +133,21 @@ describe('an ErrorBoundary contains a server-side error', () => {
     assert.ok(!html.includes('WRONG'), `the error boundary swallowed a suspension: ${html}`);
   });
 
-  it('fails soft when the fallback itself throws', async () => {
-    const rendered = await renderAllPaths(
-      h('main', {},
-        h(ErrorBoundary, { fallback: () => { throw new Error('fallback broke'); } }, h(Boom, {})),
-        h('footer', {}, 'still here'),
-      ),
+  it('throws an unhandled fallback failure in the string renderers and reports it in the stream', async () => {
+    const error = new Error('fallback broke');
+    const tree = h('main', {},
+      h(ErrorBoundary, { fallback: () => { throw error; } }, h(Boom, {})),
+      h('footer', {}, 'still here'),
     );
-    eachPath(rendered, (html, path) => {
-      assert.match(html, /still here/, `${path} lost the page to a broken fallback: ${html}`);
-    });
+    for (const render of [renderToString, renderToHydratableString]) {
+      assert.throws(() => render(tree), (thrown) => thrown === error);
+    }
+    const errors = [];
+    const { readable } = renderToStream(tree, { onError: (caught, { phase }) => errors.push([caught, phase]) });
+    const html = await new Response(readable).text();
+    assert.match(html, /<footer>still here<\/footer>/);
+    assert.equal(errors.length, 2);
+    assert.deepEqual(errors[1], [error, 'boundary']);
   });
 
   it('accepts a non-function fallback', async () => {

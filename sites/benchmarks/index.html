@@ -208,8 +208,8 @@
 
   <div class="container">
     <h1>Performance Benchmarks</h1>
-    <p class="subtitle">Real measured performance data from the What Framework test suite. All benchmarks run on Node.js v24.21.0.</p>
-    <p class="last-updated">Last updated <time datetime="2026-10-10T06:00:49.537Z">October 10, 2026</time> · v0.13.11 · linux</p>
+    <p class="subtitle">Source-level What benchmarks on Node.js v24.22.3, development mode.</p>
+    <p class="last-updated">Last updated <time datetime="2026-12-04T21:12:03.002Z">December 4, 2026</time> · v0.15.1 · <code>222d70da</code></p>
 
     <!-- Signals -->
     <div class="benchmark-section">
@@ -218,44 +218,44 @@
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td>Signal create</td>
-            <td class="value">7.0M ops/sec</td>
-            <td class="value">0.1µs</td>
+            <td class="value">3.5M iterations/sec</td>
+            <td class="value">0.3µs</td>
           </tr>
           <tr>
-            <td>Signal read (100x per iteration)</td>
-            <td class="value">1.5M ops/sec</td>
-            <td class="value">0.7µs</td>
-          </tr>
-          <tr>
-            <td>Signal write (no subscribers)</td>
-            <td class="value">1.8M ops/sec</td>
+            <td>Create a signal and read it 100 times</td>
+            <td class="value">1.7M iterations/sec</td>
             <td class="value">0.6µs</td>
           </tr>
           <tr>
-            <td>Signal write (1 subscriber)</td>
-            <td class="value">784K ops/sec</td>
-            <td class="value">0.0013ms</td>
+            <td>Create a signal and write it 100 times (no subscribers)</td>
+            <td class="value">1.1M iterations/sec</td>
+            <td class="value">0.9µs</td>
           </tr>
           <tr>
-            <td>Signal write (10 subscribers)</td>
-            <td class="value">268K ops/sec</td>
-            <td class="value">0.0037ms</td>
+            <td>Create a signal and one effect, then write 100 times</td>
+            <td class="value">839K iterations/sec</td>
+            <td class="value">0.0012ms</td>
           </tr>
           <tr>
-            <td>Signal peek (untracked read)</td>
-            <td class="value">2.7M ops/sec</td>
-            <td class="value">0.4µs</td>
+            <td>Create a signal and ten effects, then write 100 times</td>
+            <td class="value">382K iterations/sec</td>
+            <td class="value">0.0026ms</td>
+          </tr>
+          <tr>
+            <td>Create a signal and peek 100 times</td>
+            <td class="value">1.7M iterations/sec</td>
+            <td class="value">0.6µs</td>
           </tr>
         </tbody>
       </table>
-      <p class="note">Subscriber overhead is expected — effects run on every write.</p>
+      <p class="note">The write cases include signal and effect setup. Queued effects flush after timing.</p>
     </div>
 
     <!-- Computed -->
@@ -265,25 +265,25 @@
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td>Computed create + read</td>
-            <td class="value">884K ops/sec</td>
-            <td class="value">0.0011ms</td>
+            <td class="value">1.6M iterations/sec</td>
+            <td class="value">0.6µs</td>
           </tr>
           <tr>
             <td>Computed chain (depth 5)</td>
-            <td class="value">229K ops/sec</td>
-            <td class="value">0.0044ms</td>
+            <td class="value">461K iterations/sec</td>
+            <td class="value">0.0022ms</td>
           </tr>
           <tr>
             <td>Computed diamond dependency</td>
-            <td class="value">411K ops/sec</td>
-            <td class="value">0.0024ms</td>
+            <td class="value">673K iterations/sec</td>
+            <td class="value">0.0015ms</td>
           </tr>
         </tbody>
       </table>
@@ -296,20 +296,20 @@
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td>Effect create + dispose</td>
-            <td class="value">4.9M ops/sec</td>
-            <td class="value">0.2µs</td>
+            <td class="value">2.7M iterations/sec</td>
+            <td class="value">0.4µs</td>
           </tr>
           <tr>
             <td>Effect with 10 signal deps</td>
-            <td class="value">753K ops/sec</td>
-            <td class="value">0.0013ms</td>
+            <td class="value">342K iterations/sec</td>
+            <td class="value">0.0029ms</td>
           </tr>
         </tbody>
       </table>
@@ -322,56 +322,55 @@
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td>Batch 100 writes, 1 effect</td>
-            <td class="value">722K ops/sec</td>
-            <td class="value">0.0014ms</td>
+            <td class="value">660K iterations/sec</td>
+            <td class="value">0.0015ms</td>
           </tr>
           <tr>
             <td>Batch 10 signals, 10 writes each</td>
-            <td class="value">376K ops/sec</td>
-            <td class="value">0.0027ms</td>
+            <td class="value">253K iterations/sec</td>
+            <td class="value">0.0040ms</td>
           </tr>
         </tbody>
       </table>
-      <p class="note">Batching prevents intermediate computations, making 100 writes nearly as fast as 1.</p>
     </div>
 
     <!-- Rendering -->
     <div class="benchmark-section">
-      <h2 class="benchmark-title">Rendering (h function)</h2>
+      <h2 class="benchmark-title">VNode creation with h()</h2>
       <table class="benchmark-table">
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td>Single element creation</td>
-            <td class="value">14.8M ops/sec</td>
+            <td>Create one element VNode</td>
+            <td class="value">14.9M iterations/sec</td>
             <td class="value">0.1µs</td>
           </tr>
           <tr>
             <td>Nested (3 levels)</td>
-            <td class="value">9.0M ops/sec</td>
+            <td class="value">8.8M iterations/sec</td>
             <td class="value">0.1µs</td>
           </tr>
           <tr>
             <td>List of 100 items</td>
-            <td class="value">69K ops/sec</td>
-            <td class="value">0.0145ms</td>
+            <td class="value">167K iterations/sec</td>
+            <td class="value">0.0060ms</td>
           </tr>
           <tr>
-            <td>Component call</td>
-            <td class="value">15.2M ops/sec</td>
+            <td>Create a VNode with a component tag</td>
+            <td class="value">18.1M iterations/sec</td>
             <td class="value">0.1µs</td>
           </tr>
         </tbody>
@@ -385,30 +384,30 @@
         <thead>
           <tr>
             <th>Operation</th>
-            <th>Ops/Second</th>
-            <th>Time per Op</th>
+            <th>Iterations/Second</th>
+            <th>Time per Iteration</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td>SSR simple element</td>
-            <td class="value">1.2M ops/sec</td>
-            <td class="value">0.8µs</td>
+            <td class="value">577K iterations/sec</td>
+            <td class="value">0.0017ms</td>
           </tr>
           <tr>
             <td>SSR nested tree</td>
-            <td class="value">404K ops/sec</td>
-            <td class="value">0.0025ms</td>
+            <td class="value">422K iterations/sec</td>
+            <td class="value">0.0024ms</td>
           </tr>
           <tr>
             <td>SSR list of 100 items</td>
-            <td class="value">12K ops/sec</td>
-            <td class="value">0.0821ms</td>
+            <td class="value">63K iterations/sec</td>
+            <td class="value">0.0158ms</td>
           </tr>
           <tr>
             <td>SSR component tree (50 items)</td>
-            <td class="value">40K ops/sec</td>
-            <td class="value">0.0248ms</td>
+            <td class="value">83K iterations/sec</td>
+            <td class="value">0.0121ms</td>
           </tr>
         </tbody>
       </table>
@@ -425,31 +424,29 @@
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td>what-framework (core)</td>
-            <td class="value">~6.45 KB</td>
-          </tr>
+          <tr><td>Counter app written with h(), production build</td><td class="value">9.13 KiB</td></tr>
+          <tr><td>Counter app compiled from JSX, production build</td><td class="value">5.41 KiB</td></tr>
         </tbody>
       </table>
-      <p class="note">Measured using gzip -9 compression.</p>
+      <p class="note">Bundled JavaScript, compressed with gzip at level 9. The h() counter uses esbuild. The JSX counter uses what-compiler with Vite.</p>
     </div>
 
     <!-- Methodology -->
     <div class="methodology">
       <h2>Methodology</h2>
-      <p>All benchmarks run on Node.js v24.21.0 with the following approach:</p>
-      <p>• <strong>Warmup:</strong> 100–1000 iterations discarded before measurement</p>
+      <p>All benchmarks run on Node.js v24.22.3 with the following approach:</p>
+      <p>• <strong>Warmup:</strong> 1000 iterations discarded before measurement</p>
       <p>• <strong>Iterations:</strong> 500–10,000 per test (varies by operation cost)</p>
       <p>• <strong>Timing:</strong> High-resolution <code>performance.now()</code></p>
       <p>• <strong>Calculation:</strong> Trimmed mean (discard top/bottom 10%)</p>
-      <p>• <strong>Environment:</strong> linux, Node.js v24.21.0</p>
+      <p>• <strong>Environment:</strong> linux, Node.js v24.22.3, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S (x64)</p>
       <p>• <strong>Automated:</strong> Benchmarks regenerate every 3 days via CI</p>
-      <p>Source code available in <code>/benchmark</code> directory. Run with <code>npm run bench</code>.</p>
+      <p>Source code available in <code>/benchmark</code> directory. Download the <a href="./results.json">recorded measurements</a>, or run <code>npm run bench:update</code> to measure locally.</p>
     </div>
   </div>
 
   <footer>
-    <a href="https://whatfw.com">What Framework</a> v0.14.0 — <a href="https://react.whatfw.com">React Compat</a> — <a href="https://www.npmjs.com/package/what-framework">npm</a> — <a href="https://github.com/CelsianJs/what-framework">GitHub</a>
+    <a href="https://whatfw.com">What Framework</a> v0.15.1 — <a href="https://react.whatfw.com">React Compat</a> — <a href="https://www.npmjs.com/package/what-framework">npm</a> — <a href="https://github.com/CelsianJs/what-framework">GitHub</a>
   </footer>
 </body>
 </html>

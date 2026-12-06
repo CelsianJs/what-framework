@@ -2,6 +2,9 @@
 
 Scaffold a new [What Framework](https://whatfw.com) project with one command.
 
+The scaffolder itself runs on Node.js 20 and newer. To install the generated
+app with its ESLint toolchain, use Node.js `^20.19.0 || ^22.13.0 || >=24`.
+
 ## Usage
 
 ```bash
@@ -23,6 +26,15 @@ bun create what@latest my-app
 npm create what@latest my-app -- --yes
 ```
 
+### SPA with React library support
+
+```bash
+npm create what@latest my-app -- --yes --template=spa --react
+```
+
+`--react` adds a React island to the native What SPA. Omit `--yes` to choose
+the CSS approach interactively.
+
 ### Full-stack template
 
 ```bash
@@ -36,8 +48,7 @@ npm run build   # Vura deploy output in dist/
 File-routed SSR with server loaders, server actions, client hydration, and
 origin-first ISR (stale-while-revalidate + on-demand revalidation + poll
 regeneration). Development is buildless: the server serves the client entry and
-the framework as native ES modules, so it runs on any Node host with no bundler
-and no CDN. `npm run build` is only for deploying to Vura: it writes the client
+the framework as native ES modules, so it needs no bundler or CDN. `npm run build` is only for deploying to Vura: it writes the client
 files to `dist/static` and bundles one scale-to-zero Function with esbuild.
 
 In production, set `WHAT_REVALIDATE_SECRET` to enable the on-demand
@@ -62,8 +73,10 @@ is in the HTML, and the browser hydrates it in place when its `mode` fires
 no framework code.
 
 Pages are written in JSX compiled by What's automatic runtime
-(`jsxImportSource: 'what-framework'`), not by `what-compiler`, because every
-page is rendered on the server. Reactive text is therefore always a function:
+(`jsxImportSource: 'what-framework'`), not by `what-compiler`: an island
+hydrates in place over its server-rendered markup, which takes the vnode tree
+the automatic runtime builds, while compiled JSX builds its DOM directly.
+Nothing wraps reactive text for you, so it is always a function:
 `{() => count()}`.
 
 ## Options

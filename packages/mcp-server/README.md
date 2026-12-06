@@ -2,7 +2,7 @@
 
 > ## ⚠️ DEPRECATED
 >
-> **This package is deprecated and no longer maintained. Use [`what-devtools-mcp`](https://www.npmjs.com/package/what-devtools-mcp) instead** — the unified MCP server that includes everything this package offered (documentation tools) plus live runtime debugging (signals, components, dependency graphs, screenshots).
+> **This package is deprecated and no longer maintained. Use [`what-devtools-mcp`](https://www.npmjs.com/package/what-devtools-mcp) instead** for current documentation and live runtime debugging (signals, components, dependency graphs, screenshots).
 >
 > Migration:
 >
@@ -18,7 +18,17 @@
 > }
 > ```
 >
-> No other changes are required — `what-devtools-mcp` is a superset of this server's tools. This package prints a deprecation warning at startup and will receive no further updates.
+Setting the command switches servers. For workflows that call the old documentation
+tools, use MCP `resources/list` to discover the current resources and
+`resources/read` to open one.
+
+| Tool in `what-mcp` | Replacement in `what-devtools-mcp` |
+|---|---|
+| `what_overview` | Read `what://docs/agent-guide` |
+| `what_search` | List resources and select by topic, then search the returned text in your client |
+| `what_hooks` | Read the hooks section of `what://docs/api-reference` |
+| Other documentation topic tools | Use the `what://docs/*` resource named in the old tool's response |
+
 
 [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server for [What Framework](https://whatfw.com). Gives AI assistants access to What Framework documentation, API references, and code examples.
 
@@ -55,6 +65,8 @@ The server communicates over stdio using the MCP protocol.
 
 ## Available Tools
 
+The topic documentation described the 0.12 API and has been removed: every topic tool, and `what_search`, now answers with the `what-devtools-mcp` resource (`what://docs/*`) that covers the topic. `what_overview` still answers directly.
+
 | Tool | Description |
 |---|---|
 | `what_overview` | Framework overview and key features |
@@ -89,4 +101,5 @@ When connected, an AI assistant can use these tools to answer questions about Wh
 
 ## License
 
-MIT
+MIT. The frozen npm release, 0.12.4, omits the license file.
+Include the [repository license](../../LICENSE) if you redistribute that tarball.

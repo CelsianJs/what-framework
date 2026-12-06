@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@rollup/plugin-node-resolve": "^16.0.3",
+    "rollup": "^4.68.9",
+    "webpack": "5.102.1"
+  }
+}

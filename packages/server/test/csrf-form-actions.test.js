@@ -1,4 +1,4 @@
-// D2 (sprint/v0.11): CSRF on by default + plain-POST form fallback.
+// CSRF on by default + plain-POST form fallback.
 //
 // Covers:
 //   - createActionHandler form-encoded path (progressive enhancement):
@@ -44,6 +44,14 @@ describe('createActionHandler — plain HTML form post fallback', () => {
     assert.equal(res.headers.location, '/done');
     // Reserved fields stripped; data passed as a single object
     assert.deepEqual(received[0], { title: 'hello', tags: ['a', 'b'] });
+  });
+
+  it('keeps the fragment of _redirect, as response.redirect() does', async () => {
+    const res = await formHandle()(formReq({
+      fields: { _action: 'form-save', _csrf: TOKEN, _redirect: '/posts/7?tab=all#comments' },
+    }));
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, '/posts/7?tab=all#comments');
   });
 
   it('falls back to the Referer path when no _redirect is given', async () => {
@@ -192,6 +200,24 @@ describe('createRequestHandler — CSRF on by default', () => {
     assert.equal(res.headers.get('set-cookie'), null);
     const html = await res.text();
     assert.ok(html.includes(`content="${TOKEN}"`), 'existing token reused in the meta tag');
+  });
+
+  it('sets private, no-store on an unmatched 404 only when provisioning a cookie', async () => {
+    const handle = createRequestHandler({ routes });
+    const first = await handle(new Request('http://x/missing'));
+    assert.equal(first.status, 404);
+    const token = getCsrfCookie(first);
+    assert.ok(token, 'should Set-Cookie what-csrf');
+    assert.equal(first.headers.get('cache-control'), 'private, no-store');
+    const html = await first.text();
+    assert.match(html, /404/);
+    assert.ok(!html.includes(token), 'the static body does not include the cookie value');
+
+    const repeat = await handle(new Request('http://x/missing', { headers: { cookie: `what-csrf=${token}` } }));
+    assert.equal(repeat.status, 404);
+    assert.equal(repeat.headers.get('set-cookie'), null);
+    assert.equal(repeat.headers.get('cache-control'), null);
+    assert.equal(await repeat.text(), html);
   });
 
   it('accepts a fetch action when X-CSRF-Token matches the cookie (default wiring, zero config)', async () => {
