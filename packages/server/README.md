@@ -783,7 +783,10 @@ cached as immutable) and gets a 304 when nothing changed, and `no-store` in
 development. Pass `cacheControl` for content-hashed URLs. Deciding which
 files may be served stays with the caller: `sendFile` serves the path it is
 given. Use it for static files only, never for HTML documents or action
-responses.
+responses. A file that cannot be read (its permissions, removed after the
+check, a disk error) gets a 500 and one `console.error` line, like any other
+failed request, and the server goes on serving. Range requests are not
+supported: a `Range` header is ignored and the whole file is sent with 200.
 
 ### Static export (any CDN: Nginx, S3, GitHub Pages, Netlify)
 

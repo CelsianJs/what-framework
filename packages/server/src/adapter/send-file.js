@@ -3,9 +3,10 @@
 // this only decides how: content type, br or gzip for text, a strong ETag with
 // 304 on a match, and a Cache-Control safe for URLs that carry no content hash.
 
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
+import { pipeline } from 'node:stream';
 import { brotliCompressSync, constants as zlib, gzipSync } from 'node:zlib';
 
 const TYPES = {
@@ -43,9 +44,13 @@ const MAX_COMPRESS_BYTES = 4 * 1024 * 1024;
 const BROTLI_QUALITY = 6;
 const GZIP_LEVEL = 6;
 
-// path -> { size, mtimeMs, raw, tag, br?, gzip?, bytes }, least recently used first.
+// path -> { size, mtimeMs, raw, tag, etags, br?, gzip?, bytes },
+// least recently used first.
 const cache = new Map();
 let cachedBytes = 0;
+// path -> { size, mtimeMs, promise }: a first read in flight, shared by the
+// requests that arrive while it runs.
+const reading = new Map();
 
 /**
  * @param {import('node:http').IncomingMessage} req
@@ -59,12 +64,7 @@ export function sendFile(req, res, file, options = {}) {
     res.end('Method Not Allowed');
     return;
   }
-  let stat;
-  try {
-    stat = statSync(file);
-  } catch {
-    stat = null;
-  }
+  const stat = statSync(file, { throwIfNoEntry: false });
   if (!stat || !stat.isFile()) {
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('Not Found');
@@ -79,26 +79,96 @@ export function sendFile(req, res, file, options = {}) {
   };
 
   const compressible = COMPRESSIBLE.test(type) && stat.size >= MIN_COMPRESS_BYTES && stat.size <= MAX_COMPRESS_BYTES;
-  if (!compressible) {
-    headers.etag = `"${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`;
-    if (notModified(req, headers.etag)) return sendNotModified(res, headers);
-    headers['content-length'] = stat.size;
-    res.writeHead(200, headers);
-    if (req.method === 'HEAD') return void res.end();
-    const stream = createReadStream(file);
-    stream.on('error', () => res.destroy());
-    stream.pipe(res);
-    return;
-  }
+  if (!compressible) return streamFile(req, res, file, stat, headers);
 
   const maxCacheBytes = options.maxCacheBytes ?? 64 * 1024 * 1024;
-  const entry = cachedEntry(file, stat);
+  const hit = cachedEntry(file, stat);
+  if (hit) return sendEntry(req, res, file, hit, headers, maxCacheBytes);
+  readEntry(file, stat).then(
+    (entry) => sendEntry(req, res, file, entry, headers, maxCacheBytes),
+    (err) => fail(res, err),
+  );
+}
+
+// The status line goes out only once the file is open, so a file that cannot
+// be read gets a 500 instead of a 200 cut short.
+function streamFile(req, res, file, stat, headers) {
+  headers.etag = `"${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`;
+  if (notModified(req, headers.etag)) return sendNotModified(res, headers);
+  headers['content-length'] = stat.size;
+  const stream = createReadStream(file);
+  stream.once('error', (err) => {
+    if (!res.headersSent) fail(res, err);
+  });
+  stream.once('ready', () => {
+    res.writeHead(200, headers);
+    if (req.method === 'HEAD') {
+      stream.destroy();
+      res.end();
+      return;
+    }
+    // A read error after the status line can only cut the connection. A
+    // client that goes away closes the file.
+    pipeline(stream, res, (err) => {
+      if (err && stream.errored === err) fail(res, err);
+    });
+  });
+}
+
+// The entry for this version of the file, moved to the newest end, or null.
+function cachedEntry(file, stat) {
+  const hit = cache.get(file);
+  if (!hit) return null;
+  forget(file, hit);
+  if (hit.size !== stat.size || hit.mtimeMs !== stat.mtimeMs) return null;
+  cache.set(file, hit);
+  cachedBytes += hit.bytes;
+  return hit;
+}
+
+function readEntry(file, stat) {
+  const pending = reading.get(file);
+  if (pending && pending.size === stat.size && pending.mtimeMs === stat.mtimeMs) return pending.promise;
+  const promise = readWhole(file).then((raw) => {
+    if (reading.get(file)?.promise === promise) reading.delete(file);
+    const tag = createHash('sha256').update(raw).digest('base64url').slice(0, 27);
+    const entry = {
+      size: stat.size,
+      mtimeMs: stat.mtimeMs,
+      raw,
+      tag,
+      etags: { identity: `"${tag}"`, br: `"${tag}-br"`, gzip: `"${tag}-gz"` },
+      bytes: raw.length,
+    };
+    const old = cache.get(file);
+    if (old) forget(file, old);
+    cache.set(file, entry);
+    cachedBytes += entry.bytes;
+    return entry;
+  }, (err) => {
+    if (reading.get(file)?.promise === promise) reading.delete(file);
+    throw err;
+  });
+  reading.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, promise });
+  return promise;
+}
+
+function readWhole(file) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    createReadStream(file)
+      .on('data', (chunk) => chunks.push(chunk))
+      .once('error', reject)
+      .once('end', () => resolve(Buffer.concat(chunks)));
+  });
+}
+
+function sendEntry(req, res, file, entry, headers, maxCacheBytes) {
   evict(maxCacheBytes, file);
   const encoding = negotiate(req.headers['accept-encoding']);
   headers.vary = 'Accept-Encoding';
-  headers.etag = encoding ? `"${entry.tag}-${encoding === 'br' ? 'br' : 'gz'}"` : `"${entry.tag}"`;
+  headers.etag = entry.etags[encoding || 'identity'];
   if (notModified(req, headers.etag)) return sendNotModified(res, headers);
-
   let body = entry.raw;
   if (encoding) {
     body = encodedBody(entry, encoding);
@@ -108,28 +178,6 @@ export function sendFile(req, res, file, options = {}) {
   headers['content-length'] = body.length;
   res.writeHead(200, headers);
   res.end(req.method === 'HEAD' ? undefined : body);
-}
-
-// The entry for this version of the file, moved to the newest end.
-function cachedEntry(file, stat) {
-  const hit = cache.get(file);
-  if (hit) forget(file, hit);
-  if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) {
-    cache.set(file, hit);
-    cachedBytes += hit.bytes;
-    return hit;
-  }
-  const raw = readFileSync(file);
-  const entry = {
-    size: stat.size,
-    mtimeMs: stat.mtimeMs,
-    raw,
-    tag: createHash('sha256').update(raw).digest('base64url').slice(0, 27),
-    bytes: raw.length,
-  };
-  cache.set(file, entry);
-  cachedBytes += entry.bytes;
-  return entry;
 }
 
 function encodedBody(entry, encoding) {
@@ -161,6 +209,24 @@ function evict(maxCacheBytes, keep) {
     if (cachedBytes <= maxCacheBytes) return;
     if (file !== keep) forget(file, entry);
   }
+}
+
+// A file the caller allowed but that cannot be read (its permissions, removed
+// after the stat, a disk error): logged once, and a 500 while the status line
+// is not out yet. Nothing is thrown, so the server goes on serving.
+function fail(res, err) {
+  console.error('[what-server] sendFile error:', err);
+  if (res.headersSent) {
+    res.destroy();
+    return;
+  }
+  const body = 'Internal Server Error';
+  res.writeHead(500, {
+    'content-type': 'text/plain; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(body),
+  });
+  res.end(body);
 }
 
 // br, then gzip, when the client accepts it (q > 0, or a `*` with q > 0).

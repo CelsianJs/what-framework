@@ -3,7 +3,8 @@
 // until the file changes, and HEAD, Vary and Cache-Control are right.
 
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
+import { chmod, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +17,7 @@ async function serve(t, options) {
   const server = createServer((req, res) => sendFile(req, res, join(dir, req.url.slice(1)), options));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(async () => {
+    server.closeAllConnections();
     await new Promise((r) => server.close(r));
     await rm(dir, { recursive: true, force: true });
   });
@@ -152,4 +154,74 @@ test('sendFile: the compression cache is bounded by maxCacheBytes', async (t) =>
   await utimes(a, mtime, mtime);
   const again = await get('a.js', { 'accept-encoding': 'br' });
   assert.equal(brotliDecompressSync(again.body).toString(), same, 'a.js was evicted and read again');
+});
+
+// A file sendFile was allowed to serve but cannot read answers 500, is logged
+// once, and the server keeps serving. chmod 000 blocks reads for a normal
+// user only.
+const cannotChmod = process.platform === 'win32' || process.getuid?.() === 0;
+
+function captureErrors(t) {
+  const logged = [];
+  t.mock.method(console, 'error', (...args) => logged.push(args));
+  return logged;
+}
+
+const UNREADABLE = {
+  'text of 1 KB or more': ['large.css', 'a{color:red}\n'.repeat(400)],
+  'small text': ['small.css', 'a{color:red}'],
+  'binary': ['logo.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, ...Array(4000).fill(7)])],
+};
+for (const [kind, [name, bytes]] of Object.entries(UNREADABLE)) {
+  test(`sendFile: unreadable ${kind} answers 500 and is logged once, and the next request is served`, { timeout: 10_000, skip: cannotChmod && 'chmod 000 does not block reads here' }, async (t) => {
+    const { dir, get } = await serve(t, { production: true });
+    const logged = captureErrors(t);
+    await writeFile(join(dir, 'ok.js'), SOURCE);
+    await writeFile(join(dir, name), bytes);
+    await chmod(join(dir, name), 0o000);
+    for (const method of ['GET', 'HEAD']) {
+      const before = logged.length;
+      const res = await get(name, { 'accept-encoding': 'br, gzip' }, method);
+      assert.equal(res.status, 500, method);
+      assert.equal(res.headers['cache-control'], 'no-store');
+      assert.equal(res.headers.etag, undefined);
+      assert.equal(logged.length, before + 1, `${method} is logged once`);
+      assert.match(String(logged.at(-1)[0]), /^\[what-server\]/);
+      assert.match(String(logged.at(-1)[1]), /EACCES/);
+      const next = await get('ok.js', { 'accept-encoding': 'br' });
+      assert.equal(next.status, 200, `the request after ${method}`);
+      assert.equal(brotliDecompressSync(next.body).toString(), SOURCE);
+    }
+  });
+}
+
+test('sendFile: a file removed between stat and read answers 500, and the next request is served', { timeout: 10_000 }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'what-send-file-'));
+  // The handler removes the file as soon as sendFile has returned: after its
+  // stat, before any read (a read stream opens on a later tick).
+  const server = createServer((req, res) => {
+    const file = join(dir, req.url.slice(1));
+    sendFile(req, res, file, { production: true });
+    if (req.url.startsWith('/gone')) rmSync(file);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    await rm(dir, { recursive: true, force: true });
+  });
+  const logged = captureErrors(t);
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  await writeFile(join(dir, 'ok.js'), SOURCE);
+  for (const [name, bytes] of [['gone.js', SOURCE], ['gone-small.css', 'a{}'], ['gone.png', Buffer.alloc(3000, 7)]]) {
+    await writeFile(join(dir, name), bytes);
+    const res = await fetch(base + name, { headers: { 'accept-encoding': 'br' } });
+    assert.equal(res.status, 500, name);
+    await res.arrayBuffer();
+    assert.match(String(logged.at(-1)[1]), /ENOENT/, `${name} is logged`);
+    const next = await fetch(base + 'ok.js');
+    assert.equal(next.status, 200);
+    assert.equal(await next.text(), SOURCE);
+  }
+  assert.equal(logged.length, 3);
 });

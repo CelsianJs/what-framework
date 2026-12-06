@@ -163,7 +163,9 @@ export interface SendFileOptions {
  * 4 MB is sent br or gzip as `Accept-Encoding` allows, compressed once per
  * file version and kept in memory; other files are streamed. Sends a strong
  * ETag per encoding, `Vary: Accept-Encoding`, and 304 on a matching
- * If-None-Match. Other methods get 405, a missing file 404.
+ * If-None-Match. Other methods get 405, a missing file 404, a file that
+ * cannot be read 500 (logged with `console.error`). Range requests are not
+ * supported: the whole file is sent.
  */
 export function sendFile(req: any, res: any, file: string, options?: SendFileOptions): void;
 

@@ -6,6 +6,14 @@ All notable changes to What Framework will be documented in this file.
 
 ### Fixed
 
+- `sendFile()` no longer crashes the server or drops the connection on a file
+  it cannot read. An unreadable text file of 1 KB or more threw EACCES from
+  the request handler and ended the process; a smaller or binary one reset
+  the connection with no status and no log. Now any file that cannot be read,
+  including one removed between the stat and the read, answers 500 with
+  `Cache-Control: no-store`, logs one `[what-server] sendFile error:` line,
+  and the next request is served. The first read of a text file is no longer
+  synchronous.
 - A `vite build` with compile workers no longer hides an unexpected error in
   the pooled path behind an inline recompile. Only a duplicate server action
   id is compiled again on the main thread, as documented; anything else is
