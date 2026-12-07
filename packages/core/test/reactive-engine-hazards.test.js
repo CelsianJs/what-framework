@@ -664,6 +664,26 @@ describe('call sites for devtools', { skip: !__DEV__ || typeof WeakRef === 'unde
     }
   });
 
+  it('preserves the signal caller when a formatter requires a genuine Error', () => {
+    const hadWindow = 'window' in globalThis;
+    if (!hadWindow) globalThis.window = globalThis;
+    const previous = Error.prepareStackTrace;
+    try {
+      __setDevToolsHooks({});
+      Error.prepareStackTrace = (error, frames) => {
+        if (Object.prototype.toString.call(error) !== '[object Error]') return undefined;
+        return 'Error\n' + frames.map(frame => '    at ' + frame).join('\n');
+      };
+      const created = signal('ready');
+      assert.match(created._devLoc, /reactive-engine-hazards\.test\.js:\d+:\d+$/);
+    } finally {
+      Error.prepareStackTrace = previous;
+      __setDevToolsHooks(null);
+      __drainPreinstallBuffer();
+      if (!hadWindow) delete globalThis.window;
+    }
+  });
+
   it('do not break a creation when the app\'s stack formatter returns no string, or throws', () => {
     const hadWindow = 'window' in globalThis;
     if (!hadWindow) globalThis.window = globalThis;

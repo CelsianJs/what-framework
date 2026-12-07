@@ -200,7 +200,7 @@ export function _devCallSite(name, primitive, kind = 'effects') {
 export function _devStackLoc(primitive) {
   if (!__DEV__ || typeof window === 'undefined') return null;
   const capture = /** @type {{ captureStackTrace?: (error: Error, skip: Function) => void }} */ (Error).captureStackTrace;
-  const error = capture ? Object.create(Error.prototype) : new Error();
+  const error = new Error();
   if (capture) capture(error, primitive);
   // A stack formatter of the app's (Error.prepareStackTrace) may return
   // something else than a string, or throw.
