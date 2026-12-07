@@ -75,6 +75,14 @@ All notable changes to What Framework will be documented in this file.
 - With `configureText({ measure: true })`, what-text warns once when measuring
   text fails, for example when `@chenglou/pretext` is not installed. The
   error and its install hint were dropped. Text still renders, unmeasured.
+- A keyed list whose key function reads the index through a rest parameter,
+  a default value or `arguments`, such as `(...a) => a[1]` or
+  `(item, i = 0) => item.id + i`, rebuilds a row whose key changed. The
+  reconciler told index keys apart by `keyFn.length > 1`, which is 0 or 1 for
+  those forms, so when the first row was dropped and one added at the end,
+  rows kept their DOM nodes under changed keys. Now a key function counts as
+  reading the index unless it takes exactly one parameter and does not use
+  `arguments`.
 
 ### Performance
 

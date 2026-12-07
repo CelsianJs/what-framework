@@ -2494,6 +2494,37 @@ function renewItem(parent, endMarker, slot, index, item, mapFn, mappedNodes, dis
 // changed gets the new item through its accessor, with no DOM rebuilt; only
 // the effects reading the accessor re-run.
 
+// Whether a list's key function can read the index it is passed second: then
+// a row's key belongs to its position as well as its item, and the paths that
+// match rows by item are off. `length` alone misses a rest or default
+// parameter (`(...a) => a[1]` reports 0, `(item, i = 0) => …` 1), so a
+// function of one parameter is read for a second one, or `arguments`; one
+// whose source cannot be read (native, bound) counts as reading it.
+const keyIndexReads = new WeakMap();
+function keyReadsIndex(keyFn) {
+  let reads = keyIndexReads.get(keyFn);
+  if (reads === undefined) {
+    reads = keyFn.length !== 1 || readsSecondArgument(Function.prototype.toString.call(keyFn));
+    keyIndexReads.set(keyFn, reads);
+  }
+  return reads;
+}
+
+function readsSecondArgument(source) {
+  if (/\[native code\]|\barguments\b/.test(source)) return true;
+  if (/^(?:async\s+)?[\w$]+\s*=>/.test(source)) return false;
+  let depth = 0;
+  for (let i = source.indexOf('(') + 1; i > 0 && i < source.length; i++) {
+    const c = source[i];
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') {
+      if (depth === 0) return false;
+      depth--;
+    } else if (c === ',' && depth === 0) return true;
+  }
+  return true;
+}
+
 function reconcileKeyed(parent, endMarker, oldItems, newItems, mappedNodes, disposeFns, mapFn, keyFn, keyedSignals) {
   const newLen = newItems.length;
   const oldLen = oldItems.length;
@@ -2548,7 +2579,7 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   let newEnd = newLen - 1;
   // A key that reads the index (`key={`${t.term}-${i}`}`, `(item, i) => …`)
   // is the position's too: an item that moved is not its row.
-  const moved = keyFn.length > 1 && oldEnd !== newEnd;
+  const moved = oldEnd !== newEnd && keyReadsIndex(keyFn);
   while (oldEnd >= start && newEnd >= start) {
     if (moved || oldItems[oldEnd] !== newItems[newEnd]) {
       if (oldKey(oldEnd) !== newKey(newEnd)) break;
@@ -2572,7 +2603,7 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   // item is a dropped one (it moved), or a dropped row's key is in the new
   // range (the general path keeps that row for it).
   let drop = midNewLen ? 0 : midOldLen;
-  if (!drop && newEnd === newLen - 1 && keyFn.length < 2) {
+  if (!drop && newEnd === newLen - 1 && !keyReadsIndex(keyFn)) {
     let p = start;
     while (++p <= oldEnd && oldItems[p] !== newItems[start]);
     const added = start + oldEnd - p + 1;
@@ -2695,7 +2726,7 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
       // Whether old row `o` and new item `n` have one key. The same item has
       // the same key when the key does not read the index, so the shifted
       // rows of a move (the same items, one place along) read no key.
-      const byItem = keyFn.length < 2;
+      const byItem = !keyReadsIndex(keyFn);
       const sameKey = (o, n) => (byItem && oldItems[o] === newItems[n]) || oldKey(o) === newKey(n);
 
       // Check forward move: item at old[start+fromRel] moved later
