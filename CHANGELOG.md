@@ -16,6 +16,11 @@ All notable changes to What Framework will be documented in this file.
   `localhost`. Production still listens on every interface. `HOST` picks
   another address. The development server no longer prints the revalidate
   secret it generates.
+- `what preview` and `what dev` on `localhost` (the default host) answer on
+  both loopback addresses. Node listened on the first address `localhost`
+  resolved to, often only `::1`, so a client that dialled `127.0.0.1` was
+  refused. A port that another process holds on `::1` now ends the command
+  with the "already in use" message.
 
 - `createServer()` takes `shutdownTimeout` (ms). SIGTERM or SIGINT then stops
   taking connections, closes the idle ones, and closes the requests still

@@ -243,6 +243,53 @@ describe('failures say what to do', () => {
   });
 });
 
+// `localhost` resolves to ::1 and 127.0.0.1, and a client may dial either:
+// Node's fetch, curl and browsers do not all try both. Both answer, for the
+// default host and an explicit --host localhost, in what dev and what preview.
+test('what dev and what preview on localhost answer on 127.0.0.1 and on ::1', async () => {
+  const cwd = tempDir('what-cli-loopback-');
+  const hasIpv6Loopback = await new Promise((done) => {
+    const probe = createServer().once('error', () => done(false)).listen(0, '::1', () => probe.close(() => done(true)));
+  });
+  try {
+    write(cwd, { 'src/index.html': '<!doctype html><p>dev</p>\n', 'dist/index.html': '<!doctype html><p>built</p>\n' });
+    for (const args of [['preview'], ['preview', '--host', 'localhost'], ['dev']]) {
+      const free = await busyPort();
+      free.server.close();
+      await new Promise((r) => free.server.once('close', r));
+      const { child, done } = start([...args, '--port', String(free.port)], cwd, /Local:/);
+      const listening = await done;
+      try {
+        assert.match(listening.out, new RegExp(`Local: +http://localhost:${free.port}`), args.join(' '));
+        const v4 = await fetch(`http://127.0.0.1:${free.port}/`);
+        assert.equal(v4.status, 200, `${args.join(' ')}: 127.0.0.1`);
+        if (hasIpv6Loopback) {
+          const v6 = await fetch(`http://[::1]:${free.port}/`);
+          assert.equal(v6.status, 200, `${args.join(' ')}: ::1`);
+        }
+      } finally {
+        child.kill();
+      }
+    }
+    if (hasIpv6Loopback) {
+      // Another process on ::1 at that port would answer clients that dial
+      // localhost, so the command stops instead of sharing the name.
+      const other = await new Promise((done) => { const held = createServer().listen(0, '::1', () => done(held)); });
+      const port = other.address().port;
+      try {
+        const result = await start(['preview', '--port', String(port)], cwd, /Local:/).done;
+        assert.equal(result.exited, true, result.out);
+        assert.equal(result.code, 1, result.out);
+        assert.match(result.out, new RegExp(`port ${port} is already in use`));
+      } finally {
+        other.close();
+      }
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('what preview serves the pages what build and what generate wrote, and 404 for a missing file', async () => {
   const cwd = tempDir('what-cli-preview-pages-');
   try {
