@@ -204,13 +204,16 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
   // Error's new target.
   let checkedStackCapture;
   let checkedError;
-  let nativeCapture;
   let trimsOnConstruction = false;
   const emptyArgs = [];
   const headinglessFrame = /^[^\r\n]*?@(?:https?:|file:|\/)[^\r\n]*:\d+:\d+(?:\r?\n(?![ \t]*at )|$)/;
   const capturedV8Frame = /^ +at (?:.*? \()?((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const stackFrame = /(?:^at (?:.*? \()?|@)((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const frameworkPath = /\/(?:node_modules|packages\/(?:core|router|server)\/src)\//;
+
+  function containsFrame(stack, line) {
+    return line && (stack.includes('\n' + line + '\n') || stack.endsWith('\n' + line));
+  }
 
   function constructStackError(ErrorType, skip) {
     return Object.setPrototypeOf(Reflect.construct(ErrorType, emptyArgs, skip), ErrorType.prototype);
@@ -248,11 +251,10 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
     if (checkedError !== Error || checkedStackCapture !== capture) {
       checkedError = Error;
       checkedStackCapture = capture;
-      nativeCapture = undefined;
       trimsOnConstruction = typeof capture === 'function' && supportsSingleCapture(Error, capture);
     }
     let error;
-    let hasNativeLine = false;
+    let nativeStack;
     if (trimsOnConstruction) {
       try { error = constructStackError(Error, primitive); }
       catch { /* A non-constructor can still be skipped by captureStackTrace. */ }
@@ -263,7 +265,9 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
         // SpiderMonkey and JavaScriptCore put the source line on the new Error
         // and capture frames without a heading. V8 formatters can put arbitrary
         // text in their heading, including something indistinguishable from a frame.
-        hasNativeLine = Object.hasOwn(error, 'lineNumber') || Object.hasOwn(error, 'line');
+        if (Object.hasOwn(error, 'lineNumber') || Object.hasOwn(error, 'line')) {
+          try { nativeStack = error.stack; } catch { /* The capture may still supply a stack. */ }
+        }
         capture(error, primitive);
       }
     }
@@ -279,17 +283,16 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
     let caller;
     if (capture) {
       const first = stack.indexOf('\n');
-      // Native capture in these engines starts at the caller regardless of
-      // its display name. A wrapper may have prepended a message.
-      if (hasNativeLine && nativeCapture === undefined) {
-        nativeCapture = /\{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(capture));
-      }
-      if (hasNativeLine && (nativeCapture || headinglessFrame.test(stack))) {
-        caller = first === -1 ? stack : stack.slice(0, first);
-      } else {
-        if (first === -1) return null;
+      if (first !== -1) {
         const next = stack.indexOf('\n', first + 1);
         caller = next === -1 ? stack.slice(first + 1) : stack.slice(first + 1, next);
+      }
+      if (typeof nativeStack === 'string') {
+        // Native captures start at the caller. A wrapper can prefix the same
+        // frames with a heading indistinguishable from a location by syntax.
+        const top = first === -1 ? stack : stack.slice(0, first);
+        if (containsFrame(nativeStack, top) ||
+            (!containsFrame(nativeStack, caller) && headinglessFrame.test(stack))) caller = top;
       }
     } else {
       const frames = stack.split('\n');

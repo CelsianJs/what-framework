@@ -36,11 +36,28 @@ for (const engine of [chromium, firefox, webkit]) {
         if (path === '/cart.js') return route.fulfill({ contentType: 'text/javascript', body: script });
         return route.fulfill({ contentType: 'text/html', body: '<script src="/core.js"></script><script src="/cart.js"></script>' });
       });
-      await page.goto('https://fixture.test/');
-      const locations = await page.evaluate(() => window.locations);
-      assert.equal(locations.length, 3);
-      for (const [index, loc] of locations.entries()) {
-        assert.match(loc, new RegExp('^cart\\.js:' + (index + 2) + ':[1-9]\\d*$'));
+      async function checkLocations(query = '') {
+        await page.goto('https://fixture.test/' + query);
+        const locations = await page.evaluate(() => window.locations);
+        assert.equal(locations.length, 3);
+        for (const [index, loc] of locations.entries()) {
+          assert.match(loc, new RegExp('^cart\\.js:' + (index + 2) + ':[1-9]\\d*$'));
+        }
+      }
+
+      await checkLocations();
+      if (engine !== chromium) {
+        await page.addInitScript(() => {
+          const heading = location.search ? 'Error@https://fixture.test/checkout:12:34' : 'Error';
+          Error.captureStackTrace = new Proxy(Error.captureStackTrace, {
+            apply(capture, receiver, [target, skip]) {
+              Reflect.apply(capture, receiver, [target, skip]);
+              target.stack = heading + '\n' + target.stack;
+            },
+          });
+        });
+        await checkLocations();
+        await checkLocations('?framed-heading');
       }
     } finally {
       await browser.close();
