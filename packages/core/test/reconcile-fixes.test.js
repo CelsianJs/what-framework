@@ -769,10 +769,8 @@ describe('reconcileKeyed: swap and single-move fast paths', () => {
   }
 
   // A drag-and-drop move of one row past 997 others (fast path B): the rows
-  // it passes hold the same items one place along, so they cost no key read.
-  // The general path reads every key in the range twice, and a check of the
-  // shift by key read it three times; a key that builds a string (`${a}-${b}`)
-  // pays for each read.
+  // it passes keep their old keys. A row whose position changed needs its
+  // new key read once, including when the key builds a string.
   for (const [from, to] of [[1, 998], [998, 1]]) {
     it(`a move of one row from ${from} to ${to} among 1,000 reads each key in its range once`, async () => {
       const container = getContainer();

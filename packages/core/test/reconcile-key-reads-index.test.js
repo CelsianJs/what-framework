@@ -84,3 +84,44 @@ describe('a key function that reads the index through a rest or default paramete
     }
   });
 });
+
+const bucketKey = (...args) => args[0].id + Math.floor(args[1] / 2);
+
+for (const [name, key, next, kept, replace] of [
+  ['positional slide', bucketKey, 'bcdef', [1, -1, 3, -1, -1]],
+  ['positional suffix', bucketKey, 'bcde', [1, -1, 3, -1]],
+  ['positional single move', (...args) => args[0].id === 'b' ? 'b' : bucketKey(...args), 'acdeb', [0, -1, 3, -1, 1]],
+  ['stable ID slide', item => item.id, 'bcdef', [1, 2, 3, 4, -1]],
+  ['stable ID move and replacement', item => item.id, 'bcdea', [1, 2, 3, 4, 0], true],
+]) {
+  it(`${name} preserves edits only for rows with the same key`, t => {
+    const records = Object.fromEntries(Array.from('abcdef', id => [id, { id, label: id }]));
+    const source = signal(Array.from('abcde', id => records[id]));
+    const host = document.createElement('main');
+    const marker = mapArray(source, item => {
+      const input = document.createElement('input');
+      input.dataset.id = item().id;
+      input.defaultValue = 'fresh';
+      effect(() => { input.title = item().label; });
+      return input;
+    }, { key })(host);
+    t.after(() => {
+      source([]);
+      flushSync();
+      marker.remove();
+    });
+    flushSync();
+    const before = [...host.children];
+    before.forEach(input => { input.value = 'typed-' + input.dataset.id; });
+
+    const shown = Array.from(next, id => records[id]);
+    if (replace) shown[2] = { ...shown[2], label: 'updated' };
+    source(shown);
+    flushSync();
+    const after = [...host.children];
+    assert.deepEqual(after.map(input => input.dataset.id), Array.from(next));
+    assert.deepEqual(after.map(input => before.indexOf(input)), kept);
+    assert.deepEqual(after.map(input => input.value), kept.map(i => i === -1 ? 'fresh' : 'typed-' + 'abcde'[i]));
+    assert.deepEqual(after.map(input => input.title), shown.map(item => item.label));
+  });
+}

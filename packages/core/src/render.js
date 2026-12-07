@@ -2211,6 +2211,7 @@ function listInserter(source, mapFn, keyFn, keyedSignals, keyed) {
   if (__DEV__) source = checkedSource(source, keyFn, keyed);
   const inserter = (parent, marker) => {
     let items = [];
+    let keys = items;
     const mappedNodes = [];
     const disposeFns = [];
 
@@ -2224,10 +2225,13 @@ function listInserter(source, mapFn, keyFn, keyedSignals, keyed) {
       // a fragment (`<>{items().map(...)}</>`) moves with that fragment, and the
       // captured `parent` goes stale.
       const host = endMarker.parentNode || parent;
-      reconcileKeyed(host, endMarker, items, newItems, mappedNodes, disposeFns, mapFn, keyFn, keyedSignals);
+      const newKeys = readRowKeys(newItems, keyFn, items, keys);
+      reconcileKeyed(host, endMarker, items, newItems, mappedNodes, disposeFns, mapFn, keys, newKeys, keyedSignals);
+      keys = newKeys;
       optionsChanged(host);
       // Snapshot for the next diff, defended against in-place mutation.
       items = newItems.length > 0 ? newItems.slice() : newItems;
+      if (keyFn === itemKey) keys = items;
     });
     onCleanup(() => {
       disposeRows(disposeFns, disposeFns.length);
@@ -2488,13 +2492,26 @@ function renewItem(parent, endMarker, slot, index, item, mapFn, mappedNodes, dis
 }
 
 
+// Keep each row's actual key from the render that placed it there. The same
+// item at the same index can reuse its key. Moved items need a key computed
+// at their new index, even when their object identity is unchanged.
+function readRowKeys(items, keyFn, previous, keys) {
+  if (keyFn === itemKey) return items;
+  const next = new Array(items.length);
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    next[i] = i < previous.length && item === previous[i] ? keys[i] : keyFn(item, i);
+  }
+  return next;
+}
+
 // --- reconcileKeyed ---
 // Reconciliation by key: a row is kept, and moved if needed, for as long as its
 // key is in the list. In keyed-signal mode, a kept row whose item reference
 // changed gets the new item through its accessor, with no DOM rebuilt; only
 // the effects reading the accessor re-run.
 
-function reconcileKeyed(parent, endMarker, oldItems, newItems, mappedNodes, disposeFns, mapFn, keyFn, keyedSignals) {
+function reconcileKeyed(parent, endMarker, oldItems, newItems, mappedNodes, disposeFns, mapFn, oldKeys, newKeys, keyedSignals) {
   const newLen = newItems.length;
   const oldLen = oldItems.length;
 
@@ -2515,30 +2532,23 @@ function reconcileKeyed(parent, endMarker, oldItems, newItems, mappedNodes, disp
     }
     return;
   }
-  reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, disposeFns, mapFn, keyFn, keyedSignals);
+  reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, disposeFns, mapFn, oldKeys, newKeys, keyedSignals);
 }
 
 // reconcileKeyed for a list that had rows and has rows. Kept out of it, so
 // that the frame a row built into an empty list stands on is small: a
 // recursive keyed tree holds one at each level, and this one has dozens of
 // locals.
-function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, disposeFns, mapFn, keyFn, keyedSignals) {
+function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, disposeFns, mapFn, oldKeys, newKeys, keyedSignals) {
   const newLen = newItems.length;
   const oldLen = oldItems.length;
-
-  // The key of the item at `i`. A key function is handed the item's index:
-  // a key that reads it (`key={`${t.term}-${i}`}`) keys the row by item and
-  // position, as React does.
-  const oldKey = (i) => keyFn(oldItems[i], i);
-  const newKey = (i) => keyFn(newItems[i], i);
 
   // --- Common prefix: skip matching keys at the start ---
   let start = 0;
   const minLen = Math.min(oldLen, newLen);
-  while (start < minLen) {
-    if (oldItems[start] !== newItems[start]) {
-      if (oldKey(start) !== newKey(start)) break;
-      if (keyedSignals) renewItem(parent, endMarker, start, start, newItems[start], mapFn, mappedNodes, disposeFns, keyedSignals === FOLLOW);
+  while (start < minLen && oldKeys[start] === newKeys[start]) {
+    if (keyedSignals && oldItems[start] !== newItems[start]) {
+      renewItem(parent, endMarker, start, start, newItems[start], mapFn, mappedNodes, disposeFns, keyedSignals === FOLLOW);
     }
     start++;
   }
@@ -2546,19 +2556,9 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   // --- Common suffix: skip matching keys at the end ---
   let oldEnd = oldLen - 1;
   let newEnd = newLen - 1;
-  // A key that reads the index (`key={`${t.term}-${i}`}`, `(item, i) => …`)
-  // is the position's too: an item that moved is not its row, and the paths
-  // below that match rows by item are off. `length` misses a rest or default
-  // parameter and `arguments` (`(...a) => a[1]` reports 0), so a key function
-  // of fewer parameters is asked for one item's key at two indexes, once,
-  // and only when an answer is needed.
-  let byIndex;
-  const readsIndex = () => (byIndex ??= keyFn.length > 1 || newKey(0) !== keyFn(newItems[0], 1));
-  const moved = oldEnd !== newEnd && readsIndex();
-  while (oldEnd >= start && newEnd >= start) {
-    if (moved || oldItems[oldEnd] !== newItems[newEnd]) {
-      if (oldKey(oldEnd) !== newKey(newEnd)) break;
-      if (keyedSignals) renewItem(parent, endMarker, oldEnd, newEnd, newItems[newEnd], mapFn, mappedNodes, disposeFns, keyedSignals === FOLLOW);
+  while (oldEnd >= start && newEnd >= start && oldKeys[oldEnd] === newKeys[newEnd]) {
+    if (keyedSignals && oldItems[oldEnd] !== newItems[newEnd]) {
+      renewItem(parent, endMarker, oldEnd, newEnd, newItems[newEnd], mapFn, mappedNodes, disposeFns, keyedSignals === FOLLOW);
     }
     oldEnd--;
     newEnd--;
@@ -2572,25 +2572,26 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   // --- Only removals in middle, or a window that slid --- The rows after
   // the removed ones move up, in place. A capped log (a chat, a log tail)
   // drops rows at the start as items arrive at the end, with nothing after
-  // them: the rows that stay hold the same items in the same order, so the
+  // them: the rows that stay hold the same items and keys in order, so the
   // dropped rows are removed the same way and the added items built after
   // the rest, with no map of keys and no positioning walk. Not when an added
-  // item is a dropped one (it moved), or a dropped row's key is in the new
-  // range (the general path keeps that row for it).
+  // item takes a dropped row's key (the general path keeps that row for it).
   let drop = midNewLen ? 0 : midOldLen;
-  if (!drop && newEnd === newLen - 1 && !readsIndex()) {
+  if (!drop && newEnd === newLen - 1) {
     let p = start;
     while (++p <= oldEnd && oldItems[p] !== newItems[start]);
-    const added = start + oldEnd - p + 1;
+    const shift = p - start;
+    const added = oldEnd - shift + 1;
     let i = p;
-    while (i <= oldEnd && oldItems[i] === newItems[start + i - p]) i++;
+    while (i <= oldEnd && oldItems[i] === newItems[i - shift] && oldKeys[i] === newKeys[i - shift]) i++;
     if (p <= oldEnd && i > oldEnd && added <= newEnd) {
-      for (i = start; i < p && oldItems[i] !== newItems[added]; i++);
-      if (i === p) {
+      if (shift === 1) {
+        if (!newKeys.includes(oldKeys[start], start)) drop = 1;
+      } else {
         const dropped = new Set();
-        for (i = start; i < p; i++) dropped.add(oldKey(i));
-        for (i = start; i <= newEnd && !dropped.has(newKey(i)); i++);
-        if (i > newEnd) drop = p - start;
+        for (i = start; i < p; i++) dropped.add(oldKeys[i]);
+        for (i = start; i <= newEnd && !dropped.has(newKeys[i]); i++);
+        if (i > newEnd) drop = shift;
       }
     }
   }
@@ -2609,23 +2610,18 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   // --- Fast paths for common small-move cases ---
   // Detect swap (2 mismatches) or single-move (contiguous shift) cheaply
   // before falling through to the expensive LIS + backward-walk general case.
-  // Count positions where keys differ. The same item has the same key, so
-  // only a position whose item changed reads keys; one whose key stayed is
-  // an item replaced under its key (`replaced`).
+  // Count mismatched keys and note items replaced under a matching key.
   const small = midNewLen === midOldLen && midNewLen >= 2;
   let mismatchCount = 0;
   let mm1 = -1, mm2 = -1; // first two mismatch indices (relative to start)
   let replaced = false;
   if (small) {
     for (let i = 0; i < midNewLen && mismatchCount <= 4; i++) {
-      const oldItem = oldItems[start + i];
-      const newItem = newItems[start + i];
-      if (oldItem === newItem) continue;
-      if (oldKey(start + i) !== newKey(start + i)) {
+      if (oldKeys[start + i] !== newKeys[start + i]) {
         if (mismatchCount === 0) mm1 = i;
         else if (mismatchCount === 1) mm2 = i;
         mismatchCount++;
-      } else {
+      } else if (oldItems[start + i] !== newItems[start + i]) {
         replaced = true;
       }
     }
@@ -2635,7 +2631,7 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   // The two rows trade places, in the DOM and in place in the row arrays.
   if (mismatchCount === 2) {
     const i1 = start + mm1, i2 = start + mm2;
-    if (oldKey(i1) === newKey(i2) && oldKey(i2) === newKey(i1)) {
+    if (oldKeys[i1] === newKeys[i2] && oldKeys[i2] === newKeys[i1]) {
       // DOM moves: swap the two items' DOM ranges. Adjacent rows need one
       // move. For non-adjacent rows a placeholder remembers where the later
       // row was, and the earlier row's end is recomputed after the first move.
@@ -2688,115 +2684,66 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
     return;
   }
 
-  if (small) {
-    // --- Fast path B: Single item relocated ---
-    // One item removed from position `from` and inserted at position `to`,
-    // everything between shifted by one.
-    if (mismatchCount >= 2 && mismatchCount <= midNewLen) {
-      // Forward move: old[from] = new[to], old[from+1..to] = new[from..to-1]
-      // Backward move: old[from] = new[to], old[to..from-1] = new[to+1..from]
-      const fromRel = mm1; // first mismatch - the moved item was here in old OR went here in new
-      let fromAbs = -1, toAbs = -1;
-      let isMove = false;
-      // Whether old row `o` and new item `n` have one key. The same item has
-      // the same key when the key does not read the index, so the shifted
-      // rows of a move (the same items, one place along) read no key.
-      // At one index the same item has one key either way.
-      const sameKey = (o, n) => (oldItems[o] === newItems[n] && (o === n || !readsIndex())) || oldKey(o) === newKey(n);
-
-      // Check forward move: item at old[start+fromRel] moved later
-      const candidateKey = oldKey(start + fromRel);
-      let destRel = -1;
-      for (let i = fromRel; i < midNewLen; i++) {
-        if (newKey(start + i) === candidateKey) { destRel = i; break; }
+  // --- Fast path B: Single item relocated ---
+  // The first mismatch is either the row that moved forward or the
+  // destination of the row that moved backward.
+  if (mismatchCount >= 2) {
+    const first = start + mm1;
+    let fromAbs = -1, toAbs = -1;
+    const forward = newKeys.indexOf(oldKeys[first], first);
+    if (forward > first && forward <= newEnd && matchesShift(oldKeys, newKeys, first, forward, newEnd)) {
+      fromAbs = first;
+      toAbs = forward;
+    } else {
+      const backward = oldKeys.indexOf(newKeys[first], first);
+      if (backward > first && backward <= oldEnd && matchesShift(newKeys, oldKeys, first, backward, oldEnd)) {
+        fromAbs = backward;
+        toAbs = first;
       }
-      if (destRel > fromRel) {
-        let match = true;
-        for (let i = fromRel; i < destRel; i++) {
-          if (!sameKey(start + i + 1, start + i)) { match = false; break; }
-        }
-        if (match) {
-          let afterMatch = true;
-          for (let i = destRel + 1; i < midNewLen; i++) {
-            if (!sameKey(start + i, start + i)) { afterMatch = false; break; }
-          }
-          if (afterMatch) {
-            isMove = true;
-            fromAbs = start + fromRel;
-            toAbs = start + destRel;
-          }
-        }
+    }
+
+    if (fromAbs !== -1) {
+      for (let i = start; i <= oldEnd; i++) {
+        newMapped[i] = mappedNodes[i];
+        newDispose[i] = disposeFns[i];
       }
 
-      if (!isMove) {
-        // Check backward move: item from later in old moved to start+fromRel in new
-        const candidateKey2 = newKey(start + fromRel);
-        let srcRel = -1;
-        for (let i = fromRel; i < midOldLen; i++) {
-          if (oldKey(start + i) === candidateKey2) { srcRel = i; break; }
+      // Shift entries in newMapped/newDispose to reflect the move
+      const movedStart = newMapped[fromAbs];
+      const movedDispose = newDispose[fromAbs];
+      if (fromAbs < toAbs) {
+        for (let i = fromAbs; i < toAbs; i++) {
+          newMapped[i] = newMapped[i + 1];
+          newDispose[i] = newDispose[i + 1];
         }
-        if (srcRel > fromRel) {
-          let match = true;
-          for (let i = fromRel; i < srcRel; i++) {
-            if (!sameKey(start + i, start + i + 1)) { match = false; break; }
-          }
-          if (match) {
-            let afterMatch = true;
-            for (let i = srcRel + 1; i < midNewLen; i++) {
-              if (!sameKey(start + i, start + i)) { afterMatch = false; break; }
-            }
-            if (afterMatch) {
-              isMove = true;
-              fromAbs = start + srcRel;
-              toAbs = start + fromRel;
-            }
+      } else {
+        for (let i = fromAbs; i > toAbs; i--) {
+          newMapped[i] = newMapped[i - 1];
+          newDispose[i] = newDispose[i - 1];
+        }
+      }
+      newMapped[toAbs] = movedStart;
+      newDispose[toAbs] = movedDispose;
+
+      // Single DOM move: the moved row goes before the row that now follows it.
+      const movedEnd = rowEnd(movedStart, endMarker);
+      let ref = toAbs + 1 < newLen ? newMapped[toAbs + 1] : endMarker;
+      if (toAbs >= newEnd + 1 || (ref && ref.parentNode !== parent)) ref = endMarker;
+      moveRow(parent, movedStart, movedEnd, ref);
+
+      _copyBack(mappedNodes, disposeFns, newMapped, newDispose, newLen);
+      if (keyedSignals) {
+        // Where the row now at i was: the moved row came from fromAbs, the
+        // rows it passed shifted by one toward it.
+        const lo = Math.min(fromAbs, toAbs), hi = Math.max(fromAbs, toAbs), shift = fromAbs < toAbs ? 1 : -1;
+        for (let i = start; i <= newEnd; i++) {
+          const was = i === toAbs ? fromAbs : i >= lo && i <= hi ? i + shift : i;
+          if (newItems[i] !== oldItems[was]) {
+            renewItem(parent, endMarker, i, i, newItems[i], mapFn, mappedNodes, disposeFns, keyedSignals === FOLLOW);
           }
         }
       }
-
-      if (isMove) {
-        for (let i = start; i <= oldEnd; i++) {
-          newMapped[i] = mappedNodes[i];
-          newDispose[i] = disposeFns[i];
-        }
-
-        // Shift entries in newMapped/newDispose to reflect the move
-        const movedStart = newMapped[fromAbs];
-        const movedDispose = newDispose[fromAbs];
-        if (fromAbs < toAbs) {
-          for (let i = fromAbs; i < toAbs; i++) {
-            newMapped[i] = newMapped[i + 1];
-            newDispose[i] = newDispose[i + 1];
-          }
-        } else {
-          for (let i = fromAbs; i > toAbs; i--) {
-            newMapped[i] = newMapped[i - 1];
-            newDispose[i] = newDispose[i - 1];
-          }
-        }
-        newMapped[toAbs] = movedStart;
-        newDispose[toAbs] = movedDispose;
-
-        // Single DOM move: the moved row goes before the row that now follows it.
-        const movedEnd = rowEnd(movedStart, endMarker);
-        let ref = toAbs + 1 < newLen ? newMapped[toAbs + 1] : endMarker;
-        if (toAbs >= newEnd + 1 || (ref && ref.parentNode !== parent)) ref = endMarker;
-        moveRow(parent, movedStart, movedEnd, ref);
-
-        _copyBack(mappedNodes, disposeFns, newMapped, newDispose, newLen);
-        if (keyedSignals) {
-          // Where the row now at i was: the moved row came from fromAbs, the
-          // rows it passed shifted by one toward it.
-          const lo = Math.min(fromAbs, toAbs), hi = Math.max(fromAbs, toAbs), shift = fromAbs < toAbs ? 1 : -1;
-          for (let i = start; i <= newEnd; i++) {
-            const was = i === toAbs ? fromAbs : i >= lo && i <= hi ? i + shift : i;
-            if (newItems[i] !== oldItems[was]) {
-              renewItem(parent, endMarker, i, i, newItems[i], mapFn, mappedNodes, disposeFns, keyedSignals === FOLLOW);
-            }
-          }
-        }
-        return;
-      }
+      return;
     }
   }
 
@@ -2805,14 +2752,14 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   // of the range; then each occurrence is chained to the next one with the same
   // key, and new items claim them in order.
   const oldKeyMap = new Map();
-  for (let i = start; i <= oldEnd; i++) oldKeyMap.set(oldKey(i), i);
+  for (let i = start; i <= oldEnd; i++) oldKeyMap.set(oldKeys[i], i);
   /** @type {Int32Array | null} */
   let nextSameKey = null;
   if (oldKeyMap.size !== midOldLen) {
     nextSameKey = new Int32Array(midOldLen).fill(-1);
     oldKeyMap.clear();
     for (let i = oldEnd; i >= start; i--) {
-      const key = oldKey(i);
+      const key = oldKeys[i];
       const later = oldKeyMap.get(key);
       if (later !== undefined) nextSameKey[i - start] = later;
       oldKeyMap.set(key, i);
@@ -2824,7 +2771,7 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   let reusedCount = 0;
 
   for (let i = start; i <= newEnd; i++) {
-    const key = newKey(i);
+    const key = newKeys[i];
     const oldIdx = oldKeyMap.get(key);
     if (oldIdx === undefined) continue;
     const next = nextSameKey === null ? -1 : nextSameKey[oldIdx - start];
@@ -2925,6 +2872,18 @@ function removeKeyedRow(parent, endMarker, start, dispose) {
   // The row's end is read from the live DOM: an adjacent removal earlier in the
   // same pass can already have detached the next row's start.
   removeRow(parent, start, rowEnd(start, endMarker));
+}
+
+// The keys between the moved row and its destination shift by one. The
+// keys after that stay in place. Reverse the arrays for a backward move.
+function matchesShift(before, after, first, last, end) {
+  for (let i = first; i < last; i++) {
+    if (before[i + 1] !== after[i]) return false;
+  }
+  for (let i = last + 1; i <= end; i++) {
+    if (before[i] !== after[i]) return false;
+  }
+  return true;
 }
 
 function _copyBack(mappedNodes, disposeFns, newMapped, newDispose, newLen) {
@@ -5615,11 +5574,11 @@ function vnodeKey(vnode) {
 // digest (_rowKeyDigest). Anything but null is reported: the two sides
 // rendered the list from different data, or with keys hydration cannot
 // compare.
-function inServerOrder(open, close, items, keyFn) {
+function inServerOrder(open, close, items, keyFn = itemKey) {
   const n = open.nextSibling;
   if (n === close || n.nodeType !== 8 || !isRowKeys(n.data)) return null;
   n.remove();
-  const keys = items.map(keyFn);
+  const keys = keyFn === itemKey ? items : items.map(keyFn);
   // k:<salt>:<digests>, each DIGEST_LENGTH digits.
   const salt = n.data.slice(2, 2 + DIGEST_LENGTH);
   const written = n.data.slice(3 + DIGEST_LENGTH);
@@ -5702,6 +5661,7 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
     start = c.p.insertBefore(document.createComment('list'), c.n);
   }
   let items = [];
+  let keys = items;
   const mappedNodes = [];
   const disposeFns = [];
   /** @type {any} */
@@ -5723,9 +5683,10 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
       rowStart(rc);
       splitHere(rc);
       const anchor = anchorOf(rc);
-      const build = () => _runScope(_itemScope(undefined, disposeFns, i), mapFn, cell === null ? item : keyedSignals === FOLLOW ? cell : () => _readRowItem(cell), order === null ? i : order[i], item, adopt);
+      const index = order === null ? i : order[i];
+      const build = () => _runScope(_itemScope(undefined, disposeFns, i), mapFn, cell === null ? item : keyedSignals === FOLLOW ? cell : () => _readRowItem(cell), index, item, adopt);
       if (list === null) build();
-      else adoptRow(list, keyFn(item, i), build);
+      else adoptRow(list, keys[index], build);
       if (cell !== null) {
         cell.building = false;
         disposeFns[i]._item = cell;
@@ -5751,6 +5712,7 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
       first = false;
       try {
         newItems = source() || [];
+        keys = readRowKeys(newItems, keyFn, items, keys);
       } catch (error) {
         held = true;
         if (close !== null) {
@@ -5760,17 +5722,18 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
         }
         throw error;
       }
-      order = close !== null ? inServerOrder(at, close, newItems, keyFn) : null;
+      order = close !== null ? inServerOrder(at, close, keys) : null;
       // The list takes its place with no rows too, as the server's does.
       if (list !== null && rowEntry !== null) rowEntry(undefined, session.ownerRoot, list, undefined);
       const adopted = order === null ? newItems : order.map((i) => newItems[i]);
       if (close !== null) within(at, close, adoptRows, adopted);
       else adoptRows(adopted);
-      if (adopted !== newItems) {
+      if (order !== null) {
+        const adoptedKeys = order.map(i => keys[i]);
         for (let i = 0; i < mappedNodes.length; i++) mappedNodes[i]._$row = endMarker;
         // The rows the server did not render are built as a client render
         // builds them.
-        clientBuild(() => reconcileKeyed(endMarker.parentNode || parent, endMarker, adopted, newItems, mappedNodes, disposeFns, mapFn, keyFn, keyedSignals));
+        clientBuild(() => reconcileKeyed(endMarker.parentNode || parent, endMarker, adopted, newItems, mappedNodes, disposeFns, mapFn, adoptedKeys, keys, keyedSignals));
       }
     } else {
       newItems = source() || [];
@@ -5779,10 +5742,13 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
         while (start.nextSibling !== null && start.nextSibling !== endMarker) start.nextSibling.remove();
       }
       const host = endMarker.parentNode || parent;
-      reconcileKeyed(host, endMarker, items, newItems, mappedNodes, disposeFns, mapFn, keyFn, keyedSignals);
+      const newKeys = readRowKeys(newItems, keyFn, items, keys);
+      reconcileKeyed(host, endMarker, items, newItems, mappedNodes, disposeFns, mapFn, keys, newKeys, keyedSignals);
+      keys = newKeys;
       optionsChanged(host);
     }
     items = newItems.length > 0 ? newItems.slice() : newItems;
+    if (keyFn === itemKey) keys = items;
   });
   onCleanup(() => {
     disposeRows(disposeFns, disposeFns.length);
