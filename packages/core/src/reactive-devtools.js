@@ -206,6 +206,9 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
   let checkedError;
   let trimsOnConstruction = false;
   const emptyArgs = [];
+  // A native SpiderMonkey stack begins with a complete frame. An application
+  // formatter can put a URL in its heading before ordinary V8 "at" frames.
+  const headinglessFrame = /^[^()\s]*@(?:https?:|file:|\/)[^\r\n]*:\d+:\d+(?:\r?\n(?![ \t]*at )|$)/;
   const capturedV8Frame = /^ +at (?:.*? \()?((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const stackFrame = /(?:^at (?:.*? \()?|@)((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const frameworkPath = /\/(?:node_modules|packages\/(?:core|router|server)\/src)\//;
@@ -270,7 +273,7 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
     if (capture) {
       const first = stack.indexOf('\n');
       // SpiderMonkey's capture has no message or leading "at".
-      if (!trimsOnConstruction && /^[^()\s]*@(?:https?:|file:|\/)/.test(stack)) {
+      if (!trimsOnConstruction && headinglessFrame.test(stack)) {
         caller = first === -1 ? stack : stack.slice(0, first);
       } else {
         if (first === -1) return null;

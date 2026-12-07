@@ -712,6 +712,24 @@ describe('call sites for devtools', { skip: !__DEV__ || typeof WeakRef === 'unde
     `]);
   });
 
+  it('reads the caller after a URL-bearing heading from a startup formatter', () => {
+    const engine = new URL('../src/reactive.js', import.meta.url).href;
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      globalThis.window = globalThis;
+      // A wrapped capture function uses the same fallback as a browser with an installed formatter.
+      const capture = Error.captureStackTrace;
+      Error.captureStackTrace = (error, skip) => capture(error, skip);
+      let heading;
+      Error.prepareStackTrace = (error, frames) => error.name + '@' + heading + '\\n    at ' + frames[0];
+      const { signal } = await import(${JSON.stringify(engine)});
+      function cartTotal() { return signal(17); }
+      for (heading of ['https://example.test/checkout', 'https://example.test/checkout:12:34']) {
+        assert.match(cartTotal()._devLoc, /\\[eval1\\]:\\d+:\\d+$/);
+      }
+    `]);
+  });
+
   it('do not break a creation when the app\'s stack formatter returns no string, or throws', () => {
     const hadWindow = 'window' in globalThis;
     if (!hadWindow) globalThis.window = globalThis;
