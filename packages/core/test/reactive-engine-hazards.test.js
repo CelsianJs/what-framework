@@ -6,6 +6,7 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   signal, computed, effect, memo, batch, flushSync, untrack, createRoot,
@@ -670,11 +671,18 @@ describe('call sites for devtools', { skip: !__DEV__ || typeof WeakRef === 'unde
     const previous = Error.prepareStackTrace;
     try {
       __setDevToolsHooks({});
+      const framesSeen = [];
       Error.prepareStackTrace = (error, frames) => {
-        if (Object.prototype.toString.call(error) !== '[object Error]') return undefined;
-        return 'Error\n' + frames.map(frame => '    at ' + frame).join('\n');
+        framesSeen.push({
+          branded: Error.isError ? Error.isError(error) : Object.prototype.toString.call(error) === '[object Error]',
+          prototype: Object.getPrototypeOf(error),
+          first: frames[0]?.getFunctionName(),
+        });
+        return 'Error\n    at ' + frames[0];
       };
-      const created = signal('ready');
+      function appCaller() { return signal('ready'); }
+      const created = appCaller();
+      assert.deepEqual(framesSeen, [{ branded: true, prototype: Error.prototype, first: 'appCaller' }]);
       assert.match(created._devLoc, /reactive-engine-hazards\.test\.js:\d+:\d+$/);
     } finally {
       Error.prepareStackTrace = previous;
@@ -682,6 +690,25 @@ describe('call sites for devtools', { skip: !__DEV__ || typeof WeakRef === 'unde
       __drainPreinstallBuffer();
       if (!hadWindow) delete globalThis.window;
     }
+  });
+
+  it('preserves a formatter installed before the engine and only calls it for the user creation', () => {
+    const engine = new URL('../src/reactive.js', import.meta.url).href;
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      globalThis.window = globalThis;
+      const seen = [];
+      Error.prepareStackTrace = (error, frames) => {
+        seen.push([Object.prototype.toString.call(error), Object.getPrototypeOf(error), frames[0]?.getFunctionName()]);
+        return 'Error\\n    at ' + frames[0];
+      };
+      const { signal } = await import(${JSON.stringify(engine)});
+      function appCaller() { return signal(17); }
+      const created = appCaller();
+      assert.equal(created(), 17);
+      assert.deepEqual(seen, [['[object Error]', Error.prototype, 'appCaller']]);
+      assert.match(created._devLoc, /\\[eval1\\]:\\d+:\\d+$/);
+    `]);
   });
 
   it('do not break a creation when the app\'s stack formatter returns no string, or throws', () => {

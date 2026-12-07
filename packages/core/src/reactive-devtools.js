@@ -190,6 +190,42 @@ export function _devCallSite(name, primitive, kind = 'effects') {
   return loc === null ? name : `${name || ''}@${loc}`;
 }
 
+// V8 can trim while constructing the genuine Error, without first building
+// a stack that captureStackTrace would replace. Probe the actual frames:
+// other engines also provide captureStackTrace but use a different rule for
+// Error's new target.
+let checkedStackCapture;
+let checkedError;
+let trimsOnConstruction = false;
+
+function constructStackError(ErrorType, skip) {
+  return Object.setPrototypeOf(Reflect.construct(ErrorType, [], skip), ErrorType.prototype);
+}
+
+function stackProbe(ErrorType) {
+  return constructStackError(ErrorType, stackProbe).stack;
+}
+
+function supportsSingleCapture(ErrorType, capture) {
+  try {
+    if (Function.prototype.toString.call(ErrorType) !== 'function Error() { [native code] }' ||
+        Function.prototype.toString.call(capture) !== 'function captureStackTrace() { [native code] }') return false;
+    if (typeof process !== 'undefined' && process.versions?.node) {
+      // Node has its own prepareStackTrace even by default. Probe in a fresh
+      // realm with a private formatter so we never call the application's.
+      const vm = process.getBuiltinModule?.('vm');
+      if (!vm) return false;
+      const ProbeError = vm.runInNewContext('Error.prepareStackTrace = (_, frames) => frames[0]?.getFunctionName(); Error');
+      return stackProbe(ProbeError) === 'supportsSingleCapture';
+    }
+    if ('prepareStackTrace' in ErrorType) return false;
+    const stack = stackProbe(ErrorType);
+    return typeof stack === 'string' && /^Error\n\s+at supportsSingleCapture\b/.test(stack);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * @internal Development: where the app called `primitive`, from a stack trace,
  * as "path:line:column": a page's URL is made relative to its origin, without
@@ -200,8 +236,20 @@ export function _devCallSite(name, primitive, kind = 'effects') {
 export function _devStackLoc(primitive) {
   if (!__DEV__ || typeof window === 'undefined') return null;
   const capture = /** @type {{ captureStackTrace?: (error: Error, skip: Function) => void }} */ (Error).captureStackTrace;
-  const error = new Error();
-  if (capture) capture(error, primitive);
+  if (checkedError !== Error || checkedStackCapture !== capture) {
+    checkedError = Error;
+    checkedStackCapture = capture;
+    trimsOnConstruction = typeof capture === 'function' && supportsSingleCapture(Error, capture);
+  }
+  let error;
+  if (trimsOnConstruction) {
+    try { error = constructStackError(Error, primitive); }
+    catch { /* A non-constructor can still be skipped by captureStackTrace. */ }
+  }
+  if (error === undefined) {
+    error = new Error();
+    if (capture) capture(error, primitive);
+  }
   // A stack formatter of the app's (Error.prepareStackTrace) may return
   // something else than a string, or throw.
   let stack;
@@ -214,9 +262,14 @@ export function _devStackLoc(primitive) {
   let caller;
   if (capture) {
     const first = stack.indexOf('\n');
-    if (first === -1) return null;
-    const next = stack.indexOf('\n', first + 1);
-    caller = next === -1 ? stack.slice(first + 1) : stack.slice(first + 1, next);
+    // SpiderMonkey's capture has no message or leading "at".
+    if (!trimsOnConstruction && /^[^()\s]*@(?:https?:|file:|\/)/.test(stack)) {
+      caller = first === -1 ? stack : stack.slice(0, first);
+    } else {
+      if (first === -1) return null;
+      const next = stack.indexOf('\n', first + 1);
+      caller = next === -1 ? stack.slice(first + 1) : stack.slice(first + 1, next);
+    }
   } else {
     const frames = stack.split('\n');
     caller = frames[frames.findIndex((line) => line.startsWith(primitive.name + '@')) + 1];
