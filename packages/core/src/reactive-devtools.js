@@ -204,9 +204,10 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
   // Error's new target.
   let checkedStackCapture;
   let checkedError;
+  let nativeCapture;
   let trimsOnConstruction = false;
   const emptyArgs = [];
-  const headinglessFrame = /^[^()\s]*@(?:https?:|file:|\/)[^\r\n]*:\d+:\d+(?:\r?\n(?![ \t]*at )|$)/;
+  const headinglessFrame = /^[^\r\n]*?@(?:https?:|file:|\/)[^\r\n]*:\d+:\d+(?:\r?\n(?![ \t]*at )|$)/;
   const capturedV8Frame = /^ +at (?:.*? \()?((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const stackFrame = /(?:^at (?:.*? \()?|@)((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const frameworkPath = /\/(?:node_modules|packages\/(?:core|router|server)\/src)\//;
@@ -247,6 +248,7 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
     if (checkedError !== Error || checkedStackCapture !== capture) {
       checkedError = Error;
       checkedStackCapture = capture;
+      nativeCapture = undefined;
       trimsOnConstruction = typeof capture === 'function' && supportsSingleCapture(Error, capture);
     }
     let error;
@@ -277,7 +279,12 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
     let caller;
     if (capture) {
       const first = stack.indexOf('\n');
-      if (hasNativeLine && headinglessFrame.test(stack)) {
+      // Native capture in these engines starts at the caller regardless of
+      // its display name. A wrapper may have prepended a message.
+      if (hasNativeLine && nativeCapture === undefined) {
+        nativeCapture = /\{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(capture));
+      }
+      if (hasNativeLine && (nativeCapture || headinglessFrame.test(stack))) {
         caller = first === -1 ? stack : stack.slice(0, first);
       } else {
         if (first === -1) return null;
