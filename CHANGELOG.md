@@ -6,6 +6,11 @@ All notable changes to What Framework will be documented in this file.
 
 ### Fixed
 
+- `renderToString()` and `renderToHydratableString()` now throw unhandled
+  keyed-list render errors. Previously they returned partial HTML with the
+  list missing. An `ErrorBoundary` can render its fallback for a row error,
+  and a thrown thenable can reach `Suspense`.
+
 - The full-stack scaffold's `server.js` exits after SIGTERM or SIGINT even
   with a request still open: it gives open requests `SHUTDOWN_TIMEOUT_MS`
   (default 5000) to finish, then closes them. Before, one unfinished request

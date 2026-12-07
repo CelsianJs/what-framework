@@ -204,28 +204,12 @@ function _renderHydratable(vnode, notHtml) {
     return open + renderRegionValue(vnode()) + out(REGION_CLOSE);
   }
 
-  // Compiled keyed list: an inserter taking (parent, marker), not a thunk.
-  // Calling it with no arguments threw and SSR swallowed it, so every compiled
-  // keyed list server-rendered as an empty container. See _mapArrayToArray.
-  if (typeof vnode === 'function' && vnode._mapArray) {
-    const saved = saveKeys();
-    try {
-      const open = out(REGION_OPEN);
-      return open + renderRegionValue(_mapArrayToArray(vnode)) + out(REGION_CLOSE);
-    } catch (e) {
-      if (!_claimThrow(e) && typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production') {
-        console.warn('[what-server] Error rendering keyed list in SSR:', e.message);
-      }
-      restoreKeys(saved);
-      return out(REGION_OPEN + REGION_CLOSE);
-    }
-  }
-
-  // Reactive function child — wrap in dynamic content markers
+  // Reactive function child. Keyed lists insert DOM on the client, so SSR
+  // reads their rows instead. Both go through the same navigation handler.
   if (typeof vnode === 'function') {
     const saved = saveKeys();
     try {
-      const value = vnode();
+      const value = vnode._mapArray ? _mapArrayToArray(vnode) : vnode();
       const open = out(REGION_OPEN);
       return open + renderRegionValue(value) + out(REGION_CLOSE);
     } catch (e) {
@@ -429,22 +413,10 @@ function _renderString(vnode, notHtml) {
     return _renderString(vnode());
   }
 
-  // Compiled keyed list: see _renderHydratable above.
-  if (typeof vnode === 'function' && vnode._mapArray) {
-    try {
-      return _renderString(_mapArrayToArray(vnode));
-    } catch (e) {
-      if (!_claimThrow(e) && typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production') {
-        console.warn('[what-server] Error rendering keyed list in SSR:', e.message);
-      }
-      return '';
-    }
-  }
-
-  // Reactive function child — call to get value
+  // Reactive function child or keyed list, as in _renderHydratable.
   if (typeof vnode === 'function') {
     try {
-      return _renderString(vnode());
+      return _renderString(vnode._mapArray ? _mapArrayToArray(vnode) : vnode());
     } catch (e) {
       return navigatedFrom(e);
     }
