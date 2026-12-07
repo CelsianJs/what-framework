@@ -10,7 +10,7 @@
 import { _symbolChild, signal, effect, untrack, batch, createRoot, _provide, _contextOf, _itemScope, _runScope, _rowItem, _readRowItem, _propField, _setRowItem, _livesWithRow, _readAlone, _effectWhenNeeded, _tracking, _ownerRecord, _componentOwner, _holdUser, _releaseUser, _runOwned, _disposeOwner, _handleError, _handlePending, _isNotReady, _adoptOwner, _currentComponent, _isDisposed, HANDLED, _devAnchor, _devError, _devMounted, _devNewContent, _devHot, __ownerPath, memo, onCleanup, getOwner, runWithOwner, __DEV__, __devtools } from './reactive.js';
 import { isServerRender } from './server-context.js';
 import { __resetIdCounter } from './id.js';
-import { _createMountElement, _trackRoot, _liveRegionNodes, _setFieldProp, _showControlled, _selectionKeeper, _changedFields, _restoreFields, _writableProp, _isUnsafeAttr, _isEventProp, _installLazyChildren, _place, _placeFlat, _takeFlat, _copyProps, _copyProp, _setOwnProp, _isLiveProp, _isOwnProps, _markProps, _ownProps, PROPS, _setOutsideRead, _mountTarget, _handleNavigationSignal, _controlFields, _selectsFor, _installVNodeLazyProps } from './dom.js';
+import { _trackRoot, _liveRegionNodes, _setFieldProp, _showControlled, _selectionKeeper, _changedFields, _restoreFields, _writableProp, _isUnsafeAttr, _isEventProp, _installLazyChildren, _place, _placeFlat, _takeFlat, _copyProps, _copyProp, _setOwnProp, _isLiveProp, _isOwnProps, _markProps, _ownProps, PROPS, _setOutsideRead, _mountTarget, _handleNavigationSignal, _controlFields, _selectsFor, _installVNodeLazyProps } from './dom.js';
 import { isEnumeratedAttr, markupName, FIELD_PROPS, FIELD_TAGS, ATTRIBUTE_VALUE_TYPES } from './markup-rules.js';
 import { _onChange } from './dom.js';
 import { report, setNextBinding, recordObservation, _thrownMessage } from './diagnostics.js';
@@ -435,8 +435,12 @@ function classComponent(ClassComp) {
 // disposes the owner it was created under (a region's run, a list row, a
 // boundary's arm, a mount root) disposes all of it.
 
-/** @param {string} [devLoc] @param {Function} [mountRenderer] */
-export function _renderComponent(Component, props, endChildrenPass, isSvg, devLoc, mountRenderer) {
+/**
+ * @param {string} [devLoc]
+ * @param {Function} [mountRenderer]
+ * @param {Function} [prepareElement]
+ */
+export function _renderComponent(Component, props, endChildrenPass, isSvg, devLoc, mountRenderer, prepareElement) {
   if (__DEV__ && hotRecordOf !== null) {
     const record = hotOf(Component);
     if (record !== undefined) return hotInstance(record, props, endChildrenPass, isSvg, devLoc);
@@ -469,8 +473,8 @@ export function _renderComponent(Component, props, endChildrenPass, isSvg, devLo
     else {
       // Only the installed native vnode renderer can build the element
       // without a staging fragment. Production keeps one fragment path.
-      const element = __DEV__ && mountRenderer === vnodeRenderer
-        ? _runOwned(owner, _createMountElement, result, isSvg)
+      const element = __DEV__ && prepareElement !== undefined && mountRenderer === vnodeRenderer
+        ? _runOwned(owner, prepareElement, result, isSvg)
         : null;
       if (__DEV__ && element !== null && element.parentNode === null
           && (hotRecordOf === null || element._hotSlot === undefined)) {

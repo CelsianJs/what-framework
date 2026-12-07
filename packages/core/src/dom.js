@@ -654,7 +654,10 @@ function createComponent(vnode, isSvg, mountRenderer) {
   const lazyChildren = props && props._$lazyChildren;
   const slots = props && props._$slots;
   const endChildrenPass = lazyChildren || slots ? vnodeLazyProps(Component, mergedProps, lazyChildren, slots) : null;
-  if (__DEV__) return _renderComponent(Component, mergedProps, endChildrenPass, isSvg, vnode._loc, mountRenderer);
+  if (__DEV__ && mountRenderer) {
+    return _renderComponent(Component, mergedProps, endChildrenPass, isSvg, vnode._loc, mountRenderer, createMountElement);
+  }
+  if (__DEV__ && vnode._loc) return _renderComponent(Component, mergedProps, endChildrenPass, isSvg, vnode._loc);
   return _renderComponent(Component, mergedProps, endChildrenPass, isSvg);
 }
 
@@ -695,8 +698,8 @@ export function createPortalDOM(vnode, _parent) {
 // --- Create Element from VNode ---
 // For h()-based VNodes with string tags
 
-/** @internal Build an ordinary element vnode without a placement parent. */
-export function _createMountElement(vnode, isSvg) {
+/** Build an ordinary element vnode without a placement parent. */
+function createMountElement(vnode, isSvg) {
   if (!isVNode(vnode) || typeof vnode.key === 'function') return null;
   const tag = vnode.tag;
   if (typeof tag !== 'string' || tag === '__errorBoundary' || tag === '__portal' || tag === '__suspense') return null;

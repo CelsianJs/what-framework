@@ -35,8 +35,10 @@ function vnodeProducer(produce) {
   installVNodeRuntime(
     // A vnode rendered as a value of a parent inherits its SVG namespace.
     function renderVNode(vnode, parent, isSvg, inParent, mounting) {
-      const svg = isSvg || (inParent === 1 && _isSvgParent(parent));
-      return __DEV__ && mounting ? createDOM(vnode, parent, svg, renderVNode) : createDOM(vnode, parent, svg);
+      if (__DEV__ && mounting) {
+        return createDOM(vnode, parent, isSvg || (inParent === 1 && _isSvgParent(parent)), renderVNode);
+      }
+      return createDOM(vnode, parent, isSvg || (inParent === 1 && _isSvgParent(parent)));
     },
     (value, rows, isSvg, scope, end, adopted) => _vnodeRows(value, rows, isSvg, scope, end, adopted),
     (el, key, value, isSvg) => _setVNodeProp(el, key, value, isSvg),

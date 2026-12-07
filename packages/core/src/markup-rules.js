@@ -49,7 +49,7 @@ export function isUnsafeUrl(value) {
   } catch {
     return true;
   }
-  return normalized.split(';').some((url) => url.startsWith('javascript:') || url.startsWith('vbscript:') || url.startsWith('data:'));
+  return /(?:^|;)(?:javascript|vbscript|data):/.test(normalized);
 }
 
 // Props whose value the browser parses as markup, so escaping is no defense:
