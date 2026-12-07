@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, test } from 'node:test';
+import { after, describe, test } from 'node:test';
 
 import { parseArgs, helpJson } from '../src/cli.js';
 import { inspectProject, runChecks, releaseLine } from '../src/project.js';
@@ -40,11 +40,21 @@ function installed(root, name, pkgVersion) {
 
 // Starts `what <args>` and resolves once stdout or stderr matches `ready`, or
 // once it exits. The caller kills it.
+// Every command started here is killed when the file ends, so a test that
+// fails before its own kill() cannot leave a server holding the run open.
+const started = new Set();
+after(() => { for (const child of started) child.kill(); });
+
 function start(args, cwd, ready) {
   const child = spawn(process.execPath, [cli, ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+  started.add(child);
+  child.once('exit', () => started.delete(child));
   let out = '';
   const done = new Promise((resolveDone, rejectDone) => {
-    const timer = setTimeout(() => rejectDone(new Error(`timed out; output so far:\n${out}`)), 20_000);
+    const timer = setTimeout(() => {
+      child.kill();
+      rejectDone(new Error(`timed out; output so far:\n${out}`));
+    }, 20_000);
     const check = () => {
       if (ready.test(out)) {
         clearTimeout(timer);
@@ -276,12 +286,14 @@ test('what dev and what preview on localhost answer on 127.0.0.1 and on ::1', as
       // localhost, so the command stops instead of sharing the name.
       const other = await new Promise((done) => { const held = createServer().listen(0, '::1', () => done(held)); });
       const port = other.address().port;
+      const preview = start(['preview', '--port', String(port)], cwd, /Local:/);
       try {
-        const result = await start(['preview', '--port', String(port)], cwd, /Local:/).done;
+        const result = await preview.done;
         assert.equal(result.exited, true, result.out);
         assert.equal(result.code, 1, result.out);
         assert.match(result.out, new RegExp(`port ${port} is already in use`));
       } finally {
+        preview.child.kill();
         other.close();
       }
     }

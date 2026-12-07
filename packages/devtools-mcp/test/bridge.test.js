@@ -232,8 +232,11 @@ describe('port handling', () => {
 
   it('a socket without a token is refused', async () => {
     started = await startBridge();
-    const ws = new WebSocket(`ws://127.0.0.1:${started.port}`);
-    const status = await new Promise((resolve) => ws.once('unexpected-response', (_req, res) => resolve(res.statusCode)));
+    const ws = new WebSocket(`ws://127.0.0.1:${started.port}`, { handshakeTimeout: 5000 });
+    const status = await new Promise((resolve) => {
+      ws.once('unexpected-response', (_req, res) => resolve(res.statusCode));
+      ws.once('error', (err) => resolve(err.message));
+    });
     assert.equal(status, 401);
   });
 });
