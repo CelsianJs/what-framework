@@ -2187,6 +2187,8 @@ export function mapArray(source, mapFn, options) {
 const RAW = 0;
 const ACCESSOR = 1;
 const FOLLOW = 2;
+// A shared empty snapshot, independent of the source array.
+const EMPTY_LIST_ITEMS = [];
 
 function itemKey(item) {
   return item;
@@ -2210,7 +2212,7 @@ export function _$mapKeyed(source, mapFn, options) {
 function listInserter(source, mapFn, keyFn, keyedSignals, keyed) {
   if (__DEV__) source = checkedSource(source, keyFn, keyed);
   const inserter = (parent, marker) => {
-    let items = [];
+    let items = EMPTY_LIST_ITEMS;
     let keys = items;
     const mappedNodes = [];
     const disposeFns = [];
@@ -2230,7 +2232,7 @@ function listInserter(source, mapFn, keyFn, keyedSignals, keyed) {
       keys = newKeys;
       optionsChanged(host);
       // Snapshot for the next diff, defended against in-place mutation.
-      items = newItems.length > 0 ? newItems.slice() : newItems;
+      items = newItems.length > 0 ? newItems.slice() : EMPTY_LIST_ITEMS;
       if (keyFn === itemKey) keys = items;
     });
     onCleanup(() => {
@@ -5660,7 +5662,7 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
     splitHere(c);
     start = c.p.insertBefore(document.createComment('list'), c.n);
   }
-  let items = [];
+  let items = EMPTY_LIST_ITEMS;
   let keys = items;
   const mappedNodes = [];
   const disposeFns = [];
@@ -5747,7 +5749,7 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
       keys = newKeys;
       optionsChanged(host);
     }
-    items = newItems.length > 0 ? newItems.slice() : newItems;
+    items = newItems.length > 0 ? newItems.slice() : EMPTY_LIST_ITEMS;
     if (keyFn === itemKey) keys = items;
   });
   onCleanup(() => {
