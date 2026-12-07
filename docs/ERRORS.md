@@ -1857,9 +1857,11 @@ import { createStore } from 'what-framework';
 
 // Bad - "cuont" is not a field of the store, so the count never changes:
 const useCounter = createStore({ count: 0, increment() { this.cuont = this.count + 1; } });
+useCounter().increment();
 
 // Good:
 const useCounter = createStore({ count: 0, increment() { this.count = this.count + 1; } });
+useCounter().increment();
 ```
 
 ## ERR_SUSPEND_IN_TRANSITION

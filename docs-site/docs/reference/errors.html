@@ -1278,9 +1278,11 @@ const theme = useLocalStorage('myapp:theme', 'light');</code></pre>
 
 // Bad - &quot;cuont&quot; is not a field of the store, so the count never changes:
 const useCounter = createStore({ count: 0, increment() { this.cuont = this.count + 1; } });
+useCounter().increment();
 
 // Good:
-const useCounter = createStore({ count: 0, increment() { this.count = this.count + 1; } });</code></pre>
+const useCounter = createStore({ count: 0, increment() { this.count = this.count + 1; } });
+useCounter().increment();</code></pre>
 
           <h2 id="ERR_SUSPEND_IN_TRANSITION">ERR_SUSPEND_IN_TRANSITION</h2>
           <p class="subtitle">Component &quot;component&quot; suspended while a transition committed: its fallback shows.</p>

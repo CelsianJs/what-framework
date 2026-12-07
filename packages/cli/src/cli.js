@@ -1205,7 +1205,7 @@ function listen(server, port, host, name, onListening) {
   }
   server.listen(port, '127.0.0.1', () => {
     const ipv6 = createNetServer((socket) => server.emit('connection', socket));
-    ipv6.once('error', (error) => {
+    ipv6.once('error', (/** @type {NodeJS.ErrnoException} */ error) => {
       if (error.code === 'EADDRNOTAVAIL' || error.code === 'EAFNOSUPPORT') onListening();
       else failed(error);
     });
