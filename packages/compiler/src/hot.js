@@ -37,6 +37,7 @@
  * anywhere in the file starts every component's state again on each edit.
  */
 
+import { containsJsx } from './tables/syntax.js';
 import { isWhatModuleSource } from './babel/common.js';
 
 const RUNTIME = '_$hot';
@@ -89,17 +90,6 @@ function awaits(t, node) {
     if (Array.isArray(child) ? child.some((c) => awaits(t, c)) : awaits(t, child)) return true;
   }
   return false;
-}
-
-function containsJsx(t, node) {
-  let found = false;
-  t.traverseFast(node, (n) => {
-    if (n.type === 'JSXElement' || n.type === 'JSXFragment') {
-      found = true;
-      return t.traverseFast.stop;
-    }
-  });
-  return found;
 }
 
 const TYPE_ONLY = new Set(['TSTypeAliasDeclaration', 'TSInterfaceDeclaration', 'TSDeclareFunction', 'EmptyStatement']);
@@ -240,7 +230,7 @@ function analyze(t, path, code) {
       if ((t.isFunctionDeclaration(decl) || t.isClassDeclaration(decl)) && decl.id != null) {
         declare(decl, statementPath);
         exports.push({ exported: 'default', local: decl.id.name });
-      } else if ((t.isFunctionDeclaration(decl) || isFunctionNode(t, decl)) && containsJsx(t, decl)) {
+      } else if ((t.isFunctionDeclaration(decl) || isFunctionNode(t, decl)) && containsJsx(decl, t.VISITOR_KEYS)) {
         add('default', 'component', decl, statementPath, { anonymous: true });
       } else if (t.isIdentifier(decl)) {
         exports.push({ exported: 'default', local: decl.name });

@@ -550,6 +550,7 @@ async function dev() {
   const config = await loadConfigAsync();
   refuseOtherToolchain('dev');
   const runtimeDirs = requireRuntimeDirs('what dev');
+  const serveFile = await createFileServer();
 
   const hostAllowed = hostAllowance(host, config);
   const server = createServer(guarded(async (req, res) => {
@@ -866,6 +867,7 @@ async function preview() {
     fail(`\n  what preview: no build found at ${relative(cwd, outDir) || '.'}/. Run \`what build\` (or \`what generate\`) first.\n`);
   }
 
+  const serveFile = await createFileServer();
   const hostAllowed = hostAllowance(host, config);
   const server = createServer(guarded((req, res) => {
     if (!hostAllowed(req.headers.host)) {
@@ -1888,26 +1890,20 @@ function isFile(path) {
   return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 }
 
-function serveFile(res, filepath) {
-  const ext = extname(filepath);
-  const types = {
-    '.html': 'text/html',
-    '.js': 'application/javascript',
-    '.mjs': 'application/javascript',
-    '.css': 'text/css',
-    '.json': 'application/json',
-    '.png': 'image/png',
-    '.jpg': 'image/jpeg',
-    '.svg': 'image/svg+xml',
-    '.ico': 'image/x-icon',
-    '.woff2': 'font/woff2',
-    '.woff': 'font/woff',
+const SERVED_EXTENSIONS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.png', '.jpg', '.svg', '.ico', '.woff2', '.woff']);
+
+async function createFileServer() {
+  const { _assetMediaType: assetMediaType } = await import('what-core/internal');
+  return (res, filepath) => {
+    const ext = extname(filepath);
+    const type = ext === '.js' || ext === '.mjs' ? 'application/javascript'
+      : SERVED_EXTENSIONS.has(ext) ? assetMediaType(ext) : 'application/octet-stream';
+    res.writeHead(200, {
+      'Content-Type': type,
+      'Cache-Control': 'no-cache',
+    });
+    res.end(readFileSync(filepath));
   };
-  res.writeHead(200, {
-    'Content-Type': types[ext] || 'application/octet-stream',
-    'Cache-Control': 'no-cache',
-  });
-  res.end(readFileSync(filepath));
 }
 
 function formatSize(bytes) {

@@ -282,3 +282,18 @@ export function __outsideServerContext<T>(fn: () => T): T;
 export const _engine: { root(): unknown; dispose(root: unknown): void };
 /** @internal Used by what-server's tests. Drops the cached hydration payload. */
 export function __resetHydrationData(): void;
+
+/** @internal Syntax helpers shared by the What compiler and linter. */
+export interface SyntaxNode {
+  type: string;
+  [key: string]: unknown;
+}
+
+type VisitorKeys = Readonly<Record<string, readonly string[]>>;
+
+export function _hasSyntaxNode(node: unknown, match: (node: SyntaxNode) => boolean, visitorKeys?: VisitorKeys): boolean;
+export function _containsJsx(node: unknown, visitorKeys?: VisitorKeys): boolean;
+export function _containsJsxInBody(node: unknown, visitorKeys: VisitorKeys, includeExpression?: boolean): boolean;
+export function _commentEnd(source: string, start: number): number;
+/** @internal The media type for a static file extension, including the dot. */
+export function _assetMediaType(extension: string): string;

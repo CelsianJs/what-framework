@@ -26,6 +26,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { commentEnd } from './tables/syntax.js';
 
 const PAGE_EXTENSIONS = new Set(['.jsx', '.tsx', '.js', '.ts']);
 const IGNORED_FILES = new Set(['_layout', '_error', '_loading', '_404']);
@@ -271,16 +272,10 @@ function objectLiteralToJson(source, start) {
     const ch = source[i];
 
     // --- comments: dropped before anything else can trip over them ---------
-    if (ch === '/' && source[i + 1] === '/') {
-      const nl = source.indexOf('\n', i);
-      i = nl === -1 ? source.length : nl; // leave the newline as whitespace
-      out.push(' ');
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      const close = source.indexOf('*/', i + 2);
-      if (close === -1) throw new SyntaxError('unterminated block comment');
-      i = close + 2;
+    const comment = ch === '/' ? commentEnd(source, i) : 0;
+    if (comment !== 0) {
+      if (comment < 0) throw new SyntaxError('unterminated block comment');
+      i = comment;
       out.push(' ');
       continue;
     }
@@ -350,16 +345,10 @@ function isKeyPosition(source, from) {
   while (i < source.length) {
     const ch = source[i];
     if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') { i++; continue; }
-    if (ch === '/' && source[i + 1] === '/') {
-      const nl = source.indexOf('\n', i);
-      if (nl === -1) return false;
-      i = nl + 1;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      const close = source.indexOf('*/', i + 2);
-      if (close === -1) return false;
-      i = close + 2;
+    const comment = ch === '/' ? commentEnd(source, i) : 0;
+    if (comment !== 0) {
+      if (comment < 0) return false;
+      i = comment;
       continue;
     }
     return ch === ':';

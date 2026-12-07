@@ -23,6 +23,7 @@
  * imported from what-framework or what-core.
  */
 
+import { _containsJsx as containsJsx, _hasSyntaxNode as hasNode } from 'what-core/internal';
 import { whatImport } from './what-state.js';
 
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
@@ -65,23 +66,7 @@ function containsReturn(stmt) {
 
 /** Whether `fn` renders: JSX, or a call of What's h() (imported from what-framework or what-core). */
 function renders(fn, sourceCode) {
-  return containsJsx(fn) || containsJsx(fn, (n) => n.type === 'CallExpression' && whatImport(sourceCode, n.callee) === 'h');
-}
-
-function containsJsx(fn, match = (n) => n.type === 'JSXElement' || n.type === 'JSXFragment') {
-  let found = false;
-  const visit = (n) => {
-    if (found || !n || typeof n.type !== 'string') return;
-    if (match(n)) { found = true; return; }
-    for (const key of Object.keys(n)) {
-      if (SKIP_KEYS.has(key)) continue;
-      const child = n[key];
-      if (Array.isArray(child)) child.forEach(visit);
-      else if (child && typeof child.type === 'string') visit(child);
-    }
-  };
-  visit(fn.body);
-  return found;
+  return containsJsx(fn.body) || hasNode(fn.body, (n) => n.type === 'CallExpression' && whatImport(sourceCode, n.callee) === 'h');
 }
 
 function patternNames(pattern, out = new Set()) {
@@ -207,7 +192,7 @@ function readOnceFindings(fn, sourceCode) {
         fix: `branch where it renders, \`<>{() => (${cond} ? <A /> : <B />)}</>\` or \`<Show when={() => ${cond}}>\`` });
       break;
     }
-    if (containsJsx(fn)) {
+    if (containsJsx(fn.body)) {
       for (const stmt of fn.body.body) {
         if (stmt.type !== 'VariableDeclaration') continue;
         for (const decl of stmt.declarations) {
