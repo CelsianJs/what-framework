@@ -209,6 +209,13 @@ All notable changes to What Framework will be documented in this file.
 
 ### Repository
 
+- New tests close gaps a mutation run found: a keyed reorder moves the fewest
+  rows (a dropped LIS predecessor moved rows without need and kept the right
+  order, so no test saw it); every request-body reader takes exactly
+  `bodyLimit` bytes and refuses one more; `shutdownTimeout: 0` is accepted.
+  The `createServer({ shutdownTimeout })` tests kill their server processes
+  and fail 5 s after a signal that did not stop one, where a server that
+  never closed held the test run open until an outside timeout.
 - `npm test` builds the packages first (a `pretest` script running
   `scripts/build.js`, about a fifth of a second here). On a fresh clone,
   `npm install && npm test` failed 20 to 28 tests that import `dist/` until
