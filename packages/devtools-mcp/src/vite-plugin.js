@@ -13,6 +13,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { DEFAULT_BRIDGE_PORT } from './default-port.js';
 
 // The bridge writes this file under its project root (see bridge.js BRIDGE_FILE).
 const BRIDGE_FILE = join('node_modules', '.cache', 'what-devtools-mcp', 'bridge.json');
@@ -74,7 +75,7 @@ function installedAbove(root, name) {
  *   root: the dev server's project root; port: the bridge port when no bridge
  *   file is found; token: a pre-shared pairing key (also WHAT_MCP_TOKEN)
  */
-export function createDiscoveryHandler({ root, port = 9229, token = '', https = false } = {}) {
+export function createDiscoveryHandler({ root, port = DEFAULT_BRIDGE_PORT, token = '', https = false } = {}) {
   return async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
@@ -111,7 +112,7 @@ export function createDiscoveryHandler({ root, port = 9229, token = '', https = 
   };
 }
 
-export default function whatDevToolsMCP({ port = 9229, token = '' } = {}) {
+export default function whatDevToolsMCP({ port = DEFAULT_BRIDGE_PORT, token = '' } = {}) {
   // `apply: 'serve'` is the primary guard. It can be defeated (a
   // meta-framework that flattens plugin arrays and re-invokes hooks, or a
   // future Vite change), and getting it wrong once ships devtools and a

@@ -145,6 +145,11 @@ All notable changes to What Framework will be documented in this file.
 
 ### CLI and agent tooling
 
+- The devtools bridge listens on 9428 (pairing on 9429) by default instead of
+  9229 and 9230. 9229 is the port of `node --inspect`, so a process being
+  debugged kept the bridge from starting. `WHAT_MCP_PORT`, the Vite plugin's
+  `port` and `connectDevToolsMCP({ port })` still choose the port;
+  `WHAT_MCP_PORT=9229` keeps the old one.
 - The `what dev` reload client no longer polls `/__what_hmr` every 2 s while
   its socket is down: the dev server never answered that path, so the poll
   failed each time and the error was swallowed.

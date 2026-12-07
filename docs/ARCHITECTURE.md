@@ -810,7 +810,7 @@ The `what-devtools-mcp` package provides a WebSocket bridge between a running Wh
 ```
 +------------------+      WebSocket       +------------------+      stdio/MCP      +------------------+
 |  Browser App     | <------------------> |  Bridge Server   | <------------------> |  AI Agent        |
-|  (client.js)     |      port 9229       |  (Node.js)       |                     |  (Claude, etc.)  |
+|  (client.js)     |      port 9428       |  (Node.js)       |                     |  (Claude, etc.)  |
 +------------------+                      +------------------+                      +------------------+
 ```
 

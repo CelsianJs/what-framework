@@ -501,12 +501,12 @@ try {
     void firstSignalName;
     void DevPanel;
 
-    const conn = connectDevToolsMCP({ port: 9229, token: 't' });
+    const conn = connectDevToolsMCP({ port: 9428, token: 't' });
     const live: boolean = conn.isConnected;
     conn.disconnect();
     void live;
 
-    const plugins = [whatDevToolsMCP({ port: 9229 })];
+    const plugins = [whatDevToolsMCP({ port: 9428 })];
     const pluginName: string = plugins[0].name;
     void pluginName;
     void DISCOVERY_PATH;

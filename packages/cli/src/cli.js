@@ -667,7 +667,7 @@ async function dev() {
   const wsClients = new Set();
 
   // No MCP server starts here. The agent's MCP client starts what-devtools-mcp
-  // itself (from .mcp.json), and its bridge needs ports 9229/9230: a second
+  // itself (from .mcp.json), and its bridge needs ports 9428/9429: a second
   // copy started by this command held them, so the agent's server exited with
   // "port in use" (and this server injects no devtools client to talk to it).
 

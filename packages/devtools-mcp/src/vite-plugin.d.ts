@@ -5,7 +5,7 @@
 export const DISCOVERY_PATH: string;
 
 export interface WhatDevToolsMCPOptions {
-  /** Bridge port when no bridge file is found under the project. Default 9229. */
+  /** Bridge port when no bridge file is found under the project. Default 9428. */
   port?: number;
   /** Pre-shared pairing key (also WHAT_MCP_TOKEN), when the bridge file is not readable. */
   token?: string;

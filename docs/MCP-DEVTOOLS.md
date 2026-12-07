@@ -5,19 +5,19 @@ Complete guide to What Framework's MCP-based debugging tools. These let AI agent
 ## Architecture
 
 ```
-+-----------------+   WebSocket (9229)      +------------------+     stdio/MCP     +------------------+
++-----------------+   WebSocket (9428)      +------------------+     stdio/MCP     +------------------+
 |  Browser page   | <---------------------> |  Bridge (Node)   | <---------------> |  AI Agent        |
 |  (client.js)    |   events, commands      |  what-devtools-  |   tool calls      |  (Claude, etc.)  |
 +-----------------+                         |  mcp             |                   +------------------+
         |  /__what_mcp_discovery            +------------------+
         v                                            ^
-+-----------------+   POST /__what_mcp_pair (9230)    |
++-----------------+   POST /__what_mcp_pair (9429)    |
 |  Dev server     | ----------------------------------+
 +-----------------+
 ```
 
 The bridge (`what-devtools-mcp`) runs as a Node.js process started by your MCP client. It:
-1. Starts a WebSocket server on port 9229 (`WHAT_MCP_PORT`) and a control port on 9230 for pairing
+1. Starts a WebSocket server on port 9428 (`WHAT_MCP_PORT`) and a control port on 9429 for pairing
 2. Writes a pairing key to `node_modules/.cache/what-devtools-mcp/bridge.json` in the project it was started in (or uses `WHAT_MCP_TOKEN`)
 3. Admits a browser page only with a credential the dev server obtained for that page's origin, one dev-server origin at a time
 4. Keeps each page load as a session (`s1`, `s2`, …): its own event log (last 2000 events, each stamped with a bridge-wide `seq`), diagnostics (500, folded by code and subject), errors (100) and baseline
@@ -44,7 +44,7 @@ import whatDevToolsMCP from 'what-devtools-mcp/vite-plugin';
 export default defineConfig({
   plugins: [
     what(),
-    whatDevToolsMCP({ port: 9229 }),  // port is optional, 9229 is default
+    whatDevToolsMCP({ port: 9428 }),  // port is optional, 9428 is default
   ],
 });
 ```

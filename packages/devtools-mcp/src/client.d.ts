@@ -11,7 +11,7 @@ export interface DevToolsMCPConnection {
 }
 
 export interface ConnectDevToolsMCPOptions {
-  /** Bridge port. Default 9229. */
+  /** Bridge port. Default 9428. */
   port?: number;
   /** Pre-shared pairing key (WHAT_MCP_TOKEN) for a page that connects without a dev-server discovery endpoint. */
   token?: string;
