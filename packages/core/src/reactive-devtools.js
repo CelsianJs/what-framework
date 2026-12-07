@@ -206,6 +206,7 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
   let checkedError;
   let trimsOnConstruction = false;
   const emptyArgs = [];
+  const headinglessFrame = /^[^()\s]*@(?:https?:|file:|\/)[^\r\n]*:\d+:\d+(?:\r?\n(?![ \t]*at )|$)/;
   const capturedV8Frame = /^ +at (?:.*? \()?((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const stackFrame = /(?:^at (?:.*? \()?|@)((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const frameworkPath = /\/(?:node_modules|packages\/(?:core|router|server)\/src)\//;
@@ -249,7 +250,7 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
       trimsOnConstruction = typeof capture === 'function' && supportsSingleCapture(Error, capture);
     }
     let error;
-    let headingless = false;
+    let hasNativeLine = false;
     if (trimsOnConstruction) {
       try { error = constructStackError(Error, primitive); }
       catch { /* A non-constructor can still be skipped by captureStackTrace. */ }
@@ -260,7 +261,7 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
         // SpiderMonkey and JavaScriptCore put the source line on the new Error
         // and capture frames without a heading. V8 formatters can put arbitrary
         // text in their heading, including something indistinguishable from a frame.
-        headingless = Object.hasOwn(error, 'lineNumber') || Object.hasOwn(error, 'line');
+        hasNativeLine = Object.hasOwn(error, 'lineNumber') || Object.hasOwn(error, 'line');
         capture(error, primitive);
       }
     }
@@ -276,7 +277,7 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
     let caller;
     if (capture) {
       const first = stack.indexOf('\n');
-      if (headingless) {
+      if (hasNativeLine && headinglessFrame.test(stack)) {
         caller = first === -1 ? stack : stack.slice(0, first);
       } else {
         if (first === -1) return null;
