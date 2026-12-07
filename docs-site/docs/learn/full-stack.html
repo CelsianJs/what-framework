@@ -158,7 +158,7 @@ export default function Notes() {
           <p>Add this entry inside the existing <code>routes</code> array:</p>
           <div class="code-header">src/routes.js (route)</div>
 <pre><code>{ path: '/notes', component: Notes, loader: notesLoader, page: notesPage, mode: notesPage.mode },</code></pre>
-          <p>The notes page has no client interaction beyond submitting the HTML form, so its page component only needs the server route. At the bottom of <code>src/entry-client.js</code>, change the existing <code>document.querySelectorAll('form[data-action]')</code> selector to <code>document.querySelectorAll('form[data-action="createPost"]')</code>. That listener belongs to the scaffold’s blog form.</p>
+          <p>The notes page only needs the server route. The scaffold’s client submit listener handles the blog publish form, which opts in with <code>data-enhance</code>. If an older scaffold uses <code>form[data-action]</code> in <code>src/entry-client.js</code>, narrow it to <code>form[data-action="createPost"]</code> so it leaves the notes form alone.</p>
 
           <h2 id="run">Try it in the browser</h2>
           <div class="code-header">Terminal</div>
