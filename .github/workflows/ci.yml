@@ -250,6 +250,9 @@ jobs:
       - name: Compiled runtime behavior using production exports
         run: npm run -s test:prod:runtime
 
+      - name: Packed server and ESLint plugin with released and matching core
+        run: node --test scripts/qualification/mixed-core-packed.test.mjs
+
   scaffold-smoke:
     runs-on: ubuntu-latest
     steps:

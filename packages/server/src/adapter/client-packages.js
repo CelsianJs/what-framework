@@ -6,7 +6,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { _commentEnd as commentEnd } from 'what-core/internal';
+import { commentEnd } from './comment-end.js';
 
 // In development the page also loads the two devtools entries the client
 // entry imports behind __WHAT_DEV__ (the rest of what-devtools-mcp is the Node

@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { createHash } from 'crypto';
 import { gzipSync } from 'zlib';
 import { networkInterfaces } from 'os';
+import { assetMediaType } from './mime.js';
 import { inspectProject, runChecks } from './project.js';
 
 const require = createRequire(import.meta.url);
@@ -550,7 +551,6 @@ async function dev() {
   const config = await loadConfigAsync();
   refuseOtherToolchain('dev');
   const runtimeDirs = requireRuntimeDirs('what dev');
-  const serveFile = await createFileServer();
 
   const hostAllowed = hostAllowance(host, config);
   const server = createServer(guarded(async (req, res) => {
@@ -867,7 +867,6 @@ async function preview() {
     fail(`\n  what preview: no build found at ${relative(cwd, outDir) || '.'}/. Run \`what build\` (or \`what generate\`) first.\n`);
   }
 
-  const serveFile = await createFileServer();
   const hostAllowed = hostAllowance(host, config);
   const server = createServer(guarded((req, res) => {
     if (!hostAllowed(req.headers.host)) {
@@ -1892,18 +1891,15 @@ function isFile(path) {
 
 const SERVED_EXTENSIONS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.png', '.jpg', '.svg', '.ico', '.woff2', '.woff']);
 
-async function createFileServer() {
-  const { _assetMediaType: assetMediaType } = await import('what-core/internal');
-  return (res, filepath) => {
-    const ext = extname(filepath);
-    const type = ext === '.js' || ext === '.mjs' ? 'application/javascript'
-      : SERVED_EXTENSIONS.has(ext) ? assetMediaType(ext) : 'application/octet-stream';
-    res.writeHead(200, {
-      'Content-Type': type,
-      'Cache-Control': 'no-cache',
-    });
-    res.end(readFileSync(filepath));
-  };
+function serveFile(res, filepath) {
+  const ext = extname(filepath);
+  const type = ext === '.js' || ext === '.mjs' ? 'application/javascript'
+    : SERVED_EXTENSIONS.has(ext) ? assetMediaType(ext) : 'application/octet-stream';
+  res.writeHead(200, {
+    'Content-Type': type,
+    'Cache-Control': 'no-cache',
+  });
+  res.end(readFileSync(filepath));
 }
 
 function formatSize(bytes) {

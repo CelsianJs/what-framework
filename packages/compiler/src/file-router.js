@@ -26,7 +26,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { commentEnd } from './tables/syntax.js';
+import { commentEnd } from './tables/comment-end.js';
 
 const PAGE_EXTENSIONS = new Set(['.jsx', '.tsx', '.js', '.ts']);
 const IGNORED_FILES = new Set(['_layout', '_error', '_loading', '_404']);

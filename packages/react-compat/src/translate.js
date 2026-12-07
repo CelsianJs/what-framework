@@ -43,7 +43,7 @@
  * an interval) while those values are not in its deps.
  */
 
-import { _containsJsxInBody as containsJsxInBody } from 'what-core/internal';
+import { containsJsxInBody } from './syntax.js';
 import { SVG_ATTR_MAP } from './svg-attrs.js';
 
 // The module translated code imports its runtime from (translated.js).

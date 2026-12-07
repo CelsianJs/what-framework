@@ -61,7 +61,3 @@ export { SVG_TAG as _svgOnlyTag } from '../vnode-renderer.js';
 export { isVNode } from '../vnode-renderer.js';
 export { _symbolChild, _errorSource } from '../reactive.js';
 export { __readHydrationData, __resetHydrationData, _assignOwnerPath, _ownerCounter, _currentOwnerPath, _actionStateKey, _actionKeySalt, _currentRowPath, _enterRow, _installRowKeys, _leaveRow, _renderSalt, _tracksRows, _errorFromRecord } from '../hydration-data.js';
-
-// Tooling and static file servers in sibling packages.
-export { containsJsxInBody as _containsJsxInBody, containsJsx as _containsJsx, hasNode as _hasSyntaxNode, commentEnd as _commentEnd } from '../syntax.js';
-export { assetMediaType as _assetMediaType } from '../mime.js';

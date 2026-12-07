@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
 import { pipeline } from 'node:stream';
 import { brotliCompress, constants as zlib, gzip } from 'node:zlib';
-import { _assetMediaType as assetMediaType } from 'what-core/internal';
+import { assetMediaType } from './mime.js';
 
 const COMPRESSIBLE = /^(?:text\/|application\/(?:json|manifest\+json|xml)|image\/svg\+xml)/;
 // Below this a compressed body saves less than its headers cost.

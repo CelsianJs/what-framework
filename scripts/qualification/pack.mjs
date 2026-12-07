@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -6,10 +7,12 @@ export const repo = fileURLToPath(new URL('../../', import.meta.url));
 
 export function packPackages(tarDir, names) {
   return Object.fromEntries(names.map(name => {
+    const dir = resolve(repo, 'packages', name);
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     const output = execFileSync('npm', [
-      'pack', resolve(repo, 'packages', name), '--pack-destination', tarDir, '--ignore-scripts', '--silent',
+      'pack', dir, '--pack-destination', tarDir, '--ignore-scripts', '--silent',
     ], { encoding: 'utf8', timeout: 30000 });
-    return [name === 'what' ? 'what-framework' : 'what-' + name, 'file:' + join(tarDir, output.trim())];
+    return [manifest.name, 'file:' + join(tarDir, output.trim())];
   }));
 }
 

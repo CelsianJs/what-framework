@@ -23,7 +23,7 @@
  * imported from what-framework or what-core.
  */
 
-import { _containsJsx as containsJsx, _hasSyntaxNode as hasNode } from 'what-core/internal';
+import { containsJsx, hasNode } from './syntax.js';
 import { whatImport } from './what-state.js';
 
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
