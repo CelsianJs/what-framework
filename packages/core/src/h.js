@@ -5,45 +5,39 @@
 // h(Component, props, ...children) -> VNode
 // VNode: { tag, props, children, key }, branded (vnode-renderer.js)
 
-import { createDOM, _setVNodeProp, _isUnsafeAttr } from './dom.js';
 import { _vnodeRows, _isSvgParent } from './render-dom.js';
-import { VNode } from './vnode-renderer.js';
+import { createDOM, _setVNodeProp, _isUnsafeAttr } from './dom.js';
 import { installVNodeRuntime } from './vnode-adoption.js';
+import { VNode } from './vnode-renderer.js';
 import { _symbolChild, __DEV__ } from './reactive.js';
 import { isServerRender } from './server-context.js';
+import { VOID_ELEMENTS } from './markup-rules.js';
 
-// Every vnode is made by h, _jsxVNode or _vnode, and defining each of them
-// installs the renderer for vnodes and the keyed rows for keyed vnode lists
-// (see vnode-renderer.js). The definitions are marked pure, so a bundler drops
-// a producer nothing uses together with its install, from the source and from
-// the single-chunk dist alike: a program that makes no vnode never contains
-// createDOM.
+// Keep the renderer callbacks shared across producers. As these modules
+// evaluate in a cycle, the callbacks read renderer imports when called. This
+// also works when Vite SSR assigns exports in order of evaluation.
+/** @type {Parameters<typeof installVNodeRuntime>} */
+const vnodeRuntime = [
+  function renderVNode(vnode, parent, isSvg, inParent, mounting) {
+    if (__DEV__ && mounting) {
+      return createDOM(vnode, parent, isSvg || (inParent === 1 && _isSvgParent(parent)), renderVNode);
+    }
+    return createDOM(vnode, parent, isSvg || (inParent === 1 && _isSvgParent(parent)));
+  },
+  (value, rows, isSvg, scope, end, adopted) => _vnodeRows(value, rows, isSvg, scope, end, adopted),
+  (el, key, value, isSvg) => _setVNodeProp(el, key, value, isSvg),
+  (key, value) => _isUnsafeAttr(key, value),
+];
+
+// Each pure producer definition owns an install, so a bundle without vnode
+// producers can drop all the native renderer code.
 /**
  * @template T
  * @param {T} produce
  * @returns {T}
  */
 function vnodeProducer(produce) {
-  // Closures over the imports, read when a vnode renders, not the bindings as
-  // they are now: this module evaluates inside an import cycle (dom.js and
-  // render.js import each other), and a transform that defines a module's
-  // exports where they are written rather than hoisting them (Vite 5's SSR
-  // transform, which Vitest 2 runs what-core's source through when it inlines
-  // it: a linked or monorepo copy) has not defined createDOM or _vnodeRows yet.
-  // Installed as they are, they would stay undefined and every vnode would
-  // throw "vnodeRows is not a function".
-  installVNodeRuntime(
-    // A vnode rendered as a value of a parent inherits its SVG namespace.
-    function renderVNode(vnode, parent, isSvg, inParent, mounting) {
-      if (__DEV__ && mounting) {
-        return createDOM(vnode, parent, isSvg || (inParent === 1 && _isSvgParent(parent)), renderVNode);
-      }
-      return createDOM(vnode, parent, isSvg || (inParent === 1 && _isSvgParent(parent)));
-    },
-    (value, rows, isSvg, scope, end, adopted) => _vnodeRows(value, rows, isSvg, scope, end, adopted),
-    (el, key, value, isSvg) => _setVNodeProp(el, key, value, isSvg),
-    (key, value) => _isUnsafeAttr(key, value),
-  );
+  installVNodeRuntime(...vnodeRuntime);
   return produce;
 }
 
@@ -83,30 +77,20 @@ export const h = /* @__PURE__ */ vnodeProducer(function h(tag, props) {
   // takes nothing (`() => doc().id`), both read where the vnode is placed
   // (render.js _signalKeyed); one that takes an argument is a prop:
   // <For key={(item) => item.id}>.
-  const keyed = props.key !== undefined && (typeof props.key !== 'function' || props.key._signal === true || props.key.length === 0);
-  const key = keyed ? props.key ?? null : null;
-
-  // Strip key from the props passed to the component/element. A rest copy
-  // rather than copy-then-delete: `delete` drops the object into dictionary
-  // mode, and every later read of it pays for that.
-  if (keyed) {
-    const { key: _key, ...rest } = props;
-    props = rest;
+  if (props.key === undefined || (typeof props.key === 'function' && props.key._signal !== true && props.key.length !== 0)) {
+    return new VNode(tag, props, flat, null);
   }
 
-  return new VNode(tag, props, flat, key);
+  const key = props.key ?? null;
+  // Strip key while copying the other own enumerable props.
+  const { key: _key, ...rest } = props;
+  return new VNode(tag, rest, flat, key);
 });
 
 // The automatic JSX runtime's vnode: `props` is already a fresh object without
 // `key` or `children`, so h()'s copy is skipped. Children flatten as in h().
 export const _jsxVNode = /* @__PURE__ */ vnodeProducer(function _jsxVNode(tag, props, children, key) {
-  let flat;
-  if (children === undefined) flat = EMPTY_ARR;
-  else if (Array.isArray(children)) {
-    flat = [];
-    _flattenInto(children, flat);
-  } else flat = _flattenSingle(children);
-  return new VNode(tag, props, flat, key);
+  return new VNode(tag, props, _flattenSingle(children), key);
 });
 
 // A vnode whose children are already a normalized array. ErrorBoundary,
@@ -139,17 +123,9 @@ export const Fragment = /* @__PURE__ */ lowered(function Fragment({ children }) 
 
 // Fast path for single child (most common case)
 function _flattenSingle(child) {
-  if (child == null || typeof child === 'boolean' || typeof child === 'symbol') {
-    if (__DEV__ && typeof child === 'symbol') symbolChild(child);
-    return EMPTY_ARR;
-  }
-  if (Array.isArray(child)) {
-    const out = [];
-    _flattenInto(child, out);
-    return out;
-  }
-  const type = typeof child;
-  return [type === 'object' || type === 'function' ? child : String(child)];
+  if (typeof child === 'string') return [child];
+
+  return _flattenInto(child, []) || EMPTY_ARR;
 }
 
 // Development: a Symbol child h() drops (ERR_SYMBOL_CHILD).
@@ -157,7 +133,8 @@ function symbolChild(child) {
   _symbolChild(child, isServerRender() ? 'server' : 'client');
 }
 
-// Flatten a child (or array of children) into the output array
+// Return the output even for an empty array, so an explicit array child
+// has its own mutable children. An ignored scalar leaves the output alone.
 function _flattenInto(child, out) {
   if (child == null || typeof child === 'boolean' || typeof child === 'symbol') {
     if (__DEV__ && typeof child === 'symbol') symbolChild(child);
@@ -167,10 +144,11 @@ function _flattenInto(child, out) {
     for (let i = 0; i < child.length; i++) {
       _flattenInto(child[i], out);
     }
-    return;
+  } else {
+    const type = typeof child;
+    out.push(type === 'object' || type === 'function' ? child : String(child));
   }
-  const type = typeof child;
-  out.push(type === 'object' || type === 'function' ? child : String(child));
+  return out;
 }
 
 // JSX-like tagged template alternative (no build step needed):
@@ -185,7 +163,6 @@ function _flattenInto(child, out) {
 // and a `<!-- comment -->` are dropped, and void elements (`<br>`, `<input>`)
 // take no children.
 
-const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const PLACEHOLDER = /^\x00(\d+)\x00/;
 const OPEN_TAG = /^<(?:([a-zA-Z][\w:.-]*)|\x00(\d+)\x00)/;
 const ATTR_NAME = /^[a-zA-Z_@:][\w:.-]*/;
@@ -291,7 +268,7 @@ function parseElement(src, start, values) {
   }
 
   const children = [];
-  if (!selfClosed && !(typeof tag === 'string' && VOID_TAGS.has(tag.toLowerCase()))) {
+  if (!selfClosed && !(typeof tag === 'string' && VOID_ELEMENTS.has(tag.toLowerCase()))) {
     i = parseChildren(src, i, values, children, false);
   }
   return {

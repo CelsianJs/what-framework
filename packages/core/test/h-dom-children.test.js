@@ -5,7 +5,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { h } from '../src/h.js';
+import { h, _jsxVNode } from '../src/h.js';
 
 describe('h() child handling', () => {
   it('preserves a DOM node child as-is (single-child path)', () => {
@@ -31,6 +31,20 @@ describe('h() child handling', () => {
     assert.equal(vnode.children.length, 2);
     assert.strictEqual(vnode.children[0], a);
     assert.equal(vnode.children[1], 'literal');
+  });
+
+  it('keeps an empty array child independent after its proxy revokes during traversal', () => {
+    for (const make of [child => h('div', null, child), child => _jsxVNode('div', {}, child, null)]) {
+      const { proxy, revoke } = Proxy.revocable([], {
+        get(target, prop) {
+          if (prop === 'length') revoke();
+          return target[prop];
+        },
+      });
+      const { children } = make(proxy);
+      assert.deepEqual(children, []);
+      assert.notStrictEqual(children, make(undefined).children);
+    }
   });
 
   it('keeps a plain object child as it is; renderers write it as text', async () => {
