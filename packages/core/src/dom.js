@@ -777,6 +777,8 @@ function createElementFromVNode(vnode, isSvg) {
  * when `key` is not a field prop of `el`.
  */
 export function _setFieldProp(el, key, value) {
+  // "value" is the shortest prop handled here.
+  if (key.length < 5) return false;
   const tag = el.tagName;
   if (tag === 'OPTION' || tag === 'SELECT') {
     if (selects !== null) return selects(el, tag, key, value);

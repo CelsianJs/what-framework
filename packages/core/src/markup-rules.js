@@ -154,7 +154,7 @@ export function isAriaAttr(name) {
 }
 
 export function isEnumeratedAttr(name) {
-  return isAriaAttr(name) || name.startsWith('data-') || /^(draggable|spellcheck|contenteditable)$/i.test(name);
+  return name.length >= 4 && (isAriaAttr(name) || name.startsWith('data-') || /^(draggable|spellcheck|contenteditable)$/i.test(name));
 }
 
 export const VOID_ELEMENTS = /* @__PURE__ */ new Set([
