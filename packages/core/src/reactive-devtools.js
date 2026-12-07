@@ -121,7 +121,9 @@ export function devSignal(sig, node, debugName, locate) {
   devMarkState(where);
   if (where !== null && typeof WeakRef !== 'undefined') node.devOwnerRef = new WeakRef(where);
   if (debugName) sig._debugName = debugName;
-  if (devLocation(debugName) === null) sig._devLoc = locate ? devLocation(_devCallSite('', engine.signal, 'signals')) : null;
+  if (devLocation(debugName) === null) {
+    sig._devLoc = locate && devWatched('signals') ? _devStackLoc(engine.signal) : null;
+  }
   devCreated('signals', sig);
 }
 
@@ -209,10 +211,19 @@ export function _devStackLoc(primitive) {
     return null;
   }
   if (typeof stack !== 'string') return null;
-  const frames = stack.split('\n');
-  const caller = capture ? frames[1] : frames[frames.findIndex((line) => line.startsWith(primitive.name + '@')) + 1];
+  let caller;
+  if (capture) {
+    const first = stack.indexOf('\n');
+    if (first === -1) return null;
+    const next = stack.indexOf('\n', first + 1);
+    caller = next === -1 ? stack.slice(first + 1) : stack.slice(first + 1, next);
+  } else {
+    const frames = stack.split('\n');
+    caller = frames[frames.findIndex((line) => line.startsWith(primitive.name + '@')) + 1];
+  }
   const loc = caller?.trim().match(/(?:^at (?:.*? \()?|@)((?:https?:|file:|\/).+?:\d+:\d+)\)?$/)?.[1];
   if (!loc || /\/(?:node_modules|packages\/(?:core|router|server)\/src)\//.test(loc)) return null;
+  if (!loc.startsWith('http')) return loc;
   const [, file, pos] = /** @type {RegExpMatchArray} */ (loc.match(/^(.*?)(:\d+:\d+)$/));
   const page = file.match(/^https?:\/\/[^/]+\/([^?#]*)/);
   if (page === null) return loc;

@@ -435,7 +435,8 @@ function classComponent(ClassComp) {
 // disposes the owner it was created under (a region's run, a list row, a
 // boundary's arm, a mount root) disposes all of it.
 
-export function _renderComponent(Component, props, endChildrenPass, isSvg, devLoc) {
+/** @param {string} [devLoc] @param {boolean} [mounting] */
+export function _renderComponent(Component, props, endChildrenPass, isSvg, devLoc, mounting) {
   if (__DEV__ && hotRecordOf !== null) {
     const record = hotOf(Component);
     if (record !== undefined) return hotInstance(record, props, endChildrenPass, isSvg, devLoc);
@@ -465,7 +466,21 @@ export function _renderComponent(Component, props, endChildrenPass, isSvg, devLo
     // to carry them (a hydrated component has none either). Anything else (a
     // fragment, an array, a region, a list, text, nothing) is bracketed.
     if (result != null && result.nodeType === 1 && result._owner === undefined) out = first = result;
-    else first = (out = _runOwned(owner, bracketOutput, result, isSvg)).firstChild;
+    else if (__DEV__ && mounting && isPlainElementVNode(result) && vnodeRenderer !== null) {
+      // Development mount can insert an ordinary element and its markers
+      // without staging them first. Production keeps one fragment path to
+      // fit the runtime bundle budget.
+      const start = document.createComment('c:start');
+      const element = _runOwned(owner, vnodeRenderer, result, null, isSvg);
+      if (element?.nodeType === 1 && element.parentNode === null) {
+        first = start;
+        out = [start, element, document.createComment('c:end')];
+      } else {
+        // A ref may have inserted the element already. Preserve the regular
+        // staging move without building the element or calling its ref again.
+        first = (out = _runOwned(owner, bracketOutput, element, isSvg)).firstChild;
+      }
+    } else first = (out = _runOwned(owner, bracketOutput, result, isSvg)).firstChild;
   } catch (error) {
     _disposeOwner(owner);
     // Its markers with nothing between them: a component that suspended is
@@ -525,6 +540,14 @@ function adoptIn(node) {
   // owner (a module-scope `const side = <Side />`). A start comment holds
   // nothing.
   for (let c = node.firstChild; c !== null && detached > 0; c = c.nextSibling) adoptIn(c);
+}
+
+// The ordinary vnode path does not need a parent to create a native element.
+// Special vnode renderers and signal keys still use the usual bracket path.
+function isPlainElementVNode(value) {
+  if (!isVNode(value) || typeof value.key === 'function') return false;
+  const tag = value.tag;
+  return typeof tag === 'string' && tag !== '__errorBoundary' && tag !== '__portal' && tag !== '__suspense';
 }
 
 // A component's output between its markers, in a fragment. Comment boundaries
@@ -2017,7 +2040,10 @@ function valuesToNodes(value, parent, out, isSvg, mounting = false) {
   // that copy's renderer (vnode-renderer.js, `_$r`): anything else is text.
   // Development still explains a vnode that reaches a copy with neither.
   const render = vnodeRenderer !== null ? vnodeRenderer : value._$r;
-  if (typeof render === 'function') return valuesToNodes(render(value, parent, isSvg, 1), parent, out, isSvg, mounting);
+  if (typeof render === 'function') {
+    const node = __DEV__ && mounting ? render(value, parent, isSvg, 1, true) : render(value, parent, isSvg, 1);
+    return valuesToNodes(node, parent, out, isSvg, mounting);
+  }
   if (__DEV__ && isVNode(value)) throw vnodeRuntimeMissing('A vnode');
 
   out.push(document.createTextNode(String(value)));

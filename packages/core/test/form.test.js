@@ -1,10 +1,44 @@
 // Tests for What Framework - Form Utilities
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { __devtools, __ownerOf, __setDevToolsHooks, createRoot, getOwner } from '../src/reactive.js';
 
 const { useForm, useField, rules, simpleResolver, ErrorMessage } = await import('../src/form.js');
 
 describe('form utilities', () => {
+  it('keeps lazy state with the form owner when first read from another root', () => {
+    const owners = [];
+    const previousHooks = __devtools;
+    __setDevToolsHooks({ onSignalCreate: (sig) => owners.push(__ownerOf(sig)) });
+
+    function checkForm(owner) {
+      const form = useForm();
+      createRoot((dispose) => {
+        try {
+          const start = owners.length;
+          assert.equal(form.formState.isSubmitting(), false);
+          assert.deepEqual(form.formState.values, {});
+          assert.deepEqual(owners.slice(start), [owner, owner]);
+        } finally {
+          dispose();
+        }
+      });
+    }
+
+    try {
+      checkForm(null);
+      createRoot((dispose) => {
+        try {
+          checkForm(getOwner());
+        } finally {
+          dispose();
+        }
+      });
+    } finally {
+      __setDevToolsHooks(previousHooks);
+    }
+  });
+
   describe('rules', () => {
     describe('required', () => {
       const validate = rules.required();

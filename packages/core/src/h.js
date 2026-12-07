@@ -33,10 +33,11 @@ function vnodeProducer(produce) {
   // Installed as they are, they would stay undefined and every vnode would
   // throw "vnodeRows is not a function".
   installVNodeRuntime(
-    // `inParent` 1: a vnode rendered as a value of `parent` (render.js
-    // valuesToNodes) is SVG in an SVG element, which only this renderer asks,
-    // so a program that makes no vnode does not carry the question.
-    (vnode, parent, isSvg, inParent) => createDOM(vnode, parent, isSvg || (inParent === 1 && _isSvgParent(parent))),
+    // A vnode rendered as a value of a parent inherits its SVG namespace.
+    (vnode, parent, isSvg, inParent, mounting) => {
+      const svg = isSvg || (inParent === 1 && _isSvgParent(parent));
+      return __DEV__ ? createDOM(vnode, parent, svg, mounting) : createDOM(vnode, parent, svg);
+    },
     (value, rows, isSvg, scope, end, adopted) => _vnodeRows(value, rows, isSvg, scope, end, adopted),
     (el, key, value, isSvg) => _setVNodeProp(el, key, value, isSvg),
     (key, value) => _isUnsafeAttr(key, value),

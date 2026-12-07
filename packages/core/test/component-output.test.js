@@ -13,7 +13,7 @@ import { loadCompiled } from '../../../test-utils/load-compiled.js';
 const { document, cleanup } = installDOM();
 after(cleanup);
 
-const { h, mount, flushSync } = await import('what-framework');
+const { h, mount, flushSync, onCleanup, onMount } = await import('what-framework');
 const { __ownerOf, __ownerPath } = await import('what-core/internal');
 
 const mod = await loadCompiled(`
@@ -127,6 +127,44 @@ test('in development the element answers for its component, the innermost when s
   assert.equal(__ownerOf(inner.firstChild).Component.name, 'Inner', 'and so does what it holds');
   assert.deepEqual([...__ownerPath(inner)].slice(-3), ['<Nested>', '<Outer>', '<Inner>']);
   assert.equal(__ownerOf(el.querySelector('section')).Component.name, 'Nested');
+  stop();
+});
+
+test('mount keeps a handwritten component’s markers, element identity and lifecycle', () => {
+  const el = host();
+  const log = [];
+  let element;
+  function App() {
+    onMount(() => log.push(element.parentNode));
+    onCleanup(() => log.push('cleanup'));
+    return h('main', { ref: (node) => { if (node) element = node; } }, 'app');
+  }
+
+  const stop = mount(h(App), el);
+  flushSync();
+  assert.deepEqual([...el.childNodes], [el.firstChild, element, el.lastChild]);
+  assert.deepEqual(comments(el), ['c:start', 'c:end']);
+  assert.equal(__ownerOf(el.firstChild).Component, App);
+  assert.deepEqual(log, [el]);
+  stop();
+  assert.equal(el.firstChild, null);
+  assert.deepEqual(log, [el, 'cleanup']);
+});
+
+test('mount reports a native element build failure and releases prior component work', () => {
+  const el = host();
+  const error = new Error('ref failed');
+  const log = [];
+  function App() {
+    onCleanup(() => log.push('cleanup'));
+    return h('main', { ref: () => { throw error; } });
+  }
+
+  assert.throws(() => mount(h(App), el), (thrown) => thrown === error);
+  assert.equal(el.firstChild, null);
+  assert.deepEqual(log, ['cleanup']);
+  const stop = mount(h('main', null, 'retry'), el);
+  assert.equal(el.textContent, 'retry');
   stop();
 });
 

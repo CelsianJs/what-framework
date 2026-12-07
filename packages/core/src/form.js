@@ -1,7 +1,7 @@
 // What Framework - Form Utilities
 // Controlled inputs, validation, and form state management
 
-import { getOwner, runWithOwner, _internalSignal as signal, computed, batch, effect, onCleanup, untrack, __DEV__ } from './reactive.js';
+import { getOwner, runWithOwner, _detached, _internalSignal as signal, computed, batch, effect, onCleanup, untrack, __DEV__ } from './reactive.js';
 import { getCurrentComponent, _isEventProp, _markProps } from './dom.js';
 import { h } from './h.js';
 import { applyRef } from './render-dom.js';
@@ -157,6 +157,10 @@ export function useForm(options = {}) {
   return hookStable(createFormController, options);
 }
 
+function detachedStateSignal(initial) {
+  return _detached(() => signal(initial));
+}
+
 function createFormController(options = {}) {
   const {
     mode = 'onSubmit', // 'onSubmit' | 'onChange' | 'onBlur'
@@ -206,7 +210,7 @@ function createFormController(options = {}) {
   const owner = __DEV__ ? getOwner() : null;
   const stateSignal = __DEV__ && owner !== null
     ? (initial) => runWithOwner(owner, () => signal(initial))
-    : signal;
+    : __DEV__ ? detachedStateSignal : signal;
   // Counts the field and touched signals made and forgotten so far. A reader
   // of the whole form (values, watch(), dirtyFields, touched) reads it, so
   // one that ran before a field existed (a summary rendered above the

@@ -17,10 +17,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 // `ONCLICK` fall through to setAttribute, where the browser honours it as a live
 // inline handler. Shared by dom.js and render.js so the two cannot diverge.
 export function _isEventProp(key) {
-  if (key.length <= 2) return false;
-  const a = key.charCodeAt(0);
-  const b = key.charCodeAt(1);
-  return (a === 111 || a === 79) && (b === 110 || b === 78);
+  // Setting bit 5 folds the ASCII uppercase and lowercase pairs.
+  return key.length > 2 && (key.charCodeAt(0) | 32) === 111 && (key.charCodeAt(1) | 32) === 110;
 }
 
 // Returns true when the attribute must not be applied. Both the h()/html`` path
@@ -168,7 +166,8 @@ export function _trackRoot(container, dispose) {
 
 // --- Create DOM from VNode ---
 
-export function createDOM(vnode, parent, isSvg) {
+/** @param {boolean} [isSvg] @param {boolean} [mounting] */
+export function createDOM(vnode, parent, isSvg, mounting) {
   // Null/false/true → placeholder comment (preserves child indices for reconciliation)
   if (vnode == null || typeof vnode === 'boolean' || typeof vnode === 'symbol') {
     if (__DEV__ && typeof vnode === 'symbol') _symbolChild(vnode, 'client');
@@ -214,7 +213,7 @@ export function createDOM(vnode, parent, isSvg) {
 
   // VNode with component tag — component runs ONCE
   if (typeof vnode.tag === 'function') {
-    return createComponent(vnode, isSvg);
+    return __DEV__ ? createComponent(vnode, isSvg, mounting) : createComponent(vnode, isSvg);
   }
 
   // VNode with special tags. A boundary's or a portal's vnode carries its
@@ -630,7 +629,8 @@ export function _installVNodeLazyProps() {
   vnodeLazyProps = _installLazyChildren;
 }
 
-function createComponent(vnode, isSvg) {
+/** @param {boolean} [mounting] */
+function createComponent(vnode, isSvg, mounting) {
   const { props, children } = vnode;
   const Component = _toFunctionComponent(vnode.tag);
 
@@ -639,7 +639,7 @@ function createComponent(vnode, isSvg) {
   const lazyChildren = props && props._$lazyChildren;
   const slots = props && props._$slots;
   const endChildrenPass = lazyChildren || slots ? vnodeLazyProps(Component, mergedProps, lazyChildren, slots) : null;
-  if (__DEV__ && vnode._loc) return _renderComponent(Component, mergedProps, endChildrenPass, isSvg, vnode._loc);
+  if (__DEV__) return _renderComponent(Component, mergedProps, endChildrenPass, isSvg, vnode._loc, mounting);
   return _renderComponent(Component, mergedProps, endChildrenPass, isSvg);
 }
 
