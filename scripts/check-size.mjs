@@ -657,7 +657,7 @@ const allExports = ['', ...['a11y', 'ui', 'motion', 'dom', 'form', 'data'].map((
   .map((sub) => `export * from 'what-core${sub}';`).join('\n');
 const developmentBundle = Buffer.from(await esbuildBundle('all-exports-dev', { source: allExports, loader: 'js', conditions: ['development'] })).toString();
 const coreDist = join(repoRoot, 'packages/core/dist');
-const distFiles = Object.fromEntries(readdirSync(coreDist)
+const distFiles = Object.fromEntries(readdirSync(coreDist, { recursive: true })
   .filter((f) => f.endsWith('.min.js'))
   .map((f) => [`packages/core/dist/${f}`, readFileSync(join(coreDist, f))]));
 
