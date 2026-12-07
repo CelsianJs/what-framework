@@ -13,7 +13,8 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
+import { connect } from 'node:net';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
@@ -101,7 +102,7 @@ test('fullstack scaffold server: /src/ allowlist, no-JS form, real 404s, ISR', a
     });
 
     await t.test('the first line names the mode, and a target that is not a path is refused without ending the server', async () => {
-      assert.match(child.logs, /http:\/\/localhost:\d+ \(development; NODE_ENV=production serves the production build\)/);
+      assert.match(child.logs, /http:\/\/127\.0\.0\.1:\d+ \(development; NODE_ENV=production serves the production build\)/);
       const net = await import('node:net');
       const send = (target) => new Promise((resolve) => {
         const socket = net.connect(PORT, '127.0.0.1');
@@ -294,7 +295,7 @@ test('fullstack scaffold production server starts from a path containing spaces'
     assert.equal(big.headers.get('content-encoding'), 'br');
     assert.equal(big.headers.get('vary'), 'Accept-Encoding');
     assert.equal(child.exitCode, null, `server exited in path with spaces:\n${child.logs}`);
-    assert.match(child.logs, /http:\/\/localhost:\d+ \(production\)/, 'the first line names the mode');
+    assert.match(child.logs, /http:\/\/(\[::\]|0\.0\.0\.0):\d+ \(production\)/, 'the first line names the bound address and the mode');
     // Of each package, the build the map names only: what-core's buildless
     // tier, the others' production files. No development build, no map, and
     // no per-module file of what-core (a second copy of it beside the tier).
@@ -395,6 +396,92 @@ test('fullstack scaffold production server: the page loads no server-only module
   } finally {
     child.kill('SIGTERM');
     await new Promise((r) => { child.on('exit', r); setTimeout(r, 2000); });
+    await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+// A port a client can open on \`host\`: true when something listens there.
+function reachable(host, port) {
+  return new Promise((done) => {
+    const socket = connect(port, host);
+    socket.once('connect', () => { socket.destroy(); done(true); });
+    socket.once('error', () => done(false));
+  });
+}
+
+async function stopChild(child) {
+  child.kill('SIGTERM');
+  await new Promise((r) => { if (child.exitCode !== null) r(); child.on('exit', r); setTimeout(r, 2000); });
+}
+
+// Development listens on loopback only, so the dev build, the devtools bridge
+// and the per-run revalidate secret are not on the network; production listens
+// on every interface, so a container's published port reaches it. HOST picks
+// another address. The first line prints the address the server bound.
+test('fullstack scaffold server: loopback in development, every interface in production, HOST, bound address printed', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'create-what-host-'));
+  const lan = Object.values(networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
+  try {
+    const dev = await scaffoldAndBoot(workDir, { name: 'host-dev', port: PORT + 5, env: { HOST: '' } });
+    try {
+      assert.match(dev.child.logs, new RegExp(`http://127\\.0\\.0\\.1:${PORT + 5} \\(development`), dev.child.logs);
+      assert.equal(await reachable('127.0.0.1', PORT + 5), true);
+      if (lan) assert.equal(await reachable(lan.address, PORT + 5), false, `development must not listen on ${lan.address}`);
+      // The dev server makes up a revalidate secret and never prints it.
+      assert.match(dev.child.logs, /WHAT_REVALIDATE_SECRET is not set/);
+      assert.doesNotMatch(dev.child.logs, /[0-9a-f]{32}/, 'no generated secret in the log');
+    } finally {
+      await stopChild(dev.child);
+    }
+
+    const prod = await scaffoldAndBoot(workDir, { name: 'host-prod', port: PORT + 6, env: { NODE_ENV: 'production', HOST: '', WHAT_REVALIDATE_SECRET: 's' } });
+    try {
+      assert.match(prod.child.logs, new RegExp(`http://(\\[::\\]|0\\.0\\.0\\.0):${PORT + 6} \\(production\\)`), prod.child.logs);
+      if (lan) assert.equal(await reachable(lan.address, PORT + 6), true, `production listens on ${lan.address}`);
+    } finally {
+      await stopChild(prod.child);
+    }
+
+    const chosen = await scaffoldAndBoot(workDir, { name: 'host-env', port: PORT + 7, env: { NODE_ENV: 'production', HOST: '127.0.0.1', WHAT_REVALIDATE_SECRET: 's' } });
+    try {
+      assert.match(chosen.child.logs, new RegExp(`http://127\\.0\\.0\\.1:${PORT + 7} \\(production\\)`), chosen.child.logs);
+      if (lan) assert.equal(await reachable(lan.address, PORT + 7), false, 'HOST=127.0.0.1 keeps it off the network');
+    } finally {
+      await stopChild(chosen.child);
+    }
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+// A request that never finishes (a client that sent half its body) must not
+// keep the process alive after SIGTERM: past SHUTDOWN_TIMEOUT_MS the server
+// closes it and exits, inside a container runtime's kill grace period.
+test('fullstack scaffold server: SIGTERM closes a request still open at SHUTDOWN_TIMEOUT_MS and exits', { timeout: 60_000 }, async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'create-what-shutdown-'));
+  const port = PORT + 8;
+  const { child } = await scaffoldAndBoot(workDir, {
+    name: 'shutdown-app', port,
+    env: { NODE_ENV: 'production', WHAT_REVALIDATE_SECRET: 's', SHUTDOWN_TIMEOUT_MS: '300' },
+  });
+  const socket = connect(port, '127.0.0.1');
+  socket.on('error', () => {});
+  try {
+    await new Promise((r) => socket.once('connect', r));
+    socket.write('POST /__what_action HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\nContent-Length: 100\r\n\r\nabc');
+    await new Promise((r) => setTimeout(r, 200));
+    const started = Date.now();
+    child.kill('SIGTERM');
+    const exit = await Promise.race([
+      new Promise((r) => { if (child.exitCode !== null) r(child.exitCode); child.once('exit', (code) => r(code)); }),
+      new Promise((r) => setTimeout(() => r('running'), 4000)),
+    ]);
+    assert.notEqual(exit, 'running', `server.js still running 4 s after SIGTERM with a 300 ms deadline:\n${child.logs}`);
+    assert.equal(exit, 0, child.logs);
+    assert.ok(Date.now() - started >= 250, 'the open request got its deadline first');
+  } finally {
+    socket.destroy();
+    child.kill('SIGKILL');
     await rm(workDir, { recursive: true, force: true });
   }
 });

@@ -6,6 +6,17 @@ All notable changes to What Framework will be documented in this file.
 
 ### Fixed
 
+- The full-stack scaffold's `server.js` exits after SIGTERM or SIGINT even
+  with a request still open: it gives open requests `SHUTDOWN_TIMEOUT_MS`
+  (default 5000) to finish, then closes them. Before, one unfinished request
+  kept the process running until the runtime killed it. A second signal exits
+  at once, and a `scheduler.stop()` that throws is logged instead of ignored.
+- The full-stack scaffold's `server.js` listens on `127.0.0.1` in development
+  instead of every interface, and prints the address it bound instead of
+  `localhost`. Production still listens on every interface. `HOST` picks
+  another address. The development server no longer prints the revalidate
+  secret it generates.
+
 - `createServer()` takes `shutdownTimeout` (ms). SIGTERM or SIGINT then stops
   taking connections, closes the idle ones, and closes the requests still
   open at the deadline, so the process exits; before, the server handled the
