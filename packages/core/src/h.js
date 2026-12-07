@@ -34,9 +34,9 @@ function vnodeProducer(produce) {
   // throw "vnodeRows is not a function".
   installVNodeRuntime(
     // A vnode rendered as a value of a parent inherits its SVG namespace.
-    (vnode, parent, isSvg, inParent, mounting) => {
+    function renderVNode(vnode, parent, isSvg, inParent, mounting) {
       const svg = isSvg || (inParent === 1 && _isSvgParent(parent));
-      return __DEV__ ? createDOM(vnode, parent, svg, mounting) : createDOM(vnode, parent, svg);
+      return __DEV__ && mounting ? createDOM(vnode, parent, svg, renderVNode) : createDOM(vnode, parent, svg);
     },
     (value, rows, isSvg, scope, end, adopted) => _vnodeRows(value, rows, isSvg, scope, end, adopted),
     (el, key, value, isSvg) => _setVNodeProp(el, key, value, isSvg),

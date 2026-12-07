@@ -151,6 +151,27 @@ test('mount keeps a handwritten component’s markers, element identity and life
   assert.deepEqual(log, [el, 'cleanup']);
 });
 
+test('a custom element connects with both component markers in place', () => {
+  const el = host();
+  const seen = [];
+  const { HTMLElement, customElements, MutationObserver } = document.defaultView;
+  customElements.define('mounted-range-check', class extends HTMLElement {
+    connectedCallback() {
+      seen.push([this.previousSibling?.data, this.nextSibling?.data]);
+    }
+  });
+  const observer = new MutationObserver(() => {});
+  observer.observe(el, { childList: true });
+  const stop = mount(h(() => h('mounted-range-check')), el);
+  try {
+    assert.deepEqual(seen, [['c:start', 'c:end']]);
+    assert.deepEqual(observer.takeRecords().map((record) => [...record.addedNodes]), [[...el.childNodes]]);
+  } finally {
+    observer.disconnect();
+    stop();
+  }
+});
+
 test('mount reports a native element build failure and releases prior component work', () => {
   const el = host();
   const error = new Error('ref failed');

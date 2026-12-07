@@ -123,11 +123,26 @@ export function mount(node, container) {
   return createRoot((dispose) => {
     const unmount = _trackRoot(container, dispose);
     if (container.firstChild || container.nodeType !== 1) container.textContent = '';
-    const nodes = _valuesToNodes(node, container, [], false, true);
+    const collected = [];
+    const nodes = _valuesToNodes(node, container, collected, false, true);
     _adoptDetached(nodes);
-    for (let i = 0; i < nodes.length; i++) container.appendChild(nodes[i]);
+    if (__DEV__ && nodes !== collected) appendComponentRange(container, nodes);
+    else for (let i = 0; i < nodes.length; i++) container.appendChild(nodes[i]);
     return unmount;
   });
+}
+
+// Insert a mount-ready component range as one DOM operation so connection
+// callbacks and observers see its closing marker and element together.
+function appendComponentRange(container, nodes) {
+  const append = typeof window === 'undefined' ? undefined : window.Element?.prototype.append;
+  if (append && container.nodeType === 1) {
+    append.call(container, ...nodes);
+  } else {
+    const fragment = document.createDocumentFragment();
+    for (const node of nodes) fragment.appendChild(node);
+    container.appendChild(fragment);
+  }
 }
 
 // The element mount() or hydrate() (`fn`) renders into: `container`, or the
@@ -166,8 +181,8 @@ export function _trackRoot(container, dispose) {
 
 // --- Create DOM from VNode ---
 
-/** @param {boolean} [isSvg] @param {boolean} [mounting] */
-export function createDOM(vnode, parent, isSvg, mounting) {
+/** @param {boolean} [isSvg] @param {Function} [mountRenderer] */
+export function createDOM(vnode, parent, isSvg, mountRenderer) {
   // Null/false/true → placeholder comment (preserves child indices for reconciliation)
   if (vnode == null || typeof vnode === 'boolean' || typeof vnode === 'symbol') {
     if (__DEV__ && typeof vnode === 'symbol') _symbolChild(vnode, 'client');
@@ -213,7 +228,7 @@ export function createDOM(vnode, parent, isSvg, mounting) {
 
   // VNode with component tag — component runs ONCE
   if (typeof vnode.tag === 'function') {
-    return __DEV__ ? createComponent(vnode, isSvg, mounting) : createComponent(vnode, isSvg);
+    return __DEV__ ? createComponent(vnode, isSvg, mountRenderer) : createComponent(vnode, isSvg);
   }
 
   // VNode with special tags. A boundary's or a portal's vnode carries its
@@ -629,8 +644,8 @@ export function _installVNodeLazyProps() {
   vnodeLazyProps = _installLazyChildren;
 }
 
-/** @param {boolean} [mounting] */
-function createComponent(vnode, isSvg, mounting) {
+/** @param {Function} [mountRenderer] */
+function createComponent(vnode, isSvg, mountRenderer) {
   const { props, children } = vnode;
   const Component = _toFunctionComponent(vnode.tag);
 
@@ -639,7 +654,7 @@ function createComponent(vnode, isSvg, mounting) {
   const lazyChildren = props && props._$lazyChildren;
   const slots = props && props._$slots;
   const endChildrenPass = lazyChildren || slots ? vnodeLazyProps(Component, mergedProps, lazyChildren, slots) : null;
-  if (__DEV__) return _renderComponent(Component, mergedProps, endChildrenPass, isSvg, vnode._loc, mounting);
+  if (__DEV__) return _renderComponent(Component, mergedProps, endChildrenPass, isSvg, vnode._loc, mountRenderer);
   return _renderComponent(Component, mergedProps, endChildrenPass, isSvg);
 }
 
@@ -679,6 +694,14 @@ export function createPortalDOM(vnode, _parent) {
 
 // --- Create Element from VNode ---
 // For h()-based VNodes with string tags
+
+/** @internal Build an ordinary element vnode without a placement parent. */
+export function _createMountElement(vnode, isSvg) {
+  if (!isVNode(vnode) || typeof vnode.key === 'function') return null;
+  const tag = vnode.tag;
+  if (typeof tag !== 'string' || tag === '__errorBoundary' || tag === '__portal' || tag === '__suspense') return null;
+  return createElementFromVNode(vnode, isSvg);
+}
 
 function createElementFromVNode(vnode, isSvg) {
   const { tag, props, children } = vnode;

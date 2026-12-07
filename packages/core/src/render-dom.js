@@ -10,7 +10,7 @@
 import { _symbolChild, signal, effect, untrack, batch, createRoot, _provide, _contextOf, _itemScope, _runScope, _rowItem, _readRowItem, _propField, _setRowItem, _livesWithRow, _readAlone, _effectWhenNeeded, _tracking, _ownerRecord, _componentOwner, _holdUser, _releaseUser, _runOwned, _disposeOwner, _handleError, _handlePending, _isNotReady, _adoptOwner, _currentComponent, _isDisposed, HANDLED, _devAnchor, _devError, _devMounted, _devNewContent, _devHot, __ownerPath, memo, onCleanup, getOwner, runWithOwner, __DEV__, __devtools } from './reactive.js';
 import { isServerRender } from './server-context.js';
 import { __resetIdCounter } from './id.js';
-import { _trackRoot, _liveRegionNodes, _setFieldProp, _showControlled, _selectionKeeper, _changedFields, _restoreFields, _writableProp, _isUnsafeAttr, _isEventProp, _installLazyChildren, _place, _placeFlat, _takeFlat, _copyProps, _copyProp, _setOwnProp, _isLiveProp, _isOwnProps, _markProps, _ownProps, PROPS, _setOutsideRead, _mountTarget, _handleNavigationSignal, _controlFields, _selectsFor, _installVNodeLazyProps } from './dom.js';
+import { _createMountElement, _trackRoot, _liveRegionNodes, _setFieldProp, _showControlled, _selectionKeeper, _changedFields, _restoreFields, _writableProp, _isUnsafeAttr, _isEventProp, _installLazyChildren, _place, _placeFlat, _takeFlat, _copyProps, _copyProp, _setOwnProp, _isLiveProp, _isOwnProps, _markProps, _ownProps, PROPS, _setOutsideRead, _mountTarget, _handleNavigationSignal, _controlFields, _selectsFor, _installVNodeLazyProps } from './dom.js';
 import { isEnumeratedAttr, markupName, FIELD_PROPS, FIELD_TAGS, ATTRIBUTE_VALUE_TYPES } from './markup-rules.js';
 import { _onChange } from './dom.js';
 import { report, setNextBinding, recordObservation, _thrownMessage } from './diagnostics.js';
@@ -435,8 +435,8 @@ function classComponent(ClassComp) {
 // disposes the owner it was created under (a region's run, a list row, a
 // boundary's arm, a mount root) disposes all of it.
 
-/** @param {string} [devLoc] @param {boolean} [mounting] */
-export function _renderComponent(Component, props, endChildrenPass, isSvg, devLoc, mounting) {
+/** @param {string} [devLoc] @param {Function} [mountRenderer] */
+export function _renderComponent(Component, props, endChildrenPass, isSvg, devLoc, mountRenderer) {
   if (__DEV__ && hotRecordOf !== null) {
     const record = hotOf(Component);
     if (record !== undefined) return hotInstance(record, props, endChildrenPass, isSvg, devLoc);
@@ -466,21 +466,22 @@ export function _renderComponent(Component, props, endChildrenPass, isSvg, devLo
     // to carry them (a hydrated component has none either). Anything else (a
     // fragment, an array, a region, a list, text, nothing) is bracketed.
     if (result != null && result.nodeType === 1 && result._owner === undefined) out = first = result;
-    else if (__DEV__ && mounting && isPlainElementVNode(result) && vnodeRenderer !== null) {
-      // Development mount can insert an ordinary element and its markers
-      // without staging them first. Production keeps one fragment path to
-      // fit the runtime bundle budget.
-      const start = document.createComment('c:start');
-      const element = _runOwned(owner, vnodeRenderer, result, null, isSvg);
-      if (element?.nodeType === 1 && element.parentNode === null) {
-        first = start;
-        out = [start, element, document.createComment('c:end')];
+    else {
+      // Only the installed native vnode renderer can build the element
+      // without a staging fragment. Production keeps one fragment path.
+      const element = __DEV__ && mountRenderer === vnodeRenderer
+        ? _runOwned(owner, _createMountElement, result, isSvg)
+        : null;
+      if (__DEV__ && element !== null && element.parentNode === null
+          && (hotRecordOf === null || element._hotSlot === undefined)) {
+        first = document.createComment('c:start');
+        out = [first, element, document.createComment('c:end')];
       } else {
-        // A ref may have inserted the element already. Preserve the regular
-        // staging move without building the element or calling its ref again.
-        first = (out = _runOwned(owner, bracketOutput, element, isSvg)).firstChild;
+        // A ref may have already put the element in the DOM. Move it
+        // through the regular staging path without invoking the ref again.
+        first = (out = _runOwned(owner, bracketOutput, element ?? result, isSvg)).firstChild;
       }
-    } else first = (out = _runOwned(owner, bracketOutput, result, isSvg)).firstChild;
+    }
   } catch (error) {
     _disposeOwner(owner);
     // Its markers with nothing between them: a component that suspended is
@@ -540,14 +541,6 @@ function adoptIn(node) {
   // owner (a module-scope `const side = <Side />`). A start comment holds
   // nothing.
   for (let c = node.firstChild; c !== null && detached > 0; c = c.nextSibling) adoptIn(c);
-}
-
-// The ordinary vnode path does not need a parent to create a native element.
-// Special vnode renderers and signal keys still use the usual bracket path.
-function isPlainElementVNode(value) {
-  if (!isVNode(value) || typeof value.key === 'function') return false;
-  const tag = value.tag;
-  return typeof tag === 'string' && tag !== '__errorBoundary' && tag !== '__portal' && tag !== '__suspense';
 }
 
 // A component's output between its markers, in a fragment. Comment boundaries
@@ -2042,6 +2035,7 @@ function valuesToNodes(value, parent, out, isSvg, mounting = false) {
   const render = vnodeRenderer !== null ? vnodeRenderer : value._$r;
   if (typeof render === 'function') {
     const node = __DEV__ && mounting ? render(value, parent, isSvg, 1, true) : render(value, parent, isSvg, 1);
+    if (__DEV__ && mounting && Array.isArray(node)) return node;
     return valuesToNodes(node, parent, out, isSvg, mounting);
   }
   if (__DEV__ && isVNode(value)) throw vnodeRuntimeMissing('A vnode');
