@@ -1,12 +1,12 @@
 // What Framework - Form Utilities
 // Controlled inputs, validation, and form state management
 
-import { signal, computed, batch, effect, onCleanup, untrack, __DEV__ } from './reactive.js';
+import { getOwner, runWithOwner, _internalSignal as signal, computed, batch, effect, onCleanup, untrack, __DEV__ } from './reactive.js';
 import { getCurrentComponent, _isEventProp, _markProps } from './dom.js';
 import { h } from './h.js';
-import { applyRef } from './render.js';
+import { applyRef } from './render-dom.js';
 import { report } from './diagnostics.js';
-import { useId } from './a11y.js';
+import { useId } from './id.js';
 
 // --- Registration plumbing ---
 
@@ -137,18 +137,24 @@ function unsetIn(obj, segments) {
 
 const KEEP_DEFAULT = { keepDefaultValue: true };
 const formIds = /* @__PURE__ */ new WeakMap();
+const DIRTY = 0;
+const SUBMITTING = 1;
+const SUBMITTED = 2;
+const VALIDATING = 3;
+const SUBMIT_COUNT = 4;
 
 // One instance per call site of a component, made on its first run.
-function hookStable(make) {
+/** @param {any} [arg] */
+function hookStable(make, arg) {
   const ctx = getCurrentComponent();
-  if (!ctx) return make();
+  if (!ctx) return make(arg);
   if (ctx.hooks === null) ctx.hooks = [];
   const index = ctx.hookIndex++;
-  return ctx.hooks[index] ||= make();
+  return ctx.hooks[index] ||= make(arg);
 }
 
 export function useForm(options = {}) {
-  return hookStable(() => createFormController(options));
+  return hookStable(createFormController, options);
 }
 
 function createFormController(options = {}) {
@@ -195,14 +201,22 @@ function createFormController(options = {}) {
   const errorSignals = map();
   const touchedSignals = map();
   const errorsState = signal({});
+  // A deferred status signal still belongs to the form, even if a child
+  // first reads it. Keep that attribution for development tooling.
+  const owner = __DEV__ ? getOwner() : null;
+  const stateSignal = __DEV__ && owner !== null
+    ? (initial) => runWithOwner(owner, () => signal(initial))
+    : signal;
   // Counts the field and touched signals made and forgotten so far. A reader
   // of the whole form (values, watch(), dirtyFields, touched) reads it, so
   // one that ran before a field existed (a summary rendered above the
   // fields) runs again when the field comes into being and subscribes to it
   // then. Only what writes a field (register, setValue, a blur) makes one
   // known; a read of a field nothing wrote yet sees its default either way.
-  const fieldCount = signal(0);
-  const counted = () => fieldCount.set((n) => n + 1);
+  /** @type {ReturnType<typeof signal> | undefined} */
+  let fieldCount;
+  const trackFields = () => (fieldCount ||= stateSignal(0))();
+  const counted = () => fieldCount?.((n) => n + 1);
 
   const defaultOf = (key) => defaultAt(defaultValues, key) ?? '';
 
@@ -243,17 +257,15 @@ function createFormController(options = {}) {
     return touchedSignals[key];
   }
 
-  // Aggregate signals for bulk operations
-  const isDirty = signal(false);
-  const isSubmitting = signal(false);
-  const isSubmitted = signal(false);
-  const isValidating = signal(false);
-  const submitCount = signal(0);
+  // These independent signals are allocated the first time their state is used.
+  /** @type {ReturnType<typeof signal>[]} */
+  const status = [];
+  const state = (k) => status[k] ||= stateSignal(k === SUBMIT_COUNT ? 0 : false);
 
   // All current values as an object, nested by the fields' paths, read
   // tracked: a snapshot reads them through untrack().
   function getAllValues() {
-    fieldCount();
+    trackFields();
     let result = clone(defaultValues);
     ext?.v(result);
     for (const key in hidden) {
@@ -275,8 +287,8 @@ function createFormController(options = {}) {
 
   function setFieldError(key, error) {
     const nextError = error ?? null;
-    getErrorSignal(key).set(nextError);
-    errorsState.set((prev) => {
+    getErrorSignal(key)(nextError);
+    errorsState((prev) => {
       const prevError = prev[key];
       if (prevError === nextError) return prev;
       if (nextError == null) {
@@ -294,11 +306,11 @@ function createFormController(options = {}) {
     batch(() => {
       for (const key in errorSignals) {
         if (!Object.hasOwn(normalized, key)) {
-          errorSignals[key].set(null);
+          errorSignals[key](null);
         }
       }
       for (const key in normalized) {
-        getErrorSignal(key).set(normalized[key] ?? null);
+        getErrorSignal(key)(normalized[key] ?? null);
       }
       errorsState.set({ ...normalized });
     });
@@ -309,7 +321,7 @@ function createFormController(options = {}) {
 
   // The fields whose value is not their default, by name.
   const dirtyFields = computed(() => {
-    fieldCount();
+    trackFields();
     const out = {};
     for (const key in known) {
       if (fieldSignals[key]() === defaultOf(key)) continue;
@@ -346,7 +358,7 @@ function createFormController(options = {}) {
     const byKey = ext ? ext.s() : (errors) => ({ ...errors });
     if (fieldName) fieldRuns[key] = run;
     else formRun = run;
-    if (inFlight++ === 0) isValidating.set(true);
+    if (inFlight++ === 0) state(VALIDATING)(true);
     try {
       const result = await resolver(untrack(getAllValues), undefined, fieldName ? { names: [fieldName] } : {});
       const nextErrors = result?.errors || {};
@@ -368,7 +380,7 @@ function createFormController(options = {}) {
       }
       return Object.keys(nextErrors).length === 0;
     } finally {
-      if (--inFlight === 0) isValidating.set(false);
+      if (--inFlight === 0) status[VALIDATING]?.(false);
     }
   }
 
@@ -630,14 +642,14 @@ function createFormController(options = {}) {
   // is the one the form validates on (reValidateMode's once submitted).
   function validateOn(event, key) {
     const name = nameOf(key);
-    if (name != null && (mode === event || (isSubmitted.peek() && reValidateMode === event))) validate(name);
+    if (name != null && (mode === event || (status[SUBMITTED]?.peek() && reValidateMode === event))) validate(name);
   }
 
   // A field array's name takes new items, as its replace() gives them.
   function setKey(key, value, shouldDirty = true) {
     if (arrays[key]) ext.a(key, value);
     else getFieldSignal(key).set(value);
-    if (shouldDirty) isDirty.set(true);
+    if (shouldDirty) state(DIRTY)(true);
   }
 
   // Set single field value — only triggers re-render for components reading this field
@@ -680,8 +692,8 @@ function createFormController(options = {}) {
       counted();
       replaceAllErrors({});
       for (const key in touchedSignals) touchedSignals[key].set(false);
-      isDirty.set(false);
-      isSubmitted.set(false);
+      status[DIRTY]?.(false);
+      status[SUBMITTED]?.(false);
     });
   }
 
@@ -693,9 +705,11 @@ function createFormController(options = {}) {
       // resolver finishes.
       const fields = shouldFocusError ? e?.currentTarget?.elements : undefined;
 
-      isSubmitting.set(true);
-      isSubmitted.set(true);
-      submitCount.set((n) => n + 1);
+      const submitting = state(SUBMITTING);
+      const submitCount = state(SUBMIT_COUNT);
+      submitting(true);
+      state(SUBMITTED)(true);
+      submitCount((n) => n + 1);
       const submission = submitCount.peek();
 
       // try/finally, because anything that throws between here and the release
@@ -714,7 +728,7 @@ function createFormController(options = {}) {
           if (onInvalid) onInvalid(errors);
         }
       } finally {
-        isSubmitting.set(false);
+        submitting(false);
       }
     };
   }
@@ -746,7 +760,7 @@ function createFormController(options = {}) {
     // What useFieldArray works with: `x(make)` installs the field array
     // support make() builds over this form's state, once.
     control: {
-      x: (make) => ext ||= ({ k: keyOf, p: nameOf, d: defaultAt } = make(arrays, forget, getAllValues, isDirty, errorSignals, errorsState)),
+      x: (make) => ext ||= ({ k: keyOf, p: nameOf, d: defaultAt } = make(arrays, forget, getAllValues, state(DIRTY), errorSignals, errorsState)),
     },
     // Form state
     formState: {
@@ -755,7 +769,7 @@ function createFormController(options = {}) {
       error: (name) => getErrorSignal(keyOf(name))(),
       // The fields touched, by name.
       get touched() {
-        fieldCount();
+        trackFields();
         const out = {};
         for (const key in touchedSignals) {
           if (!touchedSignals[key]()) continue;
@@ -764,12 +778,12 @@ function createFormController(options = {}) {
         }
         return out;
       },
-      isDirty: () => isDirty(),
+      isDirty: () => state(DIRTY)(),
       isValid,
-      isValidating: () => isValidating(),
-      isSubmitting: () => isSubmitting(),
-      isSubmitted: () => isSubmitted(),
-      submitCount: () => submitCount(),
+      isValidating: () => state(VALIDATING)(),
+      isSubmitting: () => state(SUBMITTING)(),
+      isSubmitted: () => state(SUBMITTED)(),
+      submitCount: () => state(SUBMIT_COUNT)(),
       dirtyFields,
     },
   };
@@ -868,7 +882,7 @@ function fieldArrays(arrays, forget, getAllValues, isDirty, errorSignals, errors
     let cleared = false;
     for (const key in errorSignals) {
       if (!gone(key)) continue;
-      errorSignals[key].set(null);
+      errorSignals[key](null);
       delete errorSignals[key];
       if (Object.hasOwn(errors, key)) cleared = delete errors[key];
     }

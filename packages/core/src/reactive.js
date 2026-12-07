@@ -216,7 +216,8 @@ let onWrite = null;
  */
 let latestSub = null;
 
-// Development-only change sequence behind cause attribution (devCauses).
+// Development-only clock for cause attribution. A run advances it, so writes
+// between runs share one stamp (devCauses).
 let devSeq = 0;
 
 // ---------------------------------------------------------------------------
@@ -472,7 +473,7 @@ function stopWalk(changed, walker) {
 function updateComputed(c) {
   const causes = __DEV__ && devTracksCauses() ? devCauses(c) : null;
   const seen = __DEV__ ? c.devSeen : undefined;
-  if (__DEV__) c.devSeen = devSeq;
+  if (__DEV__) c.devSeen = devSeq++;
   if (c.owned !== null) disposeRun(c);
   const prevSub = activeSub;
   const mark = deferred.length;
@@ -529,7 +530,7 @@ function updateComputed(c) {
   }
   c.value = value;
   if (__DEV__) {
-    c.devSeq = ++devSeq;
+    c.devSeq = devSeq;
     if (__devtools?.trace) devHook('onComputedChange', c);
   }
   if (c.flags & SELECTOR) /** @type {any} */ (selectorOps).notify(c, old, oldFlags);
@@ -699,7 +700,7 @@ function mutateSignal(sig, node, fn) {
 
 function notify(sig, node, prev) {
   if (__DEV__) {
-    node.devSeq = ++devSeq;
+    node.devSeq = devSeq;
     if (flushing && runningEffect !== null && devWrote[devWroteLen - 1] !== runningEffect) devWrote[devWroteLen++] = runningEffect;
     if (txOps !== null) devWriteAfterAwait(sig, node, currentTx, runningEffect);
     if (__devtools) devHook('onSignalUpdate', sig, node.value, prev);
@@ -710,12 +711,22 @@ function notify(sig, node, prev) {
     if (onWrite !== null) onWrite(node);
     propagate(node.subHead);
     if (selectorQueue.length !== 0) /** @type {any} */ (selectorOps).settle();
-    if (batchDepth === 0 && !flushing) scheduleFlush();
+    if (!flushScheduled && batchDepth === 0 && !flushing) scheduleFlush();
   }
 }
 
-/** @returns {WhatSignalFunction} */
-export function signal(initial, debugName) {
+/** @internal A signal declared by the runtime, with no application call site. */
+export function _internalSignal(initial) {
+  return signal(initial, undefined, false);
+}
+
+/**
+ * @param {any} initial
+ * @param {string} [debugName]
+ * @param {string | false} [meta] Compiler location, or false for runtime state.
+ * @returns {WhatSignalFunction}
+ */
+export function signal(initial, debugName, meta = undefined) {
   // Include the DevTools back-reference in the node's initial shape.
   /** @type {WhatSignalNode} */
   const node = __DEV__
@@ -732,7 +743,7 @@ export function signal(initial, debugName) {
 
   sig[NODE] = node;
   Object.setPrototypeOf(sig, signalPrototype());
-  if (__DEV__) devSignal(sig, node, devNamed(debugName, arguments[2]));
+  if (__DEV__) devSignal(sig, node, devNamed(debugName, meta || undefined), meta !== false);
   return /** @type {WhatSignalFunction} */ (/** @type {unknown} */ (sig));
 }
 
@@ -1549,7 +1560,7 @@ function apply(c, result, isError) {
     if (__DEV__) devAsyncState(c, 'ready');
   }
   if (__DEV__) {
-    c.devSeq = ++devSeq;
+    c.devSeq = devSeq;
     if (__devtools?.trace) devHook('onAsyncLanding', c);
   }
   if (a.store !== null) seedOps.settled(a, result, isError);
@@ -2755,7 +2766,7 @@ export function effect(fn, opts) {
     if (__devtools?.trace) devHook('onEffectBegin', e, null, parent);
     // Stamped before the run, so a write the run makes to its own dependency
     // is the cause of the re-run it triggers.
-    e.devSeen = devSeq;
+    e.devSeen = devSeq++;
   }
 
   // The first run is synchronous and tracked, and owns what it creates.
@@ -3092,7 +3103,7 @@ function executeEffect(e) {
     ++cycle;
   }
   if (__DEV__) {
-    e.devSeen = devSeq;
+    e.devSeen = devSeq++;
     e.devNew = false;
     if (__devtools?.trace) devHook('onEffectBegin', e, causes);
     if (flushing) devRan[devRanLen++] = e;
@@ -3326,7 +3337,7 @@ export function flushSync() {
     if (__DEV__) devNestedFlush(activeSub, evalDepth, runningEffect);
     return;
   }
-  flush();
+  if (queueLen > 0 || userQueueLen > 0) flush();
 }
 
 // Read signals without subscribing. What fn creates still belongs to the run

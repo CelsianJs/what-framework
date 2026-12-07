@@ -101,7 +101,7 @@ async function app(modules) {
     metafile: true,
   });
   const inputs = Object.keys(result.metafile.inputs);
-  assert.ok(inputs.some((file) => file.endsWith('what-core/dist/render.min.js')), 'the app is bundled from the production tier');
+  assert.ok(inputs.some((file) => file.endsWith('what-core/dist/render-dom.min.js')), 'the app bundles the production DOM renderer');
   assert.ok(!inputs.some((file) => /what-(core|framework)\/src\//.test(file)), 'and from none of the source');
   const file = join(dir, 'bundle.mjs');
   writeFileSync(file, result.outputFiles[0].text);

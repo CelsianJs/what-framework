@@ -115,13 +115,13 @@ export function _devError(err, context) {
   devHook('onError', err, context);
 }
 
-export function devSignal(sig, node, debugName) {
+export function devSignal(sig, node, debugName, locate) {
   if (!__DEV__) return;
   const where = engine.ownerNow();
   devMarkState(where);
   if (where !== null && typeof WeakRef !== 'undefined') node.devOwnerRef = new WeakRef(where);
   if (debugName) sig._debugName = debugName;
-  if (devLocation(debugName) === null) sig._devLoc = devLocation(_devCallSite('', engine.signal, 'signals'));
+  if (devLocation(debugName) === null) sig._devLoc = locate ? devLocation(_devCallSite('', engine.signal, 'signals')) : null;
   devCreated('signals', sig);
 }
 
@@ -197,8 +197,8 @@ export function _devCallSite(name, primitive, kind = 'effects') {
  */
 export function _devStackLoc(primitive) {
   if (!__DEV__ || typeof window === 'undefined') return null;
-  const error = new Error();
   const capture = /** @type {{ captureStackTrace?: (error: Error, skip: Function) => void }} */ (Error).captureStackTrace;
+  const error = capture ? Object.create(Error.prototype) : new Error();
   if (capture) capture(error, primitive);
   // A stack formatter of the app's (Error.prepareStackTrace) may return
   // something else than a string, or throw.

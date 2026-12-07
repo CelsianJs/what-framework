@@ -4,7 +4,7 @@ import { report, setNextBinding, _thrownMessage } from './diagnostics.js';
 // No VDOM reconciler, no diffing — direct DOM manipulation driven by signals.
 
 import { _symbolChild, effect, untrack, createRoot, getOwner, onCleanup, _currentComponent, _serverComponentOwner, _enterFrame, _exitFrame, _isDisposed, _tracking, runWithOwner, _runOwned, __DEV__ } from './reactive.js';
-import { _renderComponent, _region, _signalKeyed, _listFragment, _valuesToNodes, _toFunctionComponent, _adoptDetached, _isDomNode, _afterWalk, _installOptionsChanged, applyRef, setClassList, setStyle, _writeClass } from './render.js';
+import { _renderComponent, _region, _signalKeyed, _listFragment, _valuesToNodes, _toFunctionComponent, _adoptDetached, _isDomNode, _afterWalk, _installOptionsChanged, applyRef, setClassList, setStyle, _writeClass } from './render-dom.js';
 import { REFUSED_ATTRS, URL_ATTRS, ATTRIBUTE_VALUE_TYPES, isAriaAttr, isEnumeratedAttr, isUnsafeUrl, selectedOptions } from './markup-rules.js';
 import { isVNode, SVG_TAG } from './vnode-renderer.js';
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -124,8 +124,8 @@ export function mount(node, container) {
   container = _mountTarget(container, 'mount');
   return createRoot((dispose) => {
     const unmount = _trackRoot(container, dispose);
-    container.textContent = '';
-    const nodes = _valuesToNodes(node, container, [], false);
+    if (container.firstChild || container.nodeType !== 1) container.textContent = '';
+    const nodes = _valuesToNodes(node, container, [], false, true);
     _adoptDetached(nodes);
     for (let i = 0; i < nodes.length; i++) container.appendChild(nodes[i]);
     return unmount;
@@ -156,16 +156,13 @@ const mountedRoots = /* @__PURE__ */ new WeakMap();
 export function _trackRoot(container, dispose) {
   const previous = mountedRoots.get(container);
   const unmount = () => {
-    if (mountedRoots.get(container) === unmount) {
-      mountedRoots.delete(container);
-      dispose();
-      container.textContent = '';
-    } else {
-      dispose();
-    }
+    const current = mountedRoots.get(container) === unmount;
+    if (current) mountedRoots.delete(container);
+    dispose();
+    if (current) container.textContent = '';
   };
   mountedRoots.set(container, unmount);
-  if (previous !== undefined) previous();
+  previous?.();
   return unmount;
 }
 
@@ -217,7 +214,7 @@ export function createDOM(vnode, parent, isSvg) {
 
   // VNode with component tag — component runs ONCE
   if (typeof vnode.tag === 'function') {
-    return createComponent(vnode, parent, isSvg);
+    return createComponent(vnode, isSvg);
   }
 
   // VNode with special tags. A boundary's or a portal's vnode carries its
@@ -225,7 +222,7 @@ export function createDOM(vnode, parent, isSvg) {
   // never uses one does not carry it.
   if (vnode.tag === '__errorBoundary' || vnode.tag === '__portal') return vnode.props.mount(vnode, parent);
   if (vnode.tag === '__suspense') return vnode.props.boundary.mount(vnode, parent);
-  return createElementFromVNode(vnode, parent, isSvg);
+  return createElementFromVNode(vnode, isSvg);
 }
 
 // --- Component Rendering ---
@@ -633,7 +630,7 @@ export function _installVNodeLazyProps() {
   vnodeLazyProps = _installLazyChildren;
 }
 
-function createComponent(vnode, parent, isSvg) {
+function createComponent(vnode, isSvg) {
   const { props, children } = vnode;
   const Component = _toFunctionComponent(vnode.tag);
 
@@ -683,7 +680,7 @@ export function createPortalDOM(vnode, _parent) {
 // --- Create Element from VNode ---
 // For h()-based VNodes with string tags
 
-function createElementFromVNode(vnode, parent, isSvg) {
+function createElementFromVNode(vnode, isSvg) {
   const { tag, props, children } = vnode;
 
   // In SVG, or an element only SVG has (vnode-renderer.js SVG_TAG).
@@ -1318,22 +1315,20 @@ function setProp(el, key, value, isSvg) {
   }
 
   // Reactive function props — wrap in effect for fine-grained updates
-  if (typeof value === 'function' && !_isEventProp(key) && key !== 'ref') {
+  const eventProp = _isEventProp(key);
+  if (typeof value === 'function' && !eventProp && key !== 'ref') {
     if (__DEV__) setNextBinding(el, `${el.localName}.${key}`);
     effect(() => { setProp(el, key, value(), isSvg); });
     return;
   }
 
   // Event handlers
-  if (_isEventProp(key)) {
+  if (eventProp) {
     if (typeof value !== 'function' && value != null) return;
     let eventName = key.slice(2);
-    let useCapture = false;
     // onGotPointerCapture and onLostPointerCapture are events of their own.
-    if (eventName.endsWith('Capture') && !eventName.endsWith('PointerCapture')) {
-      eventName = eventName.slice(0, -7);
-      useCapture = true;
-    }
+    const useCapture = eventName.endsWith('Capture') && !eventName.endsWith('PointerCapture');
+    if (useCapture) eventName = eventName.slice(0, -7);
     // onDoubleClick is React's name for the DOM's `dblclick`.
     let event = eventName.toLowerCase();
     if (event === 'doubleclick') event = 'dblclick';
@@ -1341,7 +1336,7 @@ function setProp(el, key, value, isSvg) {
     // onChange is React's change event (_onChange): it hears `input` too.
     const types = event === 'change' ? ['input', event] : [event];
     const old = el._events?.[storageKey];
-    if (old && old._original === value) return;
+    if (old && old._handler === value) return;
     if (old) for (const type of types) el.removeEventListener(type, old, useCapture);
     if (value == null) return;
     if (!el._events) el._events = {};
@@ -1363,9 +1358,24 @@ function setProp(el, key, value, isSvg) {
       return untrack(() => event === 'change' ? _onChange(e, wrappedHandler._handler) : wrappedHandler._handler(e));
     };
     wrappedHandler._handler = value;
-    wrappedHandler._original = value;
     el._events[storageKey] = wrappedHandler;
     for (const type of types) el.addEventListener(type, wrappedHandler, opts);
+    return;
+  }
+
+  // Raw inner HTML: dangerouslySetInnerHTML, or innerHTML given as
+  // { __html } (null writes nothing; a string is refused, to prevent XSS:
+  // { __html } marks markup someone trusted).
+  if (key === 'dangerouslySetInnerHTML' || key === 'innerHTML') {
+    if (key === 'innerHTML' && !(value && typeof value === 'object' && '__html' in value)) {
+      if (__DEV__ && value != null) report('ERR_UNSAFE_INNERHTML', { subject: { kind: 'element', name: el.localName } });
+      return;
+    }
+    const html = value?.__html ?? '';
+    if (__DEV__ && typeof html === 'string' && /(<script|onerror\s*=|onload\s*=|javascript:)/i.test(html)) {
+      console.warn('[what] dangerouslySetInnerHTML contains potential XSS vectors. Ensure content is sanitized.');
+    }
+    el.innerHTML = html;
     return;
   }
 
@@ -1387,22 +1397,6 @@ function setProp(el, key, value, isSvg) {
 
   if (key === 'style') {
     setStyle(el, value);
-    return;
-  }
-
-  // Raw inner HTML: dangerouslySetInnerHTML, or innerHTML given as
-  // { __html } (null writes nothing; a string is refused, to prevent XSS:
-  // { __html } marks markup someone trusted).
-  if (key === 'dangerouslySetInnerHTML' || key === 'innerHTML') {
-    if (key === 'innerHTML' && !(value && typeof value === 'object' && '__html' in value)) {
-      if (__DEV__ && value != null) report('ERR_UNSAFE_INNERHTML', { subject: { kind: 'element', name: el.localName } });
-      return;
-    }
-    const html = value?.__html ?? '';
-    if (__DEV__ && typeof html === 'string' && /(<script|onerror\s*=|onload\s*=|javascript:)/i.test(html)) {
-      console.warn('[what] dangerouslySetInnerHTML contains potential XSS vectors. Ensure content is sanitized.');
-    }
-    el.innerHTML = html;
     return;
   }
 
@@ -1445,22 +1439,9 @@ function setProp(el, key, value, isSvg) {
     return;
   }
 
-  // SVG
-  if (isSvg) {
-    if (value === false || value == null) {
-      el.removeAttribute(key);
-    } else {
-      el.setAttribute(key, value === true ? '' : String(value));
-    }
-    return;
-  }
-
-  // Default: property if the element can write one, otherwise attribute
-  if (_writableProp(el, key)) {
-    el[key] = value;
-  } else {
-    el.setAttribute(key, value);
-  }
+  // SVG props always become attributes. HTML props prefer a writable property.
+  if (isSvg || !_writableProp(el, key)) el.setAttribute(key, isSvg ? String(value) : value);
+  else el[key] = value;
 }
 
 /**

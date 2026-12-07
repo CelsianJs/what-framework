@@ -7,7 +7,7 @@ import { signal, computed, effect, untrack, getOwner, onCleanup as onOwnerCleanu
 import { getServerContext, isServerRender } from './server-context.js';
 import { getLoaderData as _getLoaderData, getResource as _getResource, getResourceError as _getResourceError, _seedFor, _errorFromRecord } from './hydration-data.js';
 import { computed as asyncComputed } from './async.js';
-import { _enableSuspense } from './render.js';
+import { _enableSuspense } from './render-dom.js';
 import { _isLiveProp } from './dom.js';
 import { report, _thrownMessage } from './diagnostics.js';
 

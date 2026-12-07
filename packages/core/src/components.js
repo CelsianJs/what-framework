@@ -9,7 +9,7 @@ import {
 } from './reactive.js';
 import { report, recordObservation } from './diagnostics.js';
 import { isServerRender } from './server-context.js';
-import { hydrate, insert, _enableSuspense, _hydrationErrorHook, _toFunctionComponent, _withCursor } from './render.js';
+import { hydrate, insert, _enableSuspense, _hydrationErrorHook, _toFunctionComponent, _withCursor } from './render-dom.js';
 import { createDOM, _handleNavigationSignal, _place } from './dom.js';
 import { _islandHost } from './hydration-data.js';
 

@@ -30,9 +30,9 @@
 // props and renders through the vnode renderer, which only a producer
 // installs (what-react's elements reach a hydration only in a mixed app,
 // whose what-react/mixed.js imports h()).
-import { _carryFields } from './render.js';
+import { _carryFields } from './render-dom.js';
 import { vnodeRenderer } from './vnode-renderer.js';
-export { _adoptVNodeKinds as adoptVNodeKinds, _adoptVNodeRows as adoptVNodeRows } from './render.js';
+export { _adoptVNodeKinds as adoptVNodeKinds, _adoptVNodeRows as adoptVNodeRows } from './render-dom.js';
 export { _installVNodeRuntime as installVNodeRuntime } from './vnode-renderer.js';
 
 let carries = false;

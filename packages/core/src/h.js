@@ -6,7 +6,7 @@
 // VNode: { tag, props, children, key }, branded (vnode-renderer.js)
 
 import { createDOM, _setVNodeProp, _isUnsafeAttr } from './dom.js';
-import { _vnodeRows, _isSvgParent } from './render.js';
+import { _vnodeRows, _isSvgParent } from './render-dom.js';
 import { VNode } from './vnode-renderer.js';
 import { installVNodeRuntime } from './vnode-adoption.js';
 import { _symbolChild, __DEV__ } from './reactive.js';

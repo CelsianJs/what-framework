@@ -39,7 +39,7 @@
 // Every read first merges the elements it has not seen yet, so data that
 // arrives with a late boundary is found by the same lookups.
 
-import { isHydrating, _resumeBoundary, _rowKeyDigest, _rowKeySalt, _installRowEntry } from './render.js';
+import { isHydrating, _resumeBoundary, _rowKeyDigest, _rowKeySalt, _installRowEntry } from './render-dom.js';
 import { getCurrentComponent } from './dom.js';
 import { _currentComponent, _installSeedOps, _installStoreSeedOps, _serverStoreKey, __DEV__ } from './reactive.js';
 import { getServerContext, isServerRender } from './server-context.js';

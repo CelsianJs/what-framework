@@ -14,7 +14,7 @@ export { _formStatusContext, _formStatus } from '../actions.js';
 export { _urgent, _currentTransition, _onCommit, _contextOf, _provide, _devHoldsState, _devNewContent, _devDropped } from '../reactive.js';
 // Development: a page and the layouts inside an edited layout keep their
 // state across its hot update.
-export { _hotKeep } from '../render.js';
+export { _hotKeep } from '../render-dom.js';
 // The development flag, for sibling packages whose development-only text must
 // fold away in a production build (what-router's error fixes).
 export { __DEV__ } from '../reactive.js';
@@ -51,10 +51,10 @@ export { escapeHtml as _escapeHtml } from '../markup-rules.js';
 export { _isAriaAttr, _beginComponentSSR, _endComponentSSR, _runInComponentSSR, _resetForm, _formMember } from '../dom.js';
 // The client renderer a '__portal' vnode carries (react-compat's createPortal).
 export { createPortalDOM as _mountPortal } from '../dom.js';
-export { _mapArrayToArray, _rowKeyDigest, isHydrating, _claimRegion, _afterWalk, _signalKeyed } from '../render.js';
+export { _mapArrayToArray, _rowKeyDigest, isHydrating, _claimRegion, _afterWalk, _signalKeyed } from '../render-dom.js';
 // What a React tree native code places is created in (react-compat): the
 // namespace compiled JSX placed the code in, and the tags only SVG has.
-export { _placedNamespace } from '../render.js';
+export { _placedNamespace } from '../render-dom.js';
 export { SVG_TAG as _svgOnlyTag } from '../vnode-renderer.js';
 // The vnode brand: what-server's renderers and its compiled-markup runtime,
 // islands and react-compat recognise vnodes by it.
