@@ -206,6 +206,9 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
   let checkedError;
   let trimsOnConstruction = false;
   const emptyArgs = [];
+  const capturedV8Frame = /^ +at (?:.*? \()?((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
+  const stackFrame = /(?:^at (?:.*? \()?|@)((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
+  const frameworkPath = /\/(?:node_modules|packages\/(?:core|router|server)\/src)\//;
 
   function constructStackError(ErrorType, skip) {
     return Object.setPrototypeOf(Reflect.construct(ErrorType, emptyArgs, skip), ErrorType.prototype);
@@ -278,8 +281,10 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
       const frames = stack.split('\n');
       caller = frames[frames.findIndex((line) => line.startsWith(primitive.name + '@')) + 1];
     }
-    const loc = caller?.trim().match(/(?:^at (?:.*? \()?|@)((?:https?:|file:|\/).+?:\d+:\d+)\)?$/)?.[1];
-    if (!loc || /\/(?:node_modules|packages\/(?:core|router|server)\/src)\//.test(loc)) return null;
+    // Native V8 stacks start frames with spaces and "at". Accept custom
+    // strings using the same fallback parser as the other engines.
+    const loc = caller && (capturedV8Frame.exec(caller) ?? stackFrame.exec(caller.trim()))?.[1];
+    if (!loc || frameworkPath.test(loc)) return null;
     if (!loc.startsWith('http')) return loc;
     const [, file, pos] = /** @type {RegExpMatchArray} */ (loc.match(/^(.*?)(:\d+:\d+)$/));
     const page = file.match(/^https?:\/\/[^/]+\/([^?#]*)/);
