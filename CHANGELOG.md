@@ -236,6 +236,8 @@ All notable changes to What Framework will be documented in this file.
 
 ### Repository
 
+- Split the renderer, reactive diagnostics and compiler into modules organized
+  by responsibility. The import paths and generated JSX contract stay the same.
 - New tests close gaps a mutation run found: a keyed reorder moves the fewest
   rows (a dropped LIS predecessor moved rows without need and kept the right
   order, so no test saw it); every request-body reader takes exactly

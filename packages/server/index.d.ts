@@ -180,7 +180,7 @@ export interface PageConfig {
 export function definePage(config: Partial<PageConfig>): PageConfig;
 
 /** Generate static HTML for a page */
-export function generateStaticPage(page: PageConfig, data?: any): string;
+export function generateStaticPage(page: PageConfig, data?: unknown): string;
 
 /** Mark component as server-only (no client JS) */
 export function server<P>(component: (props: P) => VNode<any>): (props: P) => VNode<any>;
@@ -632,7 +632,7 @@ export function createRequestHandler(options?: RequestHandlerOptions): (request:
 export function createRouteRenderer(documentOptions?: DocumentOptions): (routeMatch: RouteMatchContext, cacheCtx?: CacheRenderContext) => Promise<RenderRouteResult>;
 
 /** Cloudflare Workers entry wrapping createRequestHandler. */
-export function createCloudflareHandler(options?: RequestHandlerOptions): { fetch: (request: Request, env?: any, ctx?: any) => Promise<Response> };
+export function createCloudflareHandler(options?: RequestHandlerOptions): { fetch: (request: Request, env?: unknown, ctx?: unknown) => Promise<Response> };
 
 // --- Revalidation registry ---
 // App code calls revalidatePath/revalidateTag; the deploy adapter binds a
@@ -645,8 +645,8 @@ export interface RevalidationHandler {
 
 export function setRevalidationHandler(handler: RevalidationHandler | null): void;
 export function getRevalidationHandler(): RevalidationHandler | null;
-export function revalidatePath(path: string, options?: any): Promise<any>;
-export function revalidateTag(tag: string, options?: any): Promise<any>;
+export function revalidatePath(path: string, options?: unknown): Promise<any>;
+export function revalidateTag(tag: string, options?: unknown): Promise<any>;
 
 // --- Serialization ---
 

@@ -6,8 +6,8 @@ import type { ReactElement, Key } from './index.js';
 export { Fragment } from './index.js';
 export { JSX } from './jsx-runtime.js';
 
-export function jsx(type: any, props: any, key?: Key): ReactElement;
-export function jsxs(type: any, props: any, key?: Key): ReactElement;
+export function jsx(type: unknown, props: unknown, key?: Key): ReactElement;
+export function jsxs(type: unknown, props: unknown, key?: Key): ReactElement;
 export function jsxDEV(
   type: any,
   props: any,

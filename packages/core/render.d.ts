@@ -4,12 +4,12 @@ import type { VNodeChild, Signal, Component, VNode } from './index.js';
 // Fine-grained rendering primitives: the runtime compiled JSX calls, for code
 // written without JSX.
 export function template(html: string): () => Element;
-export function insert(parent: Node, child: any, marker?: Node | null): any;
+export function insert(parent: Node, child: unknown, marker?: Node | null): any;
 /**
  * @internal insert() for a function written in the hole itself: the reactive
  * region insert() would hand it to. Emitted by the compiler.
  */
-export function _$reactive(parent: Node, child: () => any, marker?: Node | null, devName?: string): void;
+export function _$reactive(parent: Node, child: () => unknown, marker?: Node | null, devName?: string): void;
 /** `source` is an accessor, or an array for a list that never changes. */
 export function mapArray<T>(
   source: (() => readonly T[] | null | undefined) | readonly T[],
@@ -25,7 +25,7 @@ export function mapArray<T>(
   options?: { key?: (item: T, index: number) => string | number; raw?: boolean; follow?: boolean; loc?: string; slot?: number },
 ): (parent: Node, marker?: Node | null) => Node;
 export function spread(el: Element, props: Record<string, any>): void;
-export function setProp(el: Element, key: string, value: any): void;
+export function setProp(el: Element, key: string, value: unknown): void;
 /** @internal spread() as compiled output calls it: a select or an option it is given has its code installed by its module (`_$selects`). */
 export function _$spread(el: Element, props: Record<string, any>, after?: string[]): void;
 /** @internal Compiled JSX's spreads with other writers: the sources in source order (or a function giving them, read again), each name's last writer winning. */
@@ -33,11 +33,11 @@ export function _$spreads(el: Element, sources: readonly unknown[] | (() => read
 /** @internal Install the writer of SVG's XLink attributes (compiled JSX, at module scope). */
 export function _$xlink(): void;
 /** @internal setProp() as compiled output calls it (see `_$spread`). */
-export function _$setProp(el: Element, key: string, value: any): void;
+export function _$setProp(el: Element, key: string, value: unknown): void;
 /** @internal setProp() for an input's `type` or a select's `multiple`, as compiled output writes them: a change writes the field's value and checked again. */
-export function _$retype(el: Element, key: string, value: any): void;
+export function _$retype(el: Element, key: string, value: unknown): void;
 /** @internal setValue() as compiled output calls it (see `_$spread`). */
-export function _$setValue(el: Element, value: any, bound?: 1): void;
+export function _$setValue(el: Element, value: unknown, bound?: 1): void;
 /** @internal Compiler output, once at module scope in a module whose JSX writes a prop of a <select> or an <option>: installs the code that keeps their selection. */
 export function _$selects(): void;
 /** @internal Compiler output, once at module scope in a module whose JSX can build a form field: what the user changed in a form before hydration goes to the fields built before the walk reached them. */
@@ -75,9 +75,9 @@ export function _$template(html: string, flag?: number): () => Element;
 // Specialized attribute setters emitted by the compiler for statically-known
 // attribute names. Function values are treated as reactive
 // accessors (wrapped in an effect), mirroring setProp.
-export function setClass(el: Element, value: string | null | undefined | (() => any)): void;
+export function setClass(el: Element, value: string | null | undefined | (() => unknown)): void;
 /** class on an element the compiler knows is HTML or MathML: writes `className`. */
-export function className(el: Element, value: string | null | undefined | (() => any)): void;
+export function className(el: Element, value: string | null | undefined | (() => unknown)): void;
 /**
  * classList={{ name: boolean }}: toggles each key by the truthiness of its value
  * over the class attribute. A function classList, or a function value, is a
@@ -95,10 +95,10 @@ export function setClassList(
  * back to a `let` ref.
  */
 export function applyRef<T>(ref: T, el: Element): T | Element;
-export function setStyle(el: Element, value: string | object | null | undefined | (() => any)): void;
-export function setAttr(el: Element, name: string, value: any): void;
-export function setValue(el: Element, value: any, bound?: 1): void;
-export function setChecked(el: Element, value: any, bound?: 1): void;
+export function setStyle(el: Element, value: string | object | null | undefined | (() => unknown)): void;
+export function setAttr(el: Element, name: string, value: unknown): void;
+export function setValue(el: Element, value: unknown, bound?: 1): void;
+export function setChecked(el: Element, value: unknown, bound?: 1): void;
 
 /** O(1) keyed selection; see createSelector in the package index. */
 export function createSelector<T>(source: () => T): (key: T) => boolean;
@@ -253,7 +253,7 @@ export function _$next(skip: number, flags?: number): any;
 /** @internal _$next for a form control: what the user changed in it before hydration stays. */
 export function _$control(skip: number, flags?: number): any;
 /** @internal _$claim for a template whose root is a form control. */
-export function _$claimControl(tmpl: any, flags?: number): any;
+export function _$claimControl(tmpl: unknown, flags?: number): any;
 export function _$skip(count: number): void;
 export function _$hole(parent: Node, value: unknown, flag: number, devName?: string): void;
 export function _$exit(): void;
