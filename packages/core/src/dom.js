@@ -137,7 +137,7 @@ export function mount(node, container) {
 function appendComponentRange(container, nodes) {
   const append = typeof window === 'undefined' ? undefined : window.Element?.prototype.append;
   if (append && container.nodeType === 1) {
-    append.call(container, ...nodes);
+    append.apply(container, nodes);
   } else {
     const fragment = document.createDocumentFragment();
     for (const node of nodes) fragment.appendChild(node);

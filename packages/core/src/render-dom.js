@@ -478,8 +478,10 @@ export function _renderComponent(Component, props, endChildrenPass, isSvg, devLo
         : null;
       if (__DEV__ && element !== null && element.parentNode === null
           && (hotRecordOf === null || element._hotSlot === undefined)) {
-        first = document.createComment('c:start');
-        out = [first, element, document.createComment('c:end')];
+        const CommentNode = typeof window !== 'undefined' && window.document === document ? window.Comment : null;
+        first = CommentNode ? new CommentNode('c:start') : document.createComment('c:start');
+        const end = CommentNode ? new CommentNode('c:end') : document.createComment('c:end');
+        out = [first, element, end];
       } else {
         // A ref may have already put the element in the DOM. Move it
         // through the regular staging path without invoking the ref again.
