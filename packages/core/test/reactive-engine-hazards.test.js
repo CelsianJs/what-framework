@@ -720,12 +720,15 @@ describe('call sites for devtools', { skip: !__DEV__ || typeof WeakRef === 'unde
       // A wrapped capture function uses the same fallback as a browser with an installed formatter.
       const capture = Error.captureStackTrace;
       Error.captureStackTrace = (error, skip) => capture(error, skip);
-      let heading;
-      Error.prepareStackTrace = (error, frames) => error.name + '@' + heading + '\\n    at ' + frames[0];
+      let heading, formatFrame;
+      Error.prepareStackTrace = (error, frames) => error.name + '@' + heading + '\\n' + formatFrame(frames[0]);
       const { signal } = await import(${JSON.stringify(engine)});
       function cartTotal() { return signal(17); }
-      for (heading of ['https://example.test/checkout', 'https://example.test/checkout:12:34']) {
-        assert.match(cartTotal()._devLoc, /\\[eval1\\]:\\d+:\\d+$/);
+      for (formatFrame of [frame => '    at ' + frame,
+        frame => frame.getFunctionName() + '@' + frame.getFileName() + ':' + frame.getLineNumber() + ':' + frame.getColumnNumber()]) {
+        for (heading of ['https://example.test/checkout', 'https://example.test/checkout:12:34']) {
+          assert.match(cartTotal()._devLoc, /\\[eval1\\]:\\d+:\\d+$/);
+        }
       }
     `]);
   });

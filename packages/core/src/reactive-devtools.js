@@ -206,9 +206,6 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
   let checkedError;
   let trimsOnConstruction = false;
   const emptyArgs = [];
-  // A native SpiderMonkey stack begins with a complete frame. An application
-  // formatter can put a URL in its heading before ordinary V8 "at" frames.
-  const headinglessFrame = /^[^()\s]*@(?:https?:|file:|\/)[^\r\n]*:\d+:\d+(?:\r?\n(?![ \t]*at )|$)/;
   const capturedV8Frame = /^ +at (?:.*? \()?((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const stackFrame = /(?:^at (?:.*? \()?|@)((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const frameworkPath = /\/(?:node_modules|packages\/(?:core|router|server)\/src)\//;
@@ -252,13 +249,20 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
       trimsOnConstruction = typeof capture === 'function' && supportsSingleCapture(Error, capture);
     }
     let error;
+    let headingless = false;
     if (trimsOnConstruction) {
       try { error = constructStackError(Error, primitive); }
       catch { /* A non-constructor can still be skipped by captureStackTrace. */ }
     }
     if (error === undefined) {
       error = new Error();
-      if (capture) capture(error, primitive);
+      if (capture) {
+        // SpiderMonkey and JavaScriptCore put the source line on the new Error
+        // and capture frames without a heading. V8 formatters can put arbitrary
+        // text in their heading, including something indistinguishable from a frame.
+        headingless = Object.hasOwn(error, 'lineNumber') || Object.hasOwn(error, 'line');
+        capture(error, primitive);
+      }
     }
     // A stack formatter of the app's (Error.prepareStackTrace) may return
     // something else than a string, or throw.
@@ -272,8 +276,7 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
     let caller;
     if (capture) {
       const first = stack.indexOf('\n');
-      // SpiderMonkey's capture has no message or leading "at".
-      if (!trimsOnConstruction && headinglessFrame.test(stack)) {
+      if (headingless) {
         caller = first === -1 ? stack : stack.slice(0, first);
       } else {
         if (first === -1) return null;
