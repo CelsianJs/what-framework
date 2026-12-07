@@ -117,12 +117,11 @@ export function _devError(err, context) {
 
 export function devSignal(sig, node, debugName) {
   if (!__DEV__) return;
-  node.sig = sig;
   const where = engine.ownerNow();
   devMarkState(where);
   if (where !== null && typeof WeakRef !== 'undefined') node.devOwnerRef = new WeakRef(where);
   if (debugName) sig._debugName = debugName;
-  if (devSplit(debugName)[1] === null) sig._devLoc = devSplit(_devCallSite('', engine.signal, 'signals'))[1];
+  if (devLocation(debugName) === null) sig._devLoc = devLocation(_devCallSite('', engine.signal, 'signals'));
   devCreated('signals', sig);
 }
 
@@ -184,7 +183,7 @@ export function _devAction(data) {
  * and useEffect it makes.
  */
 export function _devCallSite(name, primitive, kind = 'effects') {
-  if (!__DEV__ || !devWatched(kind) || devSplit(name)[1] !== null) return name;
+  if (!__DEV__ || typeof window === 'undefined' || !devWatched(kind) || devLocation(name) !== null) return name;
   const loc = _devStackLoc(primitive);
   return loc === null ? name : `${name || ''}@${loc}`;
 }
@@ -223,16 +222,25 @@ export function _devStackLoc(primitive) {
 // A runtime name given the compiler's location, unless it carries its own.
 export function devNamed(name, meta) {
   if (!__DEV__) return name;
-  if (!meta || !name || devSplit(name)[1] !== null) return name || meta;
-  return `${name}@${devSplit(meta)[1]}`;
+  if (!meta || !name || devLocation(name) !== null) return name || meta;
+  return `${name}@${devLocation(meta)}`;
 }
 
-// "name@path:line:column" (what-compiler's development metadata) as
-// [name, location]. The name never holds an "@"; the path may.
+// The name never holds an "@"; the path may.
+function devLocationStart(meta) {
+  return /@(?=[^\n]+:\d+:\d+$)/.exec(meta)?.index ?? -1;
+}
+
+function devLocation(meta) {
+  if (!meta || typeof meta !== 'string') return null;
+  const at = devLocationStart(meta);
+  return at === -1 ? null : meta.slice(at + 1);
+}
+
 /** @returns {[string, string | null]} */
 function devSplit(meta) {
   if (typeof meta !== 'string') return ['', null];
-  const at = /@(?=[^\n]+:\d+:\d+$)/.exec(meta)?.index ?? -1;
+  const at = devLocationStart(meta);
   return at === -1 ? [meta, null] : [meta.slice(0, at), meta.slice(at + 1)];
 }
 
@@ -628,7 +636,7 @@ export function devRebuilt(e, held) {
       data: { component, region },
       subject: { kind: 'effect', name: region },
       owner: where,
-      loc: e.devName ? devSplit(e.devName)[1] : where.loc,
+      loc: e.devName ? devLocation(e.devName) : where.loc,
     });
     return;
   }
@@ -644,7 +652,7 @@ export function devOrphan(e) {
     data: { effectName },
     subject: { kind: 'effect', name: effectName },
     owner: where,
-    loc: e.devName ? devSplit(e.devName)[1] : where.loc,
+    loc: e.devName ? devLocation(e.devName) : where.loc,
   });
 }
 
