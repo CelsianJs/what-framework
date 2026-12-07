@@ -80,9 +80,12 @@ All notable changes to What Framework will be documented in this file.
   `(item, i = 0) => item.id + i`, rebuilds a row whose key changed. The
   reconciler told index keys apart by `keyFn.length > 1`, which is 0 or 1 for
   those forms, so when the first row was dropped and one added at the end,
-  rows kept their DOM nodes under changed keys. Now a key function counts as
-  reading the index unless it takes exactly one parameter and does not use
-  `arguments`.
+  rows kept their DOM nodes under changed keys. Now a key function of fewer
+  than two parameters is asked for the first item's key at index 0 and at
+  index 1, and counts as reading the index when the two differ. It is asked
+  at most once per update. The
+  async-app, data-app and mixed-hydrate size ceilings rise by 64 B each
+  for it (+32, +11 and +19 B measured).
 
 ### Performance
 
