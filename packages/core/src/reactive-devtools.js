@@ -206,13 +206,53 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
   let checkedError;
   let trimsOnConstruction = false;
   const emptyArgs = [];
-  const headinglessFrame = /^[^\r\n]*?@(?:https?:|file:|\/)[^\r\n]*:\d+:\d+(?:\r?\n(?![ \t]*at )|$)/;
   const capturedV8Frame = /^ +at (?:.*? \()?((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const stackFrame = /(?:^at (?:.*? \()?|@)((?:https?:|file:|\/).+?:\d+:\d+)\)?$/;
   const frameworkPath = /\/(?:node_modules|packages\/(?:core|router|server)\/src)\//;
 
-  function containsFrame(stack, line) {
-    return line && (stack.includes('\n' + line + '\n') || stack.endsWith('\n' + line));
+  // In engines that construct a headerless Error stack, find the frame after
+  // the primitive even when a capture hook adds a heading that looks like it.
+  function nativeCaller(stack, primitive) {
+    if (typeof stack !== 'string') return undefined;
+    const frames = stack.split('\n');
+    const index = frames.findIndex((line) => line.startsWith(primitive.name + '@'));
+    return index === -1 ? undefined : frames[index + 1];
+  }
+
+  function browserCaller(error, capture, primitive) {
+    // A native capture starts at the caller. A JS function or Proxy can
+    // prepend any text, so corroborate its result with the constructor trace.
+    const native = /^function captureStackTrace\(\) \{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(capture));
+    let caller;
+    if (!native) {
+      try {
+        caller = nativeCaller(error.stack, primitive);
+        if (!caller) {
+          const limit = Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit');
+          if (limit?.writable && typeof limit.value === 'number' && limit.value > 0 && limit.value < 8 &&
+              /^function Error\(\) \{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(Error))) {
+            // The untrimmed stack can run out before reaching the caller.
+            // Take a deeper reference with the native constructor, restoring
+            // the limit before reading the stack or calling any app hook.
+            /** @type {ErrorConstructor & { stackTraceLimit: number }} */
+            const ErrorType = Error;
+            let reference;
+            try {
+              ErrorType.stackTraceLimit = 8;
+              reference = new ErrorType();
+            } finally {
+              ErrorType.stackTraceLimit = limit.value;
+            }
+            caller = nativeCaller(reference.stack, primitive);
+          }
+        }
+      } catch { /* A custom stack getter can fail. */ }
+    }
+    capture(error, primitive);
+    const stack = error.stack;
+    if (typeof stack !== 'string') return undefined;
+    if (native) return stack.split('\n', 1)[0];
+    return caller && stack.split('\n').includes(caller) ? caller : undefined;
   }
 
   function constructStackError(ErrorType, skip) {
@@ -254,49 +294,37 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
       trimsOnConstruction = typeof capture === 'function' && supportsSingleCapture(Error, capture);
     }
     let error;
-    let nativeStack;
     if (trimsOnConstruction) {
       try { error = constructStackError(Error, primitive); }
       catch { /* A non-constructor can still be skipped by captureStackTrace. */ }
     }
-    if (error === undefined) {
-      error = new Error();
-      if (capture) {
-        // SpiderMonkey and JavaScriptCore put the source line on the new Error
-        // and capture frames without a heading. V8 formatters can put arbitrary
-        // text in their heading, including something indistinguishable from a frame.
-        if (Object.hasOwn(error, 'lineNumber') || Object.hasOwn(error, 'line')) {
-          try { nativeStack = error.stack; } catch { /* The capture may still supply a stack. */ }
-        }
-        capture(error, primitive);
-      }
-    }
-    // A stack formatter of the app's (Error.prepareStackTrace) may return
-    // something else than a string, or throw.
-    let stack;
-    try {
-      stack = error.stack;
-    } catch {
-      return null;
-    }
-    if (typeof stack !== 'string') return null;
     let caller;
-    if (capture) {
-      const first = stack.indexOf('\n');
-      if (first !== -1) {
-        const next = stack.indexOf('\n', first + 1);
-        caller = next === -1 ? stack.slice(first + 1) : stack.slice(first + 1, next);
+    try {
+      let stack;
+      if (error !== undefined) {
+        stack = error.stack;
+      } else {
+        error = new Error();
+        if (typeof capture !== 'function') {
+          caller = nativeCaller(error.stack, primitive);
+        } else if (Object.hasOwn(error, 'lineNumber') || Object.hasOwn(error, 'line')) {
+          caller = browserCaller(error, capture, primitive);
+        } else {
+          capture(error, primitive);
+          stack = error.stack;
+        }
       }
-      if (typeof nativeStack === 'string') {
-        // Native captures start at the caller. A wrapper can prefix the same
-        // frames with a heading indistinguishable from a location by syntax.
-        const top = first === -1 ? stack : stack.slice(0, first);
-        if (containsFrame(nativeStack, top) ||
-            (!containsFrame(nativeStack, caller) && headinglessFrame.test(stack))) caller = top;
+      // V8 includes a heading, whose text may itself look like a frame.
+      if (typeof stack === 'string') {
+        const first = stack.indexOf('\n');
+        if (first !== -1) {
+          const next = stack.indexOf('\n', first + 1);
+          caller = next === -1 ? stack.slice(first + 1) : stack.slice(first + 1, next);
+        }
       }
-    } else {
-      const frames = stack.split('\n');
-      caller = frames[frames.findIndex((line) => line.startsWith(primitive.name + '@')) + 1];
+    } catch {
+      // An application capture or formatter can throw.
+      return null;
     }
     // Native V8 stacks start frames with spaces and "at". Accept custom
     // strings using the same fallback parser as the other engines.
