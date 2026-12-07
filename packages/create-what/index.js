@@ -1545,7 +1545,7 @@ export default function NewPost() {
   return h('main', { class: 'container' },
     h(Head, { title: 'New post — ${packageName}' }),
     h('h1', {}, 'New post'),
-    h('form', { method: 'post', action: '/__what_action', 'data-action': 'createPost' },
+    h('form', { method: 'post', action: '/__what_action', 'data-action': 'createPost', 'data-enhance': '' },
       h('input', { type: 'hidden', name: '_action', value: 'createPost' }),
       h('input', { type: 'hidden', name: 'what-csrf-token', value: csrfToken || '' }),
       h('input', { type: 'hidden', name: '_redirect', value: '/' }),
@@ -1638,9 +1638,9 @@ if (globalThis.__WHAT_DEV__) {
 const vnode = matchPage(location.pathname);
 if (vnode) hydrate(vnode, document.body);
 
-// Progressive enhancement for server-action forms: submit as JSON to
+// Progressive enhancement for the blog publish form: submit as JSON to
 // /__what_action with the X-What-Action header (the served-action protocol),
-// then navigate to the result. The CSRF token comes from the double-submit
+// then navigate to the new post. The CSRF token comes from the double-submit
 // cookie the server sets on every HTML response (or the meta tag on
 // uncached pages) — same lookup the framework's own action() client uses.
 function csrfToken() {
@@ -1666,7 +1666,7 @@ function showRefusal(form, { code, limit, message }) {
     : \`Could not publish: \${message}\`;
 }
 
-for (const form of document.querySelectorAll('form[data-action]')) {
+for (const form of document.querySelectorAll('form[data-action="createPost"][data-enhance]')) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const args = Object.fromEntries(new FormData(form));
