@@ -674,6 +674,7 @@ describe('call sites for devtools', { skip: !__DEV__ || typeof WeakRef === 'unde
       const framesSeen = [];
       Error.prepareStackTrace = (error, frames) => {
         framesSeen.push({
+          // node-floor: older Node checks the Error brand with Object.prototype.toString.
           branded: Error.isError ? Error.isError(error) : Object.prototype.toString.call(error) === '[object Error]',
           prototype: Object.getPrototypeOf(error),
           first: frames[0]?.getFunctionName(),
