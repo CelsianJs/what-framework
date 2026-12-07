@@ -9,7 +9,8 @@
 // Prerequisite: `node scripts/build.js` (dist/ must exist), and the mixed
 //               browser fixture's install for the recharts scenario
 //               (`npm ci --prefix packages/react-compat/test/fixtures/mixed`).
-// Usage:        node scripts/check-size.mjs
+// Usage:        node scripts/check-size.mjs [--write-readme]
+//               (--write-readme puts the measured counter sizes into README.md)
 // Attribution:  node benchmark/size/why.mjs <scenario> (what is in a
 //               scenario's bundle, and what keeps each part there).
 //
@@ -815,9 +816,45 @@ for (const [dist, source] of [
   if (!ok) failed = true;
 }
 
+// --- README.md quotes two of these sizes -----------------------------------
+// The h() counter and the compiled counter, in the "Small & Fast" line. They
+// come from here: `--write-readme` puts the measured sizes in, and the check
+// fails while the README says anything else.
+console.log('\n[check-size] sizes quoted in README.md:\n');
+{
+  const readmePath = resolve(repoRoot, 'README.md');
+  let readme = readFileSync(readmePath, 'utf8');
+  const quotes = [
+    ['core-counter', /(a counter app is )\d+\.\d\dKB \(\d+ B\)()/],
+    ['compiled-counter', /(is )\d+\.\d\dKB \(\d+ B\)( of JavaScript)/],
+  ];
+  const write = process.argv.includes('--write-readme');
+  for (const [name, pattern] of quotes) {
+    const gzipBytes = gzipSync(productionBundles[name], { level: 9 }).length;
+    const quoted = `${(gzipBytes / 1024).toFixed(2)}KB (${gzipBytes} B)`;
+    const found = pattern.exec(readme);
+    if (!found) {
+      console.log(`  ✗ ${name}: README.md no longer quotes this size where the check looks (${pattern})`);
+      failed = true;
+      continue;
+    }
+    const current = found[0].slice(found[1].length, found[0].length - found[2].length);
+    if (current === quoted) {
+      console.log(`  ✓ ${name}: ${quoted}`);
+    } else if (write) {
+      readme = readme.replace(pattern, (_, before, after) => `${before}${quoted}${after}`);
+      console.log(`  ✓ ${name}: ${current} -> ${quoted} (written)`);
+    } else {
+      console.log(`  ✗ ${name}: README.md says ${current}, measured ${quoted}. Run \`npm run check:size -- --write-readme\`.`);
+      failed = true;
+    }
+  }
+  if (write) writeFileSync(readmePath, readme);
+}
+
 console.log('');
 if (failed) {
-  console.error('[check-size] FAIL: size budget exceeded, development code in a production bundle, a default esbuild build that is not the production build, or the dist does not tree-shake like the source.');
+  console.error('[check-size] FAIL: size budget exceeded, development code in a production bundle, a default esbuild build that is not the production build, the dist does not tree-shake like the source, or README.md quotes another size.');
   process.exit(1);
 }
-console.log('[check-size] OK: all scenarios within budget, no development code in production bundles, a default esbuild build is the production build, the dist tree-shakes like the source.');
+console.log('[check-size] OK: all scenarios within budget, no development code in production bundles, a default esbuild build is the production build, the dist tree-shakes like the source, README.md quotes the measured sizes.');

@@ -249,7 +249,12 @@ All notable changes to What Framework will be documented in this file.
   `npm run build` ran. CONTRIBUTING.md and docs/DEVELOPMENT.md say so.
   Node 24 still prints an EBADENGINE warning for the devDependency
   `@celsian/vura-contract` (0.10.0, the latest release, declares
-  `node >=20 <23`); it does not affect the tests.
+  `node >=20 <23`); it does not affect the tests. It needs a Vura release,
+  `@celsian/vura-contract` 0.10.1 with `"engines": { "node": ">=20" }`, then
+  `^0.10.1` here (CONTRIBUTING.md).
+- `npm run check:size` fails when README.md quotes other counter sizes than
+  it measures, and `npm run check:size -- --write-readme` writes the measured
+  ones. The README said 9345 B and 5541 B.
 
 ## [0.15.1] - Unreleased
 
