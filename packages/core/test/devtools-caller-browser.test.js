@@ -72,6 +72,7 @@ for (const engine of [chromium, firefox, webkit]) {
               capture(target, skip);
               if (mode === 'invalid') target.stack = heading + '\nno frames';
               else if (heading !== null) target.stack = heading + '\n' + target.stack;
+              if (config.has('crlf')) target.stack = target.stack.replaceAll('\n', '\r\n');
             };
             Error.captureStackTrace = mode === 'proxy'
               ? new Proxy(capture, { apply: (_capture, _receiver, args) => wrap(...args) })
@@ -82,10 +83,11 @@ for (const engine of [chromium, firefox, webkit]) {
       }, { v8: engine === chromium });
 
       const lookingLikeFrame = 'Error@https://fixture.test/checkout:12:34';
-      async function run(limit, mode, heading, late) {
+      async function run(limit, mode, heading, late, crlf) {
         const query = new URLSearchParams({ limit });
         if (mode) query.set('mode', mode);
         if (heading !== undefined) query.set('heading', heading);
+        if (crlf) query.set('crlf', '1');
         if (late) query.set('late', '1');
         await page.goto('https://fixture.test/?' + query);
         return page.evaluate((late) => {
@@ -104,10 +106,11 @@ for (const engine of [chromium, firefox, webkit]) {
         const cases = engine === chromium
           ? [['v8', lookingLikeFrame], ['webkit', lookingLikeFrame], ['v8', lookingLikeFrame, true], ['webkit', lookingLikeFrame, true]]
           : [['wrapper'], ['wrapper', 'Error'], ['wrapper', lookingLikeFrame], ['proxy'], ['proxy', 'Error'],
-            ['proxy', lookingLikeFrame], ['proxy', '    at https://fixture.test/checkout:12:34'], ['invalid', lookingLikeFrame]];
-        for (const [mode, heading, late] of cases) {
-          const actual = await run(limit, mode, heading, late);
-          const label = JSON.stringify({ limit, mode, heading, late });
+            ['proxy', lookingLikeFrame], ['proxy', 'Error', false, true], ['proxy', lookingLikeFrame, true, true],
+            ['proxy', '    at https://fixture.test/checkout:12:34'], ['invalid', lookingLikeFrame]];
+        for (const [mode, heading, late, crlf] of cases) {
+          const actual = await run(limit, mode, heading, late, crlf);
+          const label = JSON.stringify({ limit, mode, heading, late, crlf });
           assert.deepEqual(actual.locations, mode === 'invalid' ? [null, null, null] : native.locations, label);
           assert.deepEqual(actual.seen, Array.from({ length: 3 }, () => [true, true, limit]), label);
           assert.equal(actual.limit, limit, label);

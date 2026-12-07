@@ -214,7 +214,7 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
   // the primitive even when a capture hook adds a heading that looks like it.
   function nativeCaller(stack, primitive) {
     if (typeof stack !== 'string') return undefined;
-    const frames = stack.split('\n');
+    const frames = stack.split(/\r?\n/);
     const index = frames.findIndex((line) => line.startsWith(primitive.name + '@'));
     return index === -1 ? undefined : frames[index + 1];
   }
@@ -252,7 +252,7 @@ export const _devStackLoc = __DEV__ ? /* @__PURE__ */ (() => {
     const stack = error.stack;
     if (typeof stack !== 'string') return undefined;
     if (native) return stack.split('\n', 1)[0];
-    return caller && stack.split('\n').includes(caller) ? caller : undefined;
+    return caller && stack.split(/\r?\n/).includes(caller) ? caller : undefined;
   }
 
   function constructStackError(ErrorType, skip) {
