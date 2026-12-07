@@ -1125,6 +1125,13 @@ PUBLIC_ORIGIN=https://blog.example \\
 NODE_ENV=production npm start
 \`\`\`
 
+The server listens on every interface in production and on \`127.0.0.1\` in
+development, and prints the address it bound. Set \`HOST\` to pick another
+(\`HOST=0.0.0.0 npm run dev\` to reach the dev server from a container or
+another device). On SIGTERM or SIGINT it stops taking connections and gives
+open requests \`SHUTDOWN_TIMEOUT_MS\` (default 5000) to finish before it
+closes them and exits.
+
 With \`NODE_ENV=production\` the page maps the framework's production modules
 (\`dist/*.min.js\`, and what-core as a few bundled files) and lists every module the client entry imports as
 \`<link rel="modulepreload">\`, so the browser fetches them all at once.
@@ -1808,8 +1815,9 @@ if (!REVALIDATE_SECRET) {
   if (isProd) {
     console.warn('[${packageName}] WHAT_REVALIDATE_SECRET is not set, so POST /__what_revalidate is disabled. Set it to enable on-demand revalidation.');
   } else {
+    // Not printed: a secret in the log is one anyone reading the log can use.
     REVALIDATE_SECRET = randomBytes(24).toString('hex');
-    console.log(\`[dev] WHAT_REVALIDATE_SECRET not set — generated for this run: \${REVALIDATE_SECRET}\`);
+    console.log('[dev] WHAT_REVALIDATE_SECRET is not set, so POST /__what_revalidate takes a random secret for this run. Set WHAT_REVALIDATE_SECRET to call it.');
   }
 }
 
@@ -2024,14 +2032,38 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   });
 
   scheduler.start();
-  const stop = () => { try { scheduler.stop(); } catch {} server.close(); };
-  process.once('SIGTERM', stop);
-  process.once('SIGINT', stop);
+  // SIGTERM or SIGINT: stop taking connections, give the requests in flight
+  // SHUTDOWN_TIMEOUT_MS (default 5 s) to finish, then close the rest so the
+  // process exits. A second signal exits at once.
+  const shutdownTimeout = Number(process.env.SHUTDOWN_TIMEOUT_MS) || 5000;
+  let stopping = false;
+  const stop = () => {
+    if (stopping) process.exit(1);
+    stopping = true;
+    try {
+      scheduler.stop();
+    } catch (err) {
+      console.error('[${packageName}] scheduler.stop() failed during shutdown:', err);
+    }
+    server.close();
+    server.closeIdleConnections();
+    setTimeout(() => server.closeAllConnections(), shutdownTimeout).unref();
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
 
   const port = Number(process.env.PORT) || 3000;
+  // HOST: in production every interface (IPv6 and IPv4, as Node listens by
+  // default), so a container's published port reaches the server; in
+  // development loopback, so nothing else on the network can.
+  const host = process.env.HOST || (isProd ? undefined : '127.0.0.1');
   // The mode decides what is served (the development build and the devtools,
   // or the production build only), so the first line says which this is.
-  server.listen(port, () => console.log(\`${packageName} → http://localhost:\${port} (\${isProd ? 'production' : 'development; NODE_ENV=production serves the production build'})\`));
+  server.listen(port, host, () => {
+    const { address, port: bound } = server.address();
+    const origin = \`http://\${address.includes(':') ? \`[\${address}]\` : address}:\${bound}\`;
+    console.log(\`${packageName} → \${origin} (\${isProd ? 'production' : 'development; NODE_ENV=production serves the production build'})\`);
+  });
 }
 `);
 

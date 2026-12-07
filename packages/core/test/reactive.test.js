@@ -16,6 +16,21 @@ describe('signal', () => {
     assert.equal(s(), 10);
   });
 
+  it("runs a wrapped signal's apply trap when setting its value", () => {
+    const value = signal(5);
+    let calls = 0;
+    const wrapped = new Proxy(value, {
+      apply(target, receiver, args) {
+        calls++;
+        return Reflect.apply(target, receiver, args);
+      },
+    });
+    const set = wrapped.set;
+    set(previous => previous * 2);
+    assert.equal(calls, 1);
+    assert.equal(value(), 10);
+  });
+
   it('should notify when writing -0 over +0 (Object.is, not ===)', () => {
     const s = signal(0);
     const seen = [];

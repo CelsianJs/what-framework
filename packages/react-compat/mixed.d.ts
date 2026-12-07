@@ -36,10 +36,10 @@ export function ReactIsland(props: { view: () => ReactElement | null; svg?: bool
  * it runs once and keeps its state, and each React render hands it the new
  * prop values as live props.
  */
-export function native<P>(component: (props: P) => any): FunctionComponent<P>;
+export function native<P>(component: (props: P) => unknown): FunctionComponent<P>;
 
 /** `native()` for an import, read when the element renders. */
-export function nativeRef<P>(get: () => (props: P) => any, name?: string): FunctionComponent<P>;
+export function nativeRef<P>(get: () => (props: P) => unknown, name?: string): FunctionComponent<P>;
 
 /**
  * A native component handed to React code as a value (`components={{ a: Link }}`,

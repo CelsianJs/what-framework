@@ -732,7 +732,9 @@ function reactTsconfig(file) {
         const text = fs.readFileSync(path.join(dir, 'tsconfig.json'), 'utf8');
         const found = /"jsxImportSource"\s*:\s*"([^"]*)"/.exec(text);
         source = found ? found[1] : '';
-      } catch {}
+      } catch {
+        // No readable tsconfig.json in this directory: look in the parent.
+      }
       tsconfigImportSource.set(dir, source);
     }
     if (source !== null) return source === 'react';

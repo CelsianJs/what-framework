@@ -6,12 +6,14 @@
 import { existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, statSync, copyFileSync, realpathSync } from 'fs';
 import { join, resolve, relative, extname, normalize, sep, posix } from 'path';
 import { createServer } from 'http';
+import { createServer as createNetServer } from 'net';
 import { spawn } from 'child_process';
 import { createRequire } from 'module';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { createHash } from 'crypto';
 import { gzipSync } from 'zlib';
 import { networkInterfaces } from 'os';
+import { assetMediaType } from './mime.js';
 import { inspectProject, runChecks } from './project.js';
 
 const require = createRequire(import.meta.url);
@@ -666,7 +668,7 @@ async function dev() {
   const wsClients = new Set();
 
   // No MCP server starts here. The agent's MCP client starts what-devtools-mcp
-  // itself (from .mcp.json), and its bridge needs ports 9229/9230: a second
+  // itself (from .mcp.json), and its bridge needs ports 9428/9429: a second
   // copy started by this command held them, so the agent's server exited with
   // "port in use" (and this server injects no devtools client to talk to it).
 
@@ -1180,8 +1182,15 @@ function serverUrl(host, port) {
 
 // server.listen() that ends the command with a message saying what to do when
 // the port is taken or not allowed, rather than an unhandled 'error' event.
+//
+// `localhost` names two loopback addresses, and Node listens on only the first
+// one the resolver returns (often ::1), so a client that dialled 127.0.0.1 was
+// refused. For it the server listens on 127.0.0.1 and a second listener on ::1
+// hands its connections to the same server. A machine with no IPv6 loopback
+// keeps the first; a port that another process holds on ::1 ends the command,
+// because a client dialling localhost could reach that process instead.
 function listen(server, port, host, name, onListening) {
-  server.once('error', (error) => {
+  const failed = (error) => {
     const fixes = {
       EADDRINUSE: `port ${port} is already in use. Stop the process using it, or pass another port: ${name} --port ${port + 1}`,
       EACCES: `no permission to listen on port ${port}. Use a port above 1023: ${name} --port ${port >= 1024 ? port + 1 : 3000}`,
@@ -1189,8 +1198,23 @@ function listen(server, port, host, name, onListening) {
       ENOTFOUND: `the host name ${host} does not resolve. Pass --host localhost, or --host 0.0.0.0 for every interface`,
     };
     fail(`\n  ${name}: ${fixes[error.code] ?? `could not listen on ${host}:${port}: ${error.message}`}\n`);
+  };
+  server.once('error', failed);
+  if (host !== 'localhost') {
+    server.listen(port, host, onListening);
+    return;
+  }
+  server.listen(port, '127.0.0.1', () => {
+    const ipv6 = createNetServer((socket) => server.emit('connection', socket));
+    ipv6.once('error', (/** @type {NodeJS.ErrnoException} */ error) => {
+      if (error.code === 'EADDRNOTAVAIL' || error.code === 'EAFNOSUPPORT') onListening();
+      else failed(error);
+    });
+    ipv6.listen(port, '::1', () => {
+      server.once('close', () => ipv6.close());
+      onListening();
+    });
   });
-  server.listen(port, host, onListening);
 }
 
 // `what dev`, `what build` and `what preview` serve and build buildless apps.
@@ -1865,23 +1889,14 @@ function isFile(path) {
   return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
 }
 
+const SERVED_EXTENSIONS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.png', '.jpg', '.svg', '.ico', '.woff2', '.woff']);
+
 function serveFile(res, filepath) {
   const ext = extname(filepath);
-  const types = {
-    '.html': 'text/html',
-    '.js': 'application/javascript',
-    '.mjs': 'application/javascript',
-    '.css': 'text/css',
-    '.json': 'application/json',
-    '.png': 'image/png',
-    '.jpg': 'image/jpeg',
-    '.svg': 'image/svg+xml',
-    '.ico': 'image/x-icon',
-    '.woff2': 'font/woff2',
-    '.woff': 'font/woff',
-  };
+  const type = ext === '.js' || ext === '.mjs' ? 'application/javascript'
+    : SERVED_EXTENSIONS.has(ext) ? assetMediaType(ext) : 'application/octet-stream';
   res.writeHead(200, {
-    'Content-Type': types[ext] || 'application/octet-stream',
+    'Content-Type': type,
     'Cache-Control': 'no-cache',
   });
   res.end(readFileSync(filepath));

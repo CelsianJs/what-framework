@@ -2547,8 +2547,14 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   let oldEnd = oldLen - 1;
   let newEnd = newLen - 1;
   // A key that reads the index (`key={`${t.term}-${i}`}`, `(item, i) => …`)
-  // is the position's too: an item that moved is not its row.
-  const moved = keyFn.length > 1 && oldEnd !== newEnd;
+  // is the position's too: an item that moved is not its row, and the paths
+  // below that match rows by item are off. `length` misses a rest or default
+  // parameter and `arguments` (`(...a) => a[1]` reports 0), so a key function
+  // of fewer parameters is asked for one item's key at two indexes, once,
+  // and only when an answer is needed.
+  let byIndex;
+  const readsIndex = () => (byIndex ??= keyFn.length > 1 || newKey(0) !== keyFn(newItems[0], 1));
+  const moved = oldEnd !== newEnd && readsIndex();
   while (oldEnd >= start && newEnd >= start) {
     if (moved || oldItems[oldEnd] !== newItems[newEnd]) {
       if (oldKey(oldEnd) !== newKey(newEnd)) break;
@@ -2572,7 +2578,7 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   // item is a dropped one (it moved), or a dropped row's key is in the new
   // range (the general path keeps that row for it).
   let drop = midNewLen ? 0 : midOldLen;
-  if (!drop && newEnd === newLen - 1 && keyFn.length < 2) {
+  if (!drop && newEnd === newLen - 1 && !readsIndex()) {
     let p = start;
     while (++p <= oldEnd && oldItems[p] !== newItems[start]);
     const added = start + oldEnd - p + 1;
@@ -2695,8 +2701,8 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
       // Whether old row `o` and new item `n` have one key. The same item has
       // the same key when the key does not read the index, so the shifted
       // rows of a move (the same items, one place along) read no key.
-      const byItem = keyFn.length < 2;
-      const sameKey = (o, n) => (byItem && oldItems[o] === newItems[n]) || oldKey(o) === newKey(n);
+      // At one index the same item has one key either way.
+      const sameKey = (o, n) => (oldItems[o] === newItems[n] && (o === n || !readsIndex())) || oldKey(o) === newKey(n);
 
       // Check forward move: item at old[start+fromRel] moved later
       const candidateKey = oldKey(start + fromRel);

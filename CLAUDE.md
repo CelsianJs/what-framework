@@ -234,7 +234,7 @@ Read-only, safe to call in parallel: `what_connection_status`, `what_errors`, `w
 **"No browser connected" / `connected: false`:**
 Open the app URL in a browser (or refresh with Cmd+Shift+R), wait 2-3 seconds, then retry. Offline tools still work: `what_connection_status`, `what_lint`, `what_scaffold`, `what_docs`, `what_fix`.
 
-**"The devtools bridge could not start: port 9229 is in use":**
+**"The devtools bridge could not start: port 9428 is in use":**
 Another what-devtools-mcp (often a second agent session in this project) holds the bridge port. The offline tools and docs still answer; `what_connection_status` names the PID holding it. Use that session, stop it, or set `WHAT_MCP_PORT` to two free consecutive ports.
 
 **"More than one page is connected":**

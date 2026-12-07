@@ -202,6 +202,16 @@ describe('P2-8 — what_lint rules shared with eslint-plugin-what', () => {
     assert.match(messages, /todos/);
     assert.doesNotMatch(messages, /'count'/);
   });
+
+  it('counts errors and warnings apart', async () => {
+    const { call } = await setup();
+    const code = "import { useForm, signal } from 'what-framework';\nexport const form = useForm;\nexport const todos = signal([]);\n";
+    const out = await call('what_lint', { code, rules: ['no-moved-imports', 'signal-debug-name'], compile: false });
+    const bySeverity = (severity) => out.issues.filter((i) => i.severity === severity).length;
+    assert.ok(bySeverity('error') > 0 && bySeverity('warning') > 0, JSON.stringify(out.issues));
+    assert.equal(out.errors, bySeverity('error'));
+    assert.equal(out.warnings, bySeverity('warning'));
+  });
 });
 
 describe('verifier regressions', () => {

@@ -408,14 +408,8 @@ export async function handleExtendedCommand(command, args, devtools) {
     // page-map — Structured map of the entire visible page
     // -------------------------------------------------------------------------
     case 'page-map': {
-      // Each category gets its own budget so a page with many landmarks
-      // doesn't starve out headings or components. Previous behaviour shared
-      // one `count` across all sections — a page with >maxElements landmarks
-      // returned headings: [] and components: [], which agents read as
-      // "the page has no headings / no components".
-      // maxElements is the total, split evenly across the four kinds (200
-      // gives each 50, as before); it used to be floored at 50 per kind, so
-      // a small budget changed nothing.
+      // Split the budget across categories so a page with many landmarks
+      // still reports its headings and components.
       const maxElements = args?.maxElements || 200;
       const perCategory = Math.max(1, Math.floor(maxElements / 4));
 

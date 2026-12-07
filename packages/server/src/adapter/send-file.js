@@ -8,28 +8,7 @@ import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
 import { pipeline } from 'node:stream';
 import { brotliCompress, constants as zlib, gzip } from 'node:zlib';
-
-const TYPES = {
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.html': 'text/html; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.map': 'application/json; charset=utf-8',
-  '.webmanifest': 'application/manifest+json; charset=utf-8',
-  '.xml': 'application/xml; charset=utf-8',
-  '.txt': 'text/plain; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.avif': 'image/avif',
-  '.ico': 'image/x-icon',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-};
+import { assetMediaType } from './mime.js';
 
 const COMPRESSIBLE = /^(?:text\/|application\/(?:json|manifest\+json|xml)|image\/svg\+xml)/;
 // Below this a compressed body saves less than its headers cost.
@@ -73,7 +52,7 @@ export function sendFile(req, res, file, options = {}) {
   }
 
   const production = options.production ?? process.env.NODE_ENV === 'production';
-  const type = options.contentType || TYPES[extname(file).toLowerCase()] || 'application/octet-stream';
+  const type = options.contentType || staticContentType(file);
   const headers = {
     'content-type': type,
     'cache-control': options.cacheControl || (production ? 'no-cache' : 'no-store'),
@@ -88,6 +67,12 @@ export function sendFile(req, res, file, options = {}) {
   readEntry(file, stat)
     .then((entry) => sendEntry(req, res, file, entry, headers, maxCacheBytes))
     .catch((err) => fail(res, err));
+}
+
+function staticContentType(file) {
+  const type = assetMediaType(extname(file).toLowerCase());
+  const text = type.startsWith('text/') || (type.startsWith('application/') && type !== 'application/octet-stream');
+  return text ? type + '; charset=utf-8' : type;
 }
 
 // The status line goes out only once the file is open, so a file that cannot

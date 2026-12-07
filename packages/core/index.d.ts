@@ -273,7 +273,7 @@ export function h<P extends Record<string, any>>(
 ): VNode<P>;
 
 export function Fragment(props: { children?: VNodeChild }): VNode;
-export function html(strings: TemplateStringsArray, ...values: any[]): VNode | VNode[];
+export function html(strings: TemplateStringsArray, ...values: unknown[]): VNode | VNode[];
 
 // --- DOM ---
 

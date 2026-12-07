@@ -7,7 +7,7 @@ AI-powered debugging for What Framework apps. Lets Claude Code, Cursor, Windsurf
 ## Architecture
 
 ```
-Browser (What App + devtools)  ──WebSocket:9229──▶  Node.js Process
+Browser (What App + devtools)  ──WebSocket:9428──▶  Node.js Process
                                                      ├── WS Bridge (state + events)
                                                      └── MCP Server (stdio) ◀── Claude Code / Cursor
 ```
@@ -186,7 +186,7 @@ import { installDevTools } from 'what-devtools';
 import { connectDevToolsMCP } from 'what-devtools-mcp/client';
 
 installDevTools(core);
-connectDevToolsMCP({ port: 9229 });
+connectDevToolsMCP({ port: 9428 });
 ```
 
 Install devtools before your app code so startup diagnostics are recorded.
@@ -210,14 +210,18 @@ so no page can read a credential for another origin.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `WHAT_MCP_PORT` env var | `9229` | WebSocket bridge port (pairing on port+1) |
+| `WHAT_MCP_PORT` env var | `9428` | WebSocket bridge port (pairing on port+1) |
 | `WHAT_MCP_TOKEN` env var | random | Pre-shared pairing key, when the bridge file cannot be shared |
-| Vite plugin `{ port }` | `9229` | Bridge port to use when no bridge file is found |
+| Vite plugin `{ port }` | `9428` | Bridge port to use when no bridge file is found |
 
-Port 9229 matches Node.js `--inspect` convention. If you're also debugging Node.js, set a different port:
+The bridge uses two consecutive ports, 9428 and 9429 by default. Earlier
+releases used 9229, the port of `node --inspect`, so a process being debugged
+kept the bridge from starting; set `WHAT_MCP_PORT=9229` to keep the old port.
+To use other ports, set the same first port in the MCP config and, if the dev
+server does not share the bridge file, in the Vite plugin:
 
 ```js
-whatDevToolsMCP({ port: 9230 })
+whatDevToolsMCP({ port: 9300 })
 ```
 
 ```json
@@ -226,7 +230,7 @@ whatDevToolsMCP({ port: 9230 })
     "what-devtools-mcp": {
       "command": "npx",
       "args": ["what-devtools-mcp"],
-      "env": { "WHAT_MCP_PORT": "9230" }
+      "env": { "WHAT_MCP_PORT": "9300" }
     }
   }
 }
@@ -243,7 +247,7 @@ Each page load is a session. Pass `session` (from the answer's `sessions`) to ev
 **A page under `refused` in `what_connection_status`**
 The bridge serves one dev-server origin at a time. Another app on another port is refused while the first has a live page.
 
-**WebSocket connection refused, or "The devtools bridge could not start: port 9229 is in use"**
+**WebSocket connection refused, or "The devtools bridge could not start: port 9428 is in use"**
 Another process holds the bridge port, often a second agent session's what-devtools-mcp in the same project. The server stays up (the offline tools and docs answer), and `what_connection_status` names the PID that holds the port. Use that session, stop it, or set `WHAT_MCP_PORT` to two free consecutive ports. `npx what doctor` (what-framework-cli) reports a bridge file whose process is gone.
 
 

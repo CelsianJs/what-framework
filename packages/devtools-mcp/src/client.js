@@ -14,6 +14,7 @@
 
 import { resolveSafeRead } from './safe-read.js';
 import { cacheSnapshot, invalidateCache } from './cache-commands.js';
+import { DEFAULT_BRIDGE_PORT } from './default-port.js';
 
 // Branded console logger
 const BADGE = 'background:#6366f1;color:#fff;padding:2px 6px;border-radius:3px;font-weight:bold';
@@ -100,16 +101,14 @@ function hydrationMismatch(data) {
   };
 }
 
-export function connectDevToolsMCP({ port = 9229, token = '', discoveryUrl = '' } = {}) {
+export function connectDevToolsMCP({ port = DEFAULT_BRIDGE_PORT, token = '', discoveryUrl = '' } = {}) {
   // Never connect in production
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') {
     return { disconnect() {}, reconnect() {}, isConnected: false, eventCount: 0 };
   }
-  try {
-    if (import.meta?.env?.PROD) {
-      return { disconnect() {}, reconnect() {}, isConnected: false, eventCount: 0 };
-    }
-  } catch {}
+  if (import.meta.env?.PROD) {
+    return { disconnect() {}, reconnect() {}, isConnected: false, eventCount: 0 };
+  }
 
   const pageId = newPageId();
   /** @type {WebSocket | null} */

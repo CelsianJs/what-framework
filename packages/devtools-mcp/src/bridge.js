@@ -31,6 +31,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, relative, isAbsolute, resolve } from 'node:path';
+import { DEFAULT_BRIDGE_PORT } from './default-port.js';
 
 const MAX_EVENT_LOG = 2000;
 const MAX_ERROR_LOG = 100;
@@ -128,7 +129,7 @@ function failedBridge(port, failure) {
  * @param {string} [options.projectRoot] Directory whose dev servers may pair (default: cwd)
  * @param {(err: any) => void} [options.onError]
  */
-export function createBridge({ port = 9229, host = '127.0.0.1', projectRoot = process.cwd(), onError } = {}) {
+export function createBridge({ port = DEFAULT_BRIDGE_PORT, host = '127.0.0.1', projectRoot = process.cwd(), onError } = {}) {
   if (!Number.isInteger(port) || port < 1 || port > 65534) {
     const failure = { error: `The bridge port ${JSON.stringify(port)} is not a port number from 1 to 65534 (the bridge also listens on port+1)`, hint: PORT_HINT };
     console.error(`[what-devtools-mcp] ${failure.error}. ${failure.hint}`);

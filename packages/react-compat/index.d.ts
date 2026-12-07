@@ -160,7 +160,7 @@ export function useActionState<S, P>(
 ): [state: Awaited<S>, dispatch: (payload: P) => void, isPending: boolean];
 export function useEffectEvent<T extends (...args: any[]) => any>(callback: T): T;
 export function useId(): string;
-export function useDebugValue<T>(value?: T, format?: (value: T) => any): void;
+export function useDebugValue<T>(value?: T, format?: (value: T) => unknown): void;
 export function use<T>(usable: Promise<T> | Context<T>): T;
 
 // ---------------------------------------------------------------------------

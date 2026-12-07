@@ -66,6 +66,11 @@ In production, set `WHAT_REVALIDATE_SECRET` to enable the on-demand
 revalidation webhook. Without it the app still serves, logs one warning, and
 `POST /__what_revalidate` returns 404.
 
+`server.js` listens on every interface in production and on `127.0.0.1` in
+development (set `HOST` to change it) and prints the address it bound. On
+SIGTERM it gives open requests `SHUTDOWN_TIMEOUT_MS` (default 5000) to finish,
+then closes them and exits.
+
 ### Static site + islands template
 
 ```bash

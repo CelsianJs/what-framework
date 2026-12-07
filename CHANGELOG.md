@@ -6,6 +6,22 @@ All notable changes to What Framework will be documented in this file.
 
 ### Fixed
 
+- The full-stack scaffold's `server.js` exits after SIGTERM or SIGINT even
+  with a request still open: it gives open requests `SHUTDOWN_TIMEOUT_MS`
+  (default 5000) to finish, then closes them. Before, one unfinished request
+  kept the process running until the runtime killed it. A second signal exits
+  at once, and a `scheduler.stop()` that throws is logged instead of ignored.
+- The full-stack scaffold's `server.js` listens on `127.0.0.1` in development
+  instead of every interface, and prints the address it bound instead of
+  `localhost`. Production still listens on every interface. `HOST` picks
+  another address. The development server no longer prints the revalidate
+  secret it generates.
+- `what preview` and `what dev` on `localhost` (the default host) answer on
+  both loopback addresses. Node listened on the first address `localhost`
+  resolved to, often only `::1`, so a client that dialled `127.0.0.1` was
+  refused. A port that another process holds on `::1` now ends the command
+  with the "already in use" message.
+
 - `createServer()` takes `shutdownTimeout` (ms). SIGTERM or SIGINT then stops
   taking connections, closes the idle ones, and closes the requests still
   open at the deadline, so the process exits; before, the server handled the
@@ -43,6 +59,33 @@ All notable changes to What Framework will be documented in this file.
   a template that also holds `<svg>` or `<math>`. It reported
   `children.parts is not a function` and failed the page, while
   `renderToString` and `renderToHydratableString` wrote it.
+- In development, a store action that assigns a key that is not state, such
+  as a misspelt key or a derived value, reports `ERR_STORE_WRITE_NOT_STATE`
+  (a warning) once per write. The write was dropped with no message.
+  Production still drops it without a report.
+- The file router throws when it cannot read a page file (EACCES, EISDIR),
+  naming the file. Before, the error was swallowed and the route was
+  generated without the page's `page` config or the exports it declares,
+  such as `loader`. A page deleted between the scan and the read still gets the
+  defaults.
+- what-devtools logs a subscriber that throws, as
+  `[what-devtools] a "<event>" listener threw:`, and still calls the others.
+  It warns when it cannot load `what-core/internal`, where before the panel
+  showed no signals, effects or components with no message.
+- With `configureText({ measure: true })`, what-text warns once when measuring
+  text fails, for example when `@chenglou/pretext` is not installed. The
+  error and its install hint were dropped. Text still renders, unmeasured.
+- A keyed list whose key function reads the index through a rest parameter,
+  a default value or `arguments`, such as `(...a) => a[1]` or
+  `(item, i = 0) => item.id + i`, rebuilds a row whose key changed. The
+  reconciler told index keys apart by `keyFn.length > 1`, which is 0 or 1 for
+  those forms, so when the first row was dropped and one added at the end,
+  rows kept their DOM nodes under changed keys. Now a key function of fewer
+  than two parameters is asked for the first item's key at index 0 and at
+  index 1, and counts as reading the index when the two differ. It is asked
+  at most once per update. The
+  async-app, data-app and mixed-hydrate size ceilings rise by 64 B each
+  for it (+32, +11 and +19 B measured).
 
 ### Performance
 
@@ -103,14 +146,14 @@ All notable changes to What Framework will be documented in this file.
   `modulepreload` (Safari before 17, Firefox before 115). Those browsers
   still load every chunk, only later. Set
   `build.modulePreload: { polyfill: true }` to keep it.
-- `vite build` compiles in worker threads once a build has compiled 512
-  modules, so a large app compiles on several cores. The main thread keeps
-  compiling until a worker has loaded the compiler, and a build of a few
-  hundred modules never starts one. The output is byte-identical.
-  `what({ workers: false })` or `WHAT_COMPILER_WORKERS=0`
-  compiles on the main thread; `what({ workers: n })` sets the pool size
-  (default: available cores minus one, at most 4, and none with fewer than
-  4 available cores).
+- `vite build` can compile in worker threads: `what({ workers: true })`
+  (available cores minus one, at most 4, and none with fewer than 4 available
+  cores), `what({ workers: n })` or `WHAT_COMPILER_WORKERS=n`. The pool starts
+  once a build has compiled 512 modules, and the main thread keeps compiling
+  until a worker has loaded the compiler. The output is byte-identical. It is
+  off by default: on every app measured it spent more CPU than it saved in
+  wall time (10% faster for 39% more CPU at about 1,100 modules on 8 cores, a
+  tie for 23% more at 1,063). The compiler README says when to turn it on.
 - Compile a module with no JSX (one the Vite plugin compiles for its server
   actions or development names) about 20% faster: the compiler no longer runs
   its JSX-only passes and call analysis on it. The output is unchanged.
@@ -129,6 +172,11 @@ All notable changes to What Framework will be documented in this file.
 
 ### CLI and agent tooling
 
+- The devtools bridge listens on 9428 (pairing on 9429) by default instead of
+  9229 and 9230. 9229 is the port of `node --inspect`, so a process being
+  debugged kept the bridge from starting. `WHAT_MCP_PORT`, the Vite plugin's
+  `port` and `connectDevToolsMCP({ port })` still choose the port;
+  `WHAT_MCP_PORT=9229` keeps the old one.
 - The `what dev` reload client no longer polls `/__what_hmr` every 2 s while
   its socket is down: the dev server never answered that path, so the poll
   failed each time and the error was swallowed.
@@ -188,13 +236,27 @@ All notable changes to What Framework will be documented in this file.
 
 ### Repository
 
+- Split reactive diagnostics and the compiler into modules organized by
+  responsibility. The import paths and generated JSX contract stay the same.
+- New tests close gaps a mutation run found: a keyed reorder moves the fewest
+  rows (a dropped LIS predecessor moved rows without need and kept the right
+  order, so no test saw it); every request-body reader takes exactly
+  `bodyLimit` bytes and refuses one more; `shutdownTimeout: 0` is accepted.
+  The `createServer({ shutdownTimeout })` tests kill their server processes
+  and fail 5 s after a signal that did not stop one, where a server that
+  never closed held the test run open until an outside timeout.
 - `npm test` builds the packages first (a `pretest` script running
   `scripts/build.js`, about a fifth of a second here). On a fresh clone,
   `npm install && npm test` failed 20 to 28 tests that import `dist/` until
   `npm run build` ran. CONTRIBUTING.md and docs/DEVELOPMENT.md say so.
   Node 24 still prints an EBADENGINE warning for the devDependency
   `@celsian/vura-contract` (0.10.0, the latest release, declares
-  `node >=20 <23`); it does not affect the tests.
+  `node >=20 <23`); it does not affect the tests. It needs a Vura release,
+  `@celsian/vura-contract` 0.10.1 with `"engines": { "node": ">=20" }`, then
+  `^0.10.1` here (CONTRIBUTING.md).
+- `npm run check:size` fails when README.md quotes other counter sizes than
+  it measures, and `npm run check:size -- --write-readme` writes the measured
+  ones. The README said 9345 B and 5541 B.
 
 ## [0.15.1] - Unreleased
 

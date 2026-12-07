@@ -775,7 +775,7 @@ Static imports, re-exports, literal \`import()\` calls and literal \`new URL(pat
 
 ## Environment Variables
 
-- \`WHAT_MCP_PORT\`: port of the devtools MCP bridge (default: 9229)
+- \`WHAT_MCP_PORT\`: port of the devtools MCP bridge (default: 9428)
 - \`NODE_ENV\`: anything but \`'production'\` keeps the development tier (diagnostics, devtools hooks) in unbuilt code; production builds from what-compiler/vite and the published \`dist\` remove it
 `;
 

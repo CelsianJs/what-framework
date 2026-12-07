@@ -25,7 +25,7 @@ export default defineConfig({
   },
   define: {
     __BRIDGE_AUTH_TOKEN__: JSON.stringify(process.env.WHAT_MCP_TOKEN || ''),
-    __BRIDGE_PORT__: JSON.stringify(parseInt(process.env.WHAT_MCP_PORT || '9229', 10)),
+    __BRIDGE_PORT__: JSON.stringify(parseInt(process.env.WHAT_MCP_PORT || '9428', 10)),
   },
   server: {
     port: 3456,

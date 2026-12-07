@@ -3,7 +3,7 @@
 
 # Error codes
 
-Every code in What's error catalogue, all 86 of them: 48 errors and 38 warnings.
+Every code in What's error catalogue, all 87 of them: 48 errors and 39 warnings.
 
 Each one carries a suggestion and a worked example, and says how it reaches you.
 The same catalogue backs the `what_errors` and `what_fix` MCP tools and ships as
@@ -121,6 +121,7 @@ package exports removes it. A bundler resolves one of three files per export:
 | [`ERR_STATE_READ_ONCE`](#err-state-read-once) | warning | State ``name`` is read once in <`component`>: `reason`. |
 | [`ERR_STATIC_WRITE_ESCAPE`](#err-static-write-escape) | error | [what-server] Refusing to write outside outDir: `path` |
 | [`ERR_STORAGE_FAILED`](#err-storage-failed) | warning | useLocalStorage("`key`") could not `operation` localStorage: `reason`. |
+| [`ERR_STORE_WRITE_NOT_STATE`](#err-store-write-not-state) | warning | A createStore action assigned "`key`", which is not a state field of the store, so the value was dropped. |
 | [`ERR_SUSPEND_IN_TRANSITION`](#err-suspend-in-transition) | warning | Component "`component`" suspended while a transition committed: its fallback shows. |
 | [`ERR_SYMBOL_CHILD`](#err-symbol-child) | warning | A Symbol (`symbol`) is a child of <`component`>, which renders nothing for it (`path`). |
 | [`ERR_TEMPLATE_NAMESPACE`](#err-template-namespace) | error | The compiled template for <`tag`> has no namespace flag, so its root would render as an unknown HTML element instead of SVG or MathML. |
@@ -1839,6 +1840,28 @@ A write fails when the quota is exhausted or storage is disabled (private browsi
 ```jsx
 // Good - a namespaced key and a small value:
 const theme = useLocalStorage('myapp:theme', 'light');
+```
+
+## ERR_STORE_WRITE_NOT_STATE
+
+**Severity:** warning
+  ·  **Raised by:** `what-core`
+  ·  **Detected:** reported
+
+> A createStore action assigned "{{key}}", which is not a state field of the store, so the value was dropped.
+
+In an action, assigning `this.key` writes a state field: a key the store definition gives a plain initial value. Any other key is dropped (a misspelling such as this.cuont = 1 changes nothing). Check the spelling, or give the field an initial value in createStore(). A derived() value follows the state it reads, so write that state instead; an action cannot be replaced.
+
+```jsx
+import { createStore } from 'what-framework';
+
+// Bad - "cuont" is not a field of the store, so the count never changes:
+const useCounter = createStore({ count: 0, increment() { this.cuont = this.count + 1; } });
+useCounter().increment();
+
+// Good:
+const useCounter = createStore({ count: 0, increment() { this.count = this.count + 1; } });
+useCounter().increment();
 ```
 
 ## ERR_SUSPEND_IN_TRANSITION

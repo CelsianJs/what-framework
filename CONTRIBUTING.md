@@ -6,6 +6,8 @@ Thanks for your interest in contributing! Here's how to get started.
 
 Use Node 24 LTS for repository development and release verification. The public runtime packages retain their Node 20+ contract; Node 20 is a legacy compatibility lane, not the recommended development environment. Older Node 20 and 22 point releases may not satisfy the locked ESLint/JSDOM tooling engines.
 
+On Node 24, `npm install` prints one `EBADENGINE` warning for `@celsian/vura-contract`, a devDependency the Vura adapter tests validate manifests with. Its 0.10.0 release declares `node >=20 <23`, though it has no dependencies and runs on Node 24, where the tests pass. The warning cannot be silenced from this repository without hiding every install warning; it goes away when Vura publishes `@celsian/vura-contract` 0.10.1 with `"engines": { "node": ">=20" }` and this repository's devDependency moves to `^0.10.1`.
+
 ```bash
 git clone https://github.com/CelsianJs/what-framework.git
 cd what-framework

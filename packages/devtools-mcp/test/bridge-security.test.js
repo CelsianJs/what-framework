@@ -41,7 +41,10 @@ describe('pairing', () => {
     started = await startBridge();
     const key = started.bridge.pairingKey;
     assert.equal((await pair(started.bridge, { key: 'nope', origin: 'http://localhost:5173', root: started.projectRoot })).status, 401);
-    assert.equal((await pair(started.bridge, { key, origin: 'http://evil.example', root: started.projectRoot })).status, 400);
+    // Loopback means these three hosts exactly, as a browser writes the origin.
+    for (const origin of ['http://evil.example', 'http://evil.test', 'http://localhost.evil.example', 'http://127.0.0.1.nip.io', 'http://0.0.0.0:5173', 'http://[::2]:5173', 'http://localhost:5173/', 'ws://localhost:5173', 'null']) {
+      assert.equal((await pair(started.bridge, { key, origin, root: started.projectRoot })).status, 400, origin);
+    }
     assert.equal((await pair(started.bridge, { key, origin: 'http://localhost:5173', root: '/' })).status, 403);
   });
 

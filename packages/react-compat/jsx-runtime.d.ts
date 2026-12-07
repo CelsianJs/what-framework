@@ -12,11 +12,11 @@ import type { ReactElement, ReactNode, Ref, Key } from './index.js';
 
 export { Fragment } from './index.js';
 
-export function jsx(type: any, props: any, key?: Key): ReactElement;
-export function jsxs(type: any, props: any, key?: Key): ReactElement;
+export function jsx(type: unknown, props: unknown, key?: Key): ReactElement;
+export function jsxs(type: unknown, props: unknown, key?: Key): ReactElement;
 // The dev runtime ("jsx": "react-jsxdev") calls jsxDEV instead of jsx. Without a
 // declaration, a TypeScript project on the dev transform fails to resolve it.
-export function jsxDEV(type: any, props: any, key?: Key): ReactElement;
+export function jsxDEV(type: unknown, props: unknown, key?: Key): ReactElement;
 
 type EventHandler<E extends Event = Event> = (
   event: E & { currentTarget: EventTarget & Element; target: Element },

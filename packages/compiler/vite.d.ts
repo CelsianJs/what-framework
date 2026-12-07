@@ -53,12 +53,13 @@ export interface WhatVitePluginOptions {
    */
   verbose?: boolean;
   /**
-   * `vite build` compiles in worker threads once a build has compiled 512
-   * modules and a worker is ready. false compiles on the main thread; a
-   * number sets the pool size.
-   * Defaults to `os.availableParallelism() - 1`, at most 4, and 0 with fewer
-   * than 4 available cores. The environment variable `WHAT_COMPILER_WORKERS`
-   * overrides it (`0` is off).
+   * Compile in worker threads during `vite build`, once a build has compiled
+   * 512 modules and a worker is ready. true starts
+   * `os.availableParallelism() - 1` workers, at most 4, and none with fewer
+   * than 4 available cores; a number sets the pool size. Defaults to false
+   * (the main thread), because the pool costs more CPU than it saves in wall
+   * time on the apps measured. The environment variable
+   * `WHAT_COMPILER_WORKERS` overrides it (`0` is off).
    */
   workers?: boolean | number;
   /**

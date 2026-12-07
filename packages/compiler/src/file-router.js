@@ -26,6 +26,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { commentEnd } from './tables/comment-end.js';
 
 const PAGE_EXTENSIONS = new Set(['.jsx', '.tsx', '.js', '.ts']);
 const IGNORED_FILES = new Set(['_layout', '_error', '_loading', '_404']);
@@ -271,16 +272,10 @@ function objectLiteralToJson(source, start) {
     const ch = source[i];
 
     // --- comments: dropped before anything else can trip over them ---------
-    if (ch === '/' && source[i + 1] === '/') {
-      const nl = source.indexOf('\n', i);
-      i = nl === -1 ? source.length : nl; // leave the newline as whitespace
-      out.push(' ');
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      const close = source.indexOf('*/', i + 2);
-      if (close === -1) throw new SyntaxError('unterminated block comment');
-      i = close + 2;
+    const comment = ch === '/' ? commentEnd(source, i) : 0;
+    if (comment !== 0) {
+      if (comment < 0) throw new SyntaxError('unterminated block comment');
+      i = comment;
       out.push(' ');
       continue;
     }
@@ -350,16 +345,10 @@ function isKeyPosition(source, from) {
   while (i < source.length) {
     const ch = source[i];
     if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') { i++; continue; }
-    if (ch === '/' && source[i + 1] === '/') {
-      const nl = source.indexOf('\n', i);
-      if (nl === -1) return false;
-      i = nl + 1;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      const close = source.indexOf('*/', i + 2);
-      if (close === -1) return false;
-      i = close + 2;
+    const comment = ch === '/' ? commentEnd(source, i) : 0;
+    if (comment !== 0) {
+      if (comment < 0) return false;
+      i = comment;
       continue;
     }
     return ch === ':';
@@ -465,6 +454,24 @@ export function detectPageExports(source) {
   };
 }
 
+/**
+ * A page's `export const page` config and the exports the route module wires
+ * up, read from its source. A page removed since the scan (an edit racing a
+ * build) reads as a client page with no exports, and the bundler then names
+ * the file it cannot import. Any other read error (no permission, a directory
+ * named like a page) is thrown, naming the file.
+ */
+function readPage(filePath) {
+  let source;
+  try {
+    source = fs.readFileSync(filePath, 'utf-8');
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    source = '';
+  }
+  return { pageConfig: extractPageConfig(source, { filePath }), detected: detectPageExports(source) };
+}
+
 /** A page's route fields that come from its own exports (preload, middleware), and their imports. */
 function routeExports(detected, varName) {
   const names = [];
@@ -499,14 +506,7 @@ export function generateRoutesModule(pagesDir, rootDir) {
     const varName = `_page${i}`;
     const relPath = toImportPath(page.filePath, rootDir);
 
-    // Read file to extract page config + detect loader/getStaticPaths exports
-    let pageConfig = { mode: 'client' };
-    let detected = { hasLoader: false, hasGetStaticPaths: false, hasPageConfig: false, hasPreload: false, hasMiddleware: false };
-    try {
-      const source = fs.readFileSync(page.filePath, 'utf-8');
-      pageConfig = extractPageConfig(source, { filePath: page.filePath });
-      detected = detectPageExports(source);
-    } catch {}
+    const { pageConfig, detected } = readPage(page.filePath);
     const own = routeExports(detected, varName);
     imports.push(own.named ? `import ${varName}, { ${own.named} } from '${relPath}';` : `import ${varName} from '${relPath}';`);
 
@@ -587,13 +587,7 @@ export function generateServerRoutesModule(pagesDir, rootDir) {
     const ns = `_page${i}_ns`;
     const relPath = toImportPath(page.filePath, rootDir);
 
-    let pageConfig = { mode: 'client' };
-    let detected = { hasLoader: false, hasGetStaticPaths: false, hasPageConfig: false, hasPreload: false, hasMiddleware: false };
-    try {
-      const source = fs.readFileSync(page.filePath, 'utf-8');
-      pageConfig = extractPageConfig(source, { filePath: page.filePath });
-      detected = detectPageExports(source);
-    } catch {}
+    const { pageConfig, detected } = readPage(page.filePath);
 
     const needsNs = detected.hasLoader || detected.hasGetStaticPaths || detected.hasPageConfig || detected.hasPreload || detected.hasMiddleware;
     if (needsNs) {

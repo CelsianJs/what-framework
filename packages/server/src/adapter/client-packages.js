@@ -6,6 +6,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { commentEnd } from './comment-end.js';
 
 // In development the page also loads the two devtools entries the client
 // entry imports behind __WHAT_DEV__ (the rest of what-devtools-mcp is the Node
@@ -176,13 +177,10 @@ function codeOf(src) {
   while (i < src.length) {
     const c = src[i];
     const n = src[i + 1];
-    if (c === '/' && n === '/') {
-      const end = src.indexOf('\n', i);
-      i = end === -1 ? src.length : end;
-    } else if (c === '/' && n === '*') {
-      const end = src.indexOf('*/', i + 2);
-      i = end === -1 ? src.length : end + 2;
-      out += ' ';
+    const comment = c === '/' ? commentEnd(src, i) : 0;
+    if (comment !== 0) {
+      i = comment < 0 ? src.length : comment;
+      if (n === '*') out += ' ';
     } else if (c === '"' || c === "'") {
       let j = i + 1;
       while (j < src.length && src[j] !== c && src[j] !== '\n') j += src[j] === '\\' ? 2 : 1;

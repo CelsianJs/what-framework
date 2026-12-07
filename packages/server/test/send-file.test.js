@@ -84,6 +84,8 @@ test('sendFile: If-None-Match answers 304 until the file changes, then 200', asy
   assert.equal(again.headers.vary, 'Accept-Encoding');
   const weak = await get('app.js', { 'accept-encoding': 'br', 'if-none-match': `"other", W/${first.headers.etag}` });
   assert.equal(weak.status, 304, 'If-None-Match compares weakly and takes a list');
+  const any = await get('app.js', { 'accept-encoding': 'br', 'if-none-match': '*' });
+  assert.equal(any.status, 304, 'If-None-Match: * matches any current file');
 
   await writeFile(file, SOURCE.replace('row 7', 'row seven'));
   const changed = await get('app.js', { 'accept-encoding': 'br', 'if-none-match': first.headers.etag });

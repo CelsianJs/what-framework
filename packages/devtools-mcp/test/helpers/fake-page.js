@@ -99,7 +99,9 @@ export async function startBridge(options = {}) {
  * action. Built in: sync, state, signal, app-info, set-signal.
  */
 export function connectPage(bridge, { state = defaultState(), origin, token = bridge.pairingKey, pageId = `page-${Math.random().toString(36).slice(2)}`, url = 'http://localhost:5173/', title = 'Test app', handle } = {}) {
-  const socket = new WebSocket(`ws://127.0.0.1:${bridge.port}/?token=${encodeURIComponent(token)}&page=${pageId}`, origin ? { headers: { Origin: origin } } : {});
+  // handshakeTimeout: a bridge that never answers the upgrade (one that threw
+  // while checking it) fails the connect instead of leaving the test waiting.
+  const socket = new WebSocket(`ws://127.0.0.1:${bridge.port}/?token=${encodeURIComponent(token)}&page=${pageId}`, { handshakeTimeout: 5000, ...(origin ? { headers: { Origin: origin } } : {}) });
   const page = {
     socket,
     state,

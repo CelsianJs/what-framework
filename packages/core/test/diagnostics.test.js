@@ -351,6 +351,22 @@ describe('core checks report through the channel', () => {
     assert.equal(events[0].data.key, 'doubled');
   });
 
+  it('a store action that assigns a key that is not state reports ERR_STORE_WRITE_NOT_STATE, once per write', async () => {
+    const { createStore, derived } = await import('../src/store.js');
+    const useCounter = createStore({
+      count: 0,
+      doubled: derived((state) => state.count * 2),
+      typo() { this.cuont = 1; },
+      toDerived() { this.doubled = 5; },
+      fine() { this.count = 2; },
+    });
+    const store = useCounter();
+    const events = quietly(() => { store.typo(); store.toDerived(); store.fine(); });
+    assert.deepEqual(events.map((e) => [e.code, e.data.key]), [['ERR_STORE_WRITE_NOT_STATE', 'cuont'], ['ERR_STORE_WRITE_NOT_STATE', 'doubled']]);
+    assert.equal(store.count, 2, 'a state write still applies');
+    assert.equal(store.doubled, 4);
+  });
+
   it('useLocalStorage reports ERR_STORAGE_FAILED for unreadable stored JSON from another tab', async () => {
     const { useLocalStorage } = await import('../src/helpers.js');
     const events = quietly(() => {

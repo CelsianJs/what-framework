@@ -126,7 +126,7 @@ export interface RenderTestResult {
   unmount(): void;
 }
 
-export function renderTest<P = {}>(Component: (props: P) => any, props?: P): RenderTestResult;
+export function renderTest<P = {}>(Component: (props: P) => unknown, props?: P): RenderTestResult;
 
 /** Run every pending effect synchronously, so assertions see settled DOM. */
 export function flushEffects(): void;

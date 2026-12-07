@@ -25,7 +25,8 @@ export function derived(fn) {
 // Creates a reactive store with actions. Each key becomes a signal.
 //
 // In an action, `this` reads the current state and derived values, and
-// assigning a state key writes its signal. The assignment is what notifies: an
+// assigning a state key writes its signal. Assigning any other key is dropped,
+// with ERR_STORE_WRITE_NOT_STATE in development. The assignment is what notifies: an
 // in-place mutation such as `this.items.push(item)` changes the array but no
 // reader re-runs, so assign a new value instead. An action runs as one batch
 // and returns what the function returns.
@@ -96,6 +97,7 @@ export function createStore(definition) {
           },
           set(_, prop, val) {
             if (signals[prop]) signals[prop].set(val);
+            else if (__DEV__) report('ERR_STORE_WRITE_NOT_STATE', { data: { key: String(prop) } });
             return true;
           },
         });
