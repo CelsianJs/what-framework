@@ -177,8 +177,18 @@ export function measureTextIfEnabled(parent, text) {
     const width = parent.clientWidth || 0;
     const lh = parseFloat(font.lineHeight) || parseFontSize(font.fontSize) * 1.2;
     if (width === 0) return;
-    measureText(text, fontStr, width, lh).catch(() => {});
+    measureText(text, fontStr, width, lh).catch(reportMeasureFailure);
   });
+}
+
+// A measurement that fails (@chenglou/pretext is not installed, or it threw)
+// is logged once: the text still renders, unmeasured. Silently dropping it hid
+// the install hint in ensurePretext's error from an app that set measure: true.
+let measureFailureReported = false;
+function reportMeasureFailure(err) {
+  if (measureFailureReported) return;
+  measureFailureReported = true;
+  console.warn('[what-text] measure is on, but measuring text failed, so text renders unmeasured:', err);
 }
 
 export function _wasMeasureHookInvoked() {
@@ -198,5 +208,6 @@ export function _resetTextEngineForTests() {
   measureCache.clear();
   fontsReadyPromise = null;
   _hookInvocationCount = 0;
+  measureFailureReported = false;
   _setTextInsertHook(null);
 }

@@ -237,9 +237,14 @@ const MAX_ERRORS = 100;
 // Event listeners for the DevPanel
 const listeners = new Set();
 
+// A listener that throws is logged and the others still run.
 function emit(event, data) {
   for (const fn of listeners) {
-    try { fn(event, data); } catch {}
+    try {
+      fn(event, data);
+    } catch (err) {
+      console.error(`[what-devtools] a "${event}" listener threw:`, err);
+    }
   }
 }
 
@@ -827,9 +832,9 @@ export function installDevTools(coreModule) {
   if (coreModule && coreModule.__setDevToolsHooks) {
     installInto(coreModule);
   } else {
-    try {
-      import('what-core/internal').then(installInto).catch(() => {});
-    } catch {}
+    import('what-core/internal').then(installInto).catch((err) => {
+      console.warn('[what-devtools] could not hook into what-core, so the devtools see no signals, effects or components:', err);
+    });
   }
 
   if (typeof window !== 'undefined') {

@@ -465,6 +465,24 @@ export function detectPageExports(source) {
   };
 }
 
+/**
+ * A page's `export const page` config and the exports the route module wires
+ * up, read from its source. A page removed since the scan (an edit racing a
+ * build) reads as a client page with no exports, and the bundler then names
+ * the file it cannot import. Any other read error (no permission, a directory
+ * named like a page) is thrown, naming the file.
+ */
+function readPage(filePath) {
+  let source;
+  try {
+    source = fs.readFileSync(filePath, 'utf-8');
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    source = '';
+  }
+  return { pageConfig: extractPageConfig(source, { filePath }), detected: detectPageExports(source) };
+}
+
 /** A page's route fields that come from its own exports (preload, middleware), and their imports. */
 function routeExports(detected, varName) {
   const names = [];
@@ -499,14 +517,7 @@ export function generateRoutesModule(pagesDir, rootDir) {
     const varName = `_page${i}`;
     const relPath = toImportPath(page.filePath, rootDir);
 
-    // Read file to extract page config + detect loader/getStaticPaths exports
-    let pageConfig = { mode: 'client' };
-    let detected = { hasLoader: false, hasGetStaticPaths: false, hasPageConfig: false, hasPreload: false, hasMiddleware: false };
-    try {
-      const source = fs.readFileSync(page.filePath, 'utf-8');
-      pageConfig = extractPageConfig(source, { filePath: page.filePath });
-      detected = detectPageExports(source);
-    } catch {}
+    const { pageConfig, detected } = readPage(page.filePath);
     const own = routeExports(detected, varName);
     imports.push(own.named ? `import ${varName}, { ${own.named} } from '${relPath}';` : `import ${varName} from '${relPath}';`);
 
@@ -587,13 +598,7 @@ export function generateServerRoutesModule(pagesDir, rootDir) {
     const ns = `_page${i}_ns`;
     const relPath = toImportPath(page.filePath, rootDir);
 
-    let pageConfig = { mode: 'client' };
-    let detected = { hasLoader: false, hasGetStaticPaths: false, hasPageConfig: false, hasPreload: false, hasMiddleware: false };
-    try {
-      const source = fs.readFileSync(page.filePath, 'utf-8');
-      pageConfig = extractPageConfig(source, { filePath: page.filePath });
-      detected = detectPageExports(source);
-    } catch {}
+    const { pageConfig, detected } = readPage(page.filePath);
 
     const needsNs = detected.hasLoader || detected.hasGetStaticPaths || detected.hasPageConfig || detected.hasPreload || detected.hasMiddleware;
     if (needsNs) {

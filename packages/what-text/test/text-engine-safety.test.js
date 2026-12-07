@@ -122,3 +122,34 @@ describe('text-engine safety: measure mode does not alter DOM output', () => {
     assert.equal(onContainer.textContent, 'static dynamic');
   });
 });
+
+describe('text-engine: a measurement that fails', () => {
+  beforeEach(() => {
+    _resetTextEngineForTests();
+  });
+
+  it('is logged once, and the text still renders', async () => {
+    _setPretextForTests({
+      prepareWithSegments: () => { throw new Error('pretext failed'); },
+      layoutWithLines: () => ({ lines: [], lineCount: 0, height: 0 }),
+    });
+    configureText({ measure: true });
+    const warned = [];
+    const original = console.warn;
+    console.warn = (...args) => warned.push(args);
+    try {
+      for (const text of ['first', 'second']) {
+        const el = createContainer();
+        Object.defineProperty(el, 'clientWidth', { value: 400 });
+        insert(el, () => text);
+        assert.equal(el.textContent, text);
+      }
+      await new Promise((r) => setTimeout(r, 30));
+    } finally {
+      console.warn = original;
+    }
+    assert.equal(warned.length, 1, JSON.stringify(warned.map((w) => String(w[0]))));
+    assert.match(String(warned[0][0]), /\[what-text\] measure is on, but measuring text failed/);
+    assert.equal(warned[0][1].message, 'pretext failed');
+  });
+});

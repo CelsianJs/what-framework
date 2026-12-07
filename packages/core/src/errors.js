@@ -754,6 +754,20 @@ const useCounter = createStore({ count: 0, doubled: derived(() => 0) });
 const useCounter = createStore({ count: 0, doubled: derived(state => state.count * 2) });`,
   },
 
+  STORE_WRITE_NOT_STATE: {
+    code: 'ERR_STORE_WRITE_NOT_STATE',
+    severity: 'warning',
+    template: 'A createStore action assigned "{{key}}", which is not a state field of the store, so the value was dropped.',
+    suggestion: 'In an action, assigning `this.key` writes a state field: a key the store definition gives a plain initial value. Any other key is dropped (a misspelling such as this.cuont = 1 changes nothing). Check the spelling, or give the field an initial value in createStore(). A derived() value follows the state it reads, so write that state instead; an action cannot be replaced.',
+    codeExample: `import { createStore } from 'what-framework';
+
+// Bad - "cuont" is not a field of the store, so the count never changes:
+const useCounter = createStore({ count: 0, increment() { this.cuont = this.count + 1; } });
+
+// Good:
+const useCounter = createStore({ count: 0, increment() { this.count = this.count + 1; } });`,
+  },
+
   FORM_HANDLER_WITHOUT_EVENT: {
     code: 'ERR_FORM_HANDLER_WITHOUT_EVENT',
     severity: 'warning',

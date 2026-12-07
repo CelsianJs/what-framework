@@ -59,6 +59,22 @@ All notable changes to What Framework will be documented in this file.
   a template that also holds `<svg>` or `<math>`. It reported
   `children.parts is not a function` and failed the page, while
   `renderToString` and `renderToHydratableString` wrote it.
+- In development, a store action that assigns a key that is not state, such
+  as a misspelt key or a derived value, reports `ERR_STORE_WRITE_NOT_STATE`
+  (a warning) once per write. The write was dropped with no message.
+  Production still drops it without a report.
+- The file router throws when it cannot read a page file (EACCES, EISDIR),
+  naming the file. Before, the error was swallowed and the route was
+  generated without the page's `page` config or the exports it declares,
+  such as `loader`. A page deleted between the scan and the read still gets the
+  defaults.
+- what-devtools logs a subscriber that throws, as
+  `[what-devtools] a "<event>" listener threw:`, and still calls the others.
+  It warns when it cannot load `what-core/internal`, where before the panel
+  showed no signals, effects or components with no message.
+- With `configureText({ measure: true })`, what-text warns once when measuring
+  text fails, for example when `@chenglou/pretext` is not installed. The
+  error and its install hint were dropped. Text still renders, unmeasured.
 
 ### Performance
 

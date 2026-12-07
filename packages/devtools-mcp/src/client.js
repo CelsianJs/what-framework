@@ -106,11 +106,9 @@ export function connectDevToolsMCP({ port = DEFAULT_BRIDGE_PORT, token = '', dis
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') {
     return { disconnect() {}, reconnect() {}, isConnected: false, eventCount: 0 };
   }
-  try {
-    if (import.meta?.env?.PROD) {
-      return { disconnect() {}, reconnect() {}, isConnected: false, eventCount: 0 };
-    }
-  } catch {}
+  if (import.meta.env?.PROD) {
+    return { disconnect() {}, reconnect() {}, isConnected: false, eventCount: 0 };
+  }
 
   const pageId = newPageId();
   /** @type {WebSocket | null} */
