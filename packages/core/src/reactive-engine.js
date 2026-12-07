@@ -65,7 +65,7 @@ import { __DEV__ } from '#env';
 import { report, _setOwnerSource, _thrownMessage, nextBinding, clearNextBinding } from './diagnostics.js';
 import {
   __devtools, devCreated, devHook, _devError, devSignal, devComputed, devName, devAsyncState, devNamed, devWriteInComputed,
-  devReportLoop, devUntrackedPending, devAsyncEffect, devWriteAfterAwait, devNestedFlush, devTracksCauses, devCauses, devStatefulComponents, devRebuilt, devOrphan, __ownerPath, installReadGuard,
+  devReportLoop, devUntrackedPending, devAsyncEffect, devWriteAfterAwait, devNestedFlush, devTracksCauses, devCauses, devStatefulComponents, devRebuilt, devOrphan, __ownerPath, installReactiveDevTools,
 } from './reactive-devtools.js';
 
 export { __DEV__ } from '#env';
@@ -3889,14 +3889,13 @@ export function _devNewContent() {
   if (__DEV__ && runningEffect !== null) runningEffect.devNew = true;
 }
 
-// Diagnostics reported in development name the scope they happened in.
+// The debugger receives graph operations once. Keeping their bindings private
+// lets the engine use local slots for flags and graph state on hot paths.
 if (__DEV__) {
-  installReadGuard();
+  installReactiveDevTools({
+    COMPUTED, EFFECT, DISPOSED, KEYED, NODE,
+    signalPrototype: signalPrototype(), computedPrototype: computedPrototype(), asyncPrototype: asyncPrototype(),
+    signal, actionTxs, txRoot, ownerNow, linkChild, unlinkChild, disposeOwner,
+  });
   _setOwnerSource(() => __ownerPath(ownerNow()));
 }
-
-// Engine operations and constants used by the development instrumentation.
-export {
-  COMPUTED, EFFECT, DISPOSED, KEYED, NODE, signalPrototype, computedPrototype, asyncPrototype,
-  actionTxs, txRoot, ownerNow, linkChild, unlinkChild, disposeOwner,
-};

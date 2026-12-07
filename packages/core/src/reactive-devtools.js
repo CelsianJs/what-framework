@@ -2,10 +2,20 @@
 
 import { __DEV__ } from '#env';
 import { report } from './diagnostics.js';
-import {
-  COMPUTED, EFFECT, DISPOSED, KEYED, NODE, signalPrototype, computedPrototype, asyncPrototype,
-  signal, actionTxs, txRoot, ownerNow, linkChild, unlinkChild, disposeOwner,
-} from './reactive-engine.js';
+
+/** @typedef {{
+ *   COMPUTED: number, EFFECT: number, DISPOSED: number, KEYED: number, NODE: symbol,
+ *   signalPrototype: object | null, computedPrototype: object | null, asyncPrototype: object | null,
+ *   signal: typeof import('./reactive.js').signal,
+ *   actionTxs: ReadonlySet<{ writes: Set<WhatSignalNode> }>,
+ *   txRoot: (tx: any) => { writes: Set<WhatSignalNode> },
+ *   ownerNow: () => any,
+ *   linkChild: (parent: WhatOwner, child: WhatOwner) => void,
+ *   unlinkChild: (parent: WhatOwner, child: WhatOwner) => void,
+ *   disposeOwner: (owner: WhatOwner) => void,
+ * }} ReactiveEngine */
+/** @type {ReactiveEngine} */
+let engine;
 
 // DevTools hooks — set by what-devtools when installed. Development only.
 /** @type {WhatDevToolsHooks | null} */
@@ -30,8 +40,8 @@ export function __setDevToolsHooks(hooks) {
 }
 
 // ---------------------------------------------------------------------------
-// Development-only instrumentation. Reached only behind __DEV__; production
-// builds remove it.
+// Development-only instrumentation. Guard exported helpers here as well as
+// at their call sites so individually built production modules have no dev code.
 // ---------------------------------------------------------------------------
 
 // Late-install replay buffer. Devtools that install after signals, effects or
@@ -54,6 +64,7 @@ function devWatched(kind) {
 
 /** Development: a signal, or an effect or computed (`effects`), was created. */
 export function devCreated(kind, x) {
+  if (!__DEV__) return;
   if (__devtools !== null) devHook(kind === 'signals' ? 'onSignalCreate' : 'onEffectCreate', x);
   else if (preinstall !== null) {
     if (preinstall[kind].size < PREINSTALL_CAP) preinstall[kind].add(new WeakRef(x));
@@ -78,6 +89,7 @@ export function _devMounted(owner) {
 // Every hook call goes through here: a hook that throws is reported and
 // ignored, so devtools can never leave the graph or the scheduler half-updated.
 export function devHook(name, a, b, c) {
+  if (!__DEV__) return;
   const hooks = __devtools;
   const fn = hooks !== null ? hooks[name] : undefined;
   if (typeof fn !== 'function') return;
@@ -104,26 +116,28 @@ export function _devError(err, context) {
 }
 
 export function devSignal(sig, node, debugName) {
+  if (!__DEV__) return;
   node.sig = sig;
-  const where = ownerNow();
+  const where = engine.ownerNow();
   devMarkState(where);
   if (where !== null && typeof WeakRef !== 'undefined') node.devOwnerRef = new WeakRef(where);
   if (debugName) sig._debugName = debugName;
-  if (devSplit(debugName)[1] === null) sig._devLoc = devSplit(_devCallSite('', signal, 'signals'))[1];
+  if (devSplit(debugName)[1] === null) sig._devLoc = devSplit(_devCallSite('', engine.signal, 'signals'))[1];
   devCreated('signals', sig);
 }
 
 export function devComputed(read, node) {
-  read[NODE] = node;
+  if (!__DEV__) return;
+  read[engine.NODE] = node;
   node.sig = read;
-  if (node.owner === null) node.devOwner = ownerNow();
+  if (node.owner === null) node.devOwner = engine.ownerNow();
   devCreated('effects', node);
 }
 
 // How a diagnostic names an effect or computed: the compiler's name for it,
 // else its function's name, else the start of its source.
 export function devName(node) {
-  return devLabel(node) || String(devFn(node)).slice(0, 60);
+  return __DEV__ ? devLabel(node) || String(devFn(node)).slice(0, 60) : '';
 }
 
 export function devAsyncState(c, status, run, error) {
@@ -147,7 +161,7 @@ export function devAsyncState(c, status, run, error) {
 function devLabel(node) {
   const meta = node.devName ? devSplit(node.devName)[0] : '';
   const name = devFn(node).name;
-  return meta && !(meta === (node.flags & EFFECT ? 'effect' : 'computed') && name) ? meta : name;
+  return meta && !(meta === (node.flags & engine.EFFECT ? 'effect' : 'computed') && name) ? meta : name;
 }
 
 // The user's function of a node, through a development or held wrapper
@@ -208,6 +222,7 @@ export function _devStackLoc(primitive) {
 
 // A runtime name given the compiler's location, unless it carries its own.
 export function devNamed(name, meta) {
+  if (!__DEV__) return name;
   if (!meta || !name || devSplit(name)[1] !== null) return name || meta;
   return `${name}@${devSplit(meta)[1]}`;
 }
@@ -230,14 +245,17 @@ function devSplit(meta) {
 // is where the coercion ran: the scope running now, at the line of the app's
 // that coerced when the stack names one (_devStackLoc), else at that scope's
 // location. Where the signal was created travels as `data.createdAt`.
-export function installReadGuard() {
+/** @param {ReactiveEngine} graph */
+export function installReactiveDevTools(graph) {
+  if (!__DEV__) return;
+  engine = graph;
   const readGuard = (kind) => ({
     configurable: true,
     writable: true,
     /** @this {any} */
     value: function toString() {
       const text = Function.prototype.toString.call(this);
-      const node = this[NODE];
+      const node = this[engine.NODE];
       const rawName = this._debugName;
       const name = rawName ? devSplit(rawName)[0] : kind === 'computed' && node ? devName(node) : '(unnamed)';
       report('ERR_MISSING_SIGNAL_READ', {
@@ -248,9 +266,9 @@ export function installReadGuard() {
       return text;
     },
   });
-  Object.defineProperty(signalPrototype(), 'toString', readGuard('signal'));
-  Object.defineProperty(computedPrototype(), 'toString', readGuard('computed'));
-  Object.defineProperty(asyncPrototype(), 'toString', readGuard('computed'));
+  Object.defineProperty(engine.signalPrototype, 'toString', readGuard('signal'));
+  Object.defineProperty(engine.computedPrototype, 'toString', readGuard('computed'));
+  Object.defineProperty(engine.asyncPrototype, 'toString', readGuard('computed'));
 }
 
 export function devWriteInComputed(sig, c) {
@@ -288,7 +306,7 @@ export function devReportLoop(stuck, devWrote, devRunsOf) {
 // same read on the client is a tracked binding, so it is not reported.
 export function devUntrackedPending(call) {
   if (!__DEV__) return;
-  const now = ownerNow();
+  const now = engine.ownerNow();
   if (now !== null && now.Component !== undefined && now._inBody !== false) report('ERR_PENDING_READ_UNTRACKED', { data: { call } });
 }
 
@@ -316,13 +334,13 @@ export function devAsyncEffect(e, result) {
 export function devWriteAfterAwait(sig, node, currentTx, runningEffect) {
   if (!__DEV__) return;
   if (currentTx !== null) {
-    txRoot(currentTx).writes.add(node);
+    engine.txRoot(currentTx).writes.add(node);
     return;
   }
-  if (actionTxs.size === 0 || runningEffect !== null) return;
+  if (engine.actionTxs.size === 0 || runningEffect !== null) return;
   const view = typeof window !== 'undefined' ? /** @type {any} */ (window) : null;
   if (view !== null && view.event !== undefined) return;
-  for (const t of actionTxs) {
+  for (const t of engine.actionTxs) {
     if (t.writes.has(node)) {
       report('ERR_WRITE_AFTER_AWAIT', { data: { signalName: sig._debugName || '(unnamed)' } });
       return;
@@ -332,7 +350,7 @@ export function devWriteAfterAwait(sig, node, currentTx, runningEffect) {
 
 export function devNestedFlush(activeSub, evalDepth, runningEffect) {
   if (!__DEV__) return;
-  const context = activeSub !== null && (activeSub.flags & COMPUTED) ? `computed "${devName(activeSub)}"`
+  const context = activeSub !== null && (activeSub.flags & engine.COMPUTED) ? `computed "${devName(activeSub)}"`
     : evalDepth !== 0 ? 'a computed'
     : runningEffect !== null ? `effect "${devName(runningEffect)}"`
     : 'an effect flush';
@@ -342,17 +360,18 @@ export function devNestedFlush(activeSub, evalDepth, runningEffect) {
 // A node as the devtools hooks hand it out: a signal as its function
 // (onSignalCreate), a computed, an effect or a selector key as its node.
 function devHandle(node) {
-  return node.flags & (COMPUTED | EFFECT | KEYED) ? node : node.sig;
+  return node.flags & (engine.COMPUTED | engine.EFFECT | engine.KEYED) ? node : node.sig;
 }
 
 export function devTracksCauses() {
-  return __devtools !== null && __devtools.trace !== false;
+  return __DEV__ && __devtools !== null && __devtools.trace !== false;
 }
 
 // "Why did this run": the dependencies whose value changed since the node's
 // previous run (none for a first run). O(deps).
 export function devCauses(sub) {
   const out = [];
+  if (!__DEV__) return out;
   const seen = sub.devSeen;
   if (seen === undefined) return out;
   for (let l = sub.depHead; l !== null; l = l.nextDep) {
@@ -362,7 +381,7 @@ export function devCauses(sub) {
 }
 
 function devNodeOf(x) {
-  return typeof x === 'function' ? x[NODE] : x;
+  return typeof x === 'function' ? /** @type {any} */ (x)[engine.NODE] : x;
 }
 
 /**
@@ -374,7 +393,7 @@ export function __depsOf(x) {
   const out = [];
   if (!__DEV__) return out;
   const node = devNodeOf(x);
-  if (node == null || !(node.flags & (COMPUTED | EFFECT))) return out;
+  if (node == null || !(node.flags & (engine.COMPUTED | engine.EFFECT))) return out;
   for (let l = node.depHead; l !== null; l = l.nextDep) {
     const h = devHandle(l.dep);
     if (!out.includes(h)) out.push(h);
@@ -430,9 +449,9 @@ export function __ownerPath(x) {
     if (o.Component !== undefined) {
       meta = o.devLoc ? devSplit(o.devLoc) : null;
       path.push(`<${(meta && meta[0]) || o.Component.displayName || o.Component.name || 'Anonymous'}>`);
-    } else if (o.flags & (EFFECT | COMPUTED)) {
+    } else if (o.flags & (engine.EFFECT | engine.COMPUTED)) {
       meta = o.devName ? devSplit(o.devName) : null;
-      const kind = o.devBinding ? 'binding' : o.flags & EFFECT ? 'effect' : 'computed';
+      const kind = o.devBinding ? 'binding' : o.flags & engine.EFFECT ? 'effect' : 'computed';
       const name = devLabel(o);
       if (name) path.push(name !== kind ? `${kind} "${name}"` : kind);
     } else if (o.sig?._debugName) {
@@ -460,7 +479,7 @@ export function _devAnchor(node, owner, inner) {
   if (!__DEV__ || !node) return;
   if (inner) {
     const held = devAnchors.get(node);
-    if (held !== undefined && (held.flags & DISPOSED) === 0) return;
+    if (held !== undefined && (held.flags & engine.DISPOSED) === 0) return;
   }
   devAnchors.set(node, owner);
 }
@@ -479,9 +498,9 @@ function devDomOwner(node) {
       if (n.data === 'c:end' && n !== node) skip++;
       else if (owner !== undefined) {
         if (skip > 0) skip--;
-        else if ((owner.flags & DISPOSED) === 0) return owner;
+        else if ((owner.flags & engine.DISPOSED) === 0) return owner;
       }
-    } else if (owner !== undefined && enclosing && (owner.flags & DISPOSED) === 0) {
+    } else if (owner !== undefined && enclosing && (owner.flags & engine.DISPOSED) === 0) {
       return owner;
     }
     if (n.previousSibling != null) {
@@ -539,7 +558,7 @@ function devMarkState(where) {
 
 /** @internal Development: the component running now holds state outside What's signals (what-react's islands). */
 export function _devHoldsState() {
-  if (__DEV__) devMarkState(ownerNow());
+  if (__DEV__) devMarkState(engine.ownerNow());
 }
 
 /**
@@ -557,15 +576,15 @@ export const _devHot = /** @type {any} */ (__DEV__ ? { move: devMoveOwner, adopt
 
 function devMoveOwner(o, to) {
   const from = o.owner;
-  if (from !== null && (o.prevSibling !== null || from.firstChild === o)) unlinkChild(from, o);
+  if (from !== null && (o.prevSibling !== null || from.firstChild === o)) engine.unlinkChild(from, o);
   o.owner = to;
-  if (to.flags & DISPOSED) disposeOwner(o);
-  else linkChild(to, o);
+  if (to.flags & engine.DISPOSED) engine.disposeOwner(o);
+  else engine.linkChild(to, o);
 }
 
 function devAdoptState(sig) {
   const node = devNodeOf(sig);
-  const where = ownerNow();
+  const where = engine.ownerNow();
   if (node == null || where === null) return;
   devMarkState(where);
   if (typeof WeakRef !== 'undefined') node.devOwnerRef = new WeakRef(where);
@@ -587,6 +606,7 @@ function devHeldState(o) {
 }
 
 export function devStatefulComponents(record) {
+  if (!__DEV__) return null;
   /** @type {Function[] | null} */
   let list = null;
   for (let o = record.firstChild; o !== null; o = o.nextSibling) {
@@ -596,6 +616,7 @@ export function devStatefulComponents(record) {
 }
 
 export function devRebuilt(e, held) {
+  if (!__DEV__) return;
   const record = e.owned;
   if (record === null) return;
   for (let o = record.firstChild; o !== null; o = o.nextSibling) {
@@ -614,7 +635,7 @@ export function devRebuilt(e, held) {
 }
 
 export function devOrphan(e) {
-  if (devAsyncOwners === null || devAsyncOwners.size === 0) return;
+  if (!__DEV__ || devAsyncOwners === null || devAsyncOwners.size === 0) return;
   let meant = null;
   for (const owner of devAsyncOwners.keys()) meant = owner;
   const effectName = devName(e);
@@ -640,7 +661,7 @@ export function __drainPreinstallBuffer() {
   for (const ref of preinstall.signals) { const v = ref.deref(); if (v) out.signals.push(v); }
   for (const ref of preinstall.effects) {
     const v = ref.deref();
-    if (v && !(v.flags & DISPOSED)) out.effects.push(v);
+    if (v && !(v.flags & engine.DISPOSED)) out.effects.push(v);
   }
   for (const ctx of preinstall.components) out.components.push(ctx);
   const { dropped } = preinstall;

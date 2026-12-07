@@ -59,6 +59,7 @@ const DEV_BRANCH_SENTINELS = [
   'suspense:waiting',                                         // components.js: Suspense observation
   'hydration:complete',                                      // render.js: hydration observation
   'onComponentUnmount',                                       // reactive.js: devtools mount hooks and pre-install buffer
+  'devOwnerRef',                                              // reactive-devtools.js: development ownership for signals
   'installed by importing h, ',                               // render.js: a vnode reaching the compiled-JSX runtime
 ];
 const DEV_MODULE_SENTINELS = [
