@@ -32,17 +32,20 @@ const WORKER_FLAG = 'what-compiler:compile-worker';
 // apps: at about 330 modules the pool tied on 8 cores for 35% more CPU time
 // and lost on 2; at about 1,100 it built 10% faster on 8 cores.
 export const WORKER_THRESHOLD = 512;
-// Fewer available cores than this and the default is no pool: one worker on
-// 2 cores was slower than none at every size measured.
+// Fewer available cores than this and `workers: true` starts no pool: one
+// worker on 2 cores was slower than none at every size measured.
 const MIN_CORES = 4;
-// Default pool size cap. With the compile off it, the main thread spends a
-// pooled build in the bundler (90% busy on the 1,063-module benchmark app), so
-// workers past the first few wait for it: 4 built that app as fast as 7, and
-// each worker holds its own Babel, about 90 MB at that app's peak.
+// Pool size cap for `workers: true`. With the compile off it, the main thread
+// spends a pooled build in the bundler (90% busy on the 1,063-module benchmark
+// app), so workers past the first few wait for it: 4 built that app as fast as
+// 7, and each worker holds its own Babel, about 90 MB at that app's peak.
 const DEFAULT_CAP = 4;
 
 /**
- * The pool size for a build: 0 compiles everything inline.
+ * The pool size for a build: 0 compiles everything inline, and is the
+ * default. The pool is opt-in because no app measured won enough wall time to
+ * pay for its CPU: 10% faster for 39% more CPU at 1,100 modules on 8 cores, a
+ * tie for 23% more at 1,063, and slower or tied below that.
  * `WHAT_COMPILER_WORKERS` (a whole number, 0 is off) overrides the option.
  * @param {boolean | number | undefined} option  what({ workers })
  * @param {string | undefined} env
@@ -55,13 +58,13 @@ export function workerCount(option, env = process.env.WHAT_COMPILER_WORKERS) {
     }
     return n;
   }
-  if (option === false) return 0;
-  if (option === undefined || option === true) {
+  if (option === undefined || option === false) return 0;
+  if (option === true) {
     const cores = os.availableParallelism();
     return cores < MIN_CORES ? 0 : Math.min(DEFAULT_CAP, cores - 1);
   }
   if (!Number.isInteger(option) || option < 0) {
-    throw new TypeError(`[what-compiler] what({ workers }) takes false or a whole number, not ${JSON.stringify(option)}.`);
+    throw new TypeError(`[what-compiler] what({ workers }) takes true, false or a whole number, not ${JSON.stringify(option)}.`);
   }
   return option;
 }

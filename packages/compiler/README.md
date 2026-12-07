@@ -45,7 +45,7 @@ what({
   hydratable: 'auto',         // Client output that hydrate() adopts server markup with (default: 'auto')
   hot: true,                  // Hot replacement in the dev server (default: on in development)
   verbose: false,             // Also print notes on correct code: auto-selector rewrites, <For> (default: false)
-  workers: undefined,         // vite build: false compiles on the main thread, a number sets the pool size (default: up to 4)
+  workers: false,             // vite build: true or a number compiles in worker threads (see "Compile workers")
 })
 ```
 
@@ -62,24 +62,29 @@ export default defineConfig({
 
 ### Compile workers
 
-`vite build` compiles in `node:worker_threads` workers once a build has
-compiled 512 modules on the main thread, so a large app compiles on several
-cores and an app of a few hundred modules never starts a worker. The main
-thread keeps compiling until a worker has loaded the compiler, so no module
-waits for one to start. The default pool is
-`os.availableParallelism() - 1` workers, at most 4: past that the bundler,
-which stays on the main thread, is the limit, and each worker holds its own
-Babel (about 90 MB at the peak of a 1,063-module build). With fewer than 4
-available cores the default is no pool, because one worker made builds
-slower there. The output is
-byte-identical to a main-thread build, and errors, warnings and duplicate
-server action IDs report as they do there. The dev server always compiles on
-the main thread.
+`vite build` compiles on the main thread unless you ask for workers. With
+`workers` on, it hands the compile to `node:worker_threads` workers once a
+build has compiled 512 modules on the main thread, and keeps compiling there
+until a worker has loaded the compiler, so no module waits for one to start.
+The output is byte-identical to a main-thread build, and errors, warnings and
+duplicate server action IDs report as they do there. The dev server always
+compiles on the main thread.
 
-- `what({ workers: false })` compiles on the main thread.
+- `what({ workers: true })` starts `os.availableParallelism() - 1` workers, at
+  most 4, and none with fewer than 4 available cores.
 - `what({ workers: 6 })` sets the pool size.
-- `WHAT_COMPILER_WORKERS` overrides both: `0` compiles on the main thread, any
-  other whole number sets the pool size.
+- `what({ workers: false })`, the default, compiles on the main thread.
+- `WHAT_COMPILER_WORKERS` overrides the option: `0` compiles on the main
+  thread, any other whole number sets the pool size.
+
+The pool is off by default because it spends more CPU than it saves in wall
+time on every app measured. On generated apps with 8 available cores, about
+1,100 modules built 10% faster for 39% more CPU time, and about 330 modules
+tied for 35% more. A 1,063-module app tied on wall time for 23% more CPU. Turn
+it on where wall time matters more than CPU, such as a large app on an idle
+build machine with spare cores, and measure: past 4 workers the bundler, which
+stays on the main thread, is the limit, and each worker holds its own Babel
+(about 90 MB at the peak of a 1,063-module build).
 
 The workers end with the build, so `vite build` exits as it did before. A
 worker that stops fails the build with an error naming the module it was

@@ -355,9 +355,9 @@ export default function whatVitePlugin(options = {}) {
     // rewrote, that <For> and a keyed .map() compile alike). Warnings about
     // code that misbehaves print either way.
     verbose = false,
-    // Compile in worker threads during `vite build`: false compiles on the
-    // main thread, a number sets the pool size. WHAT_COMPILER_WORKERS
-    // overrides it (0 is off). See src/compile-pool.js.
+    // Compile in worker threads during `vite build`: true or a number starts
+    // a pool, false (the default) compiles on the main thread.
+    // WHAT_COMPILER_WORKERS overrides it (0 is off). See src/compile-pool.js.
     workers,
   } = options;
 
