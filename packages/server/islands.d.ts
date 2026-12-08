@@ -38,7 +38,10 @@ export interface HydrateIslandsOptions {
   onHydrationError?: (mismatch: { kind: string; component: string; ownerPath: string | null; path: string; expected: string; found: string; recovery: string }) => void;
 }
 
-/** Hydrate all islands on the page */
+/**
+ * Hydrate all islands on the page. An island that is hydrated, waiting or
+ * loading is skipped. One whose loader failed is tried again by the next call.
+ */
 export function hydrateIslands(options?: HydrateIslandsOptions): void;
 
 /** Auto-discover and register islands */
