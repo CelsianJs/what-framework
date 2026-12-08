@@ -207,13 +207,13 @@ pub fn compile_internal(code: &str, opts: &CompileOptions) -> CompileResult {
     }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 pub fn compile(code: String, options: Option<CompileOptions>) -> CompileResult {
     let opts = options.unwrap_or_default();
     compile_internal(&code, &opts)
 }
 
-#[napi]
+#[napi(catch_unwind)]
 pub fn compile_batch(
     inputs: Vec<BatchInput>,
     options: Option<CompileOptions>,

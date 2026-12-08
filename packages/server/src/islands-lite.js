@@ -186,17 +186,18 @@ export function mountLightIslands(options = {}) {
       if (disposed || mounted.has(el) || el.hasAttribute('data-island-hydrated')) return;
       mounted.add(el);
 
+      /** @type {Array<() => void>} */
+      const localCleanups = [];
       try {
         const mod = await entry.loader();
         if (disposed) {
           mounted.delete(el);
+          scheduled.delete(el);
           return;
         }
         const target = /** @type {LightIslandExport | undefined} */ (
           mod && typeof mod === 'object' && 'default' in mod ? mod.default : mod
         );
-        /** @type {Array<() => void>} */
-        const localCleanups = [];
         /** @type {Array<(el: HTMLElement, props: Record<string, any>) => void | (() => void)>} */
         const queuedMounts = [];
         const prevMounts = activeMounts;
@@ -230,6 +231,7 @@ export function mountLightIslands(options = {}) {
         if (disposed) {
           runCleanups(localCleanups);
           mounted.delete(el);
+          scheduled.delete(el);
           return;
         }
 
@@ -247,6 +249,9 @@ export function mountLightIslands(options = {}) {
           }));
         }
       } catch (error) {
+        runCleanups(localCleanups);
+        mounted.delete(el);
+        scheduled.delete(el);
         onError(error, { name, el });
       }
     };

@@ -305,4 +305,63 @@ describe('islands-lite runtime mounting and lifecycle', () => {
       console.warn = origWarn;
     }
   });
+
+  it('releases failed islands for retry and cleans up partial onMount hooks on error', async () => {
+    const events = [];
+    const errors = [];
+    const root = document.createElement('div');
+    root.innerHTML = renderToString(Island({ name: 'flaky-lite', lite: true, mode: 'load' }));
+    document.body.appendChild(root);
+
+    let attempts = 0;
+    registerLightIsland('flaky-lite', async () => {
+      attempts++;
+      if (attempts === 1) throw new Error('chunk fetch failed');
+      return () => {
+        onMount(() => () => events.push('cleanup-first'));
+        onMount(() => {
+          if (attempts === 2) throw new Error('second hook failed');
+          events.push('mounted-third');
+          return () => events.push('cleanup-third');
+        });
+      };
+    }, { mode: 'load' });
+
+    let dispose1 = () => {};
+    let dispose2 = () => {};
+    let dispose3 = () => {};
+    try {
+      dispose1 = mountLightIslands({ root, onError: (e) => errors.push(e.message) });
+      await flush();
+      assert.equal(attempts, 1);
+      assert.deepEqual(errors, ['chunk fetch failed']);
+      assert.equal(root.querySelector('[data-island="flaky-lite"]').hasAttribute('data-island-hydrated'), false);
+
+      dispose2 = mountLightIslands({ root, onError: (e) => errors.push(e.message) });
+      await flush();
+      assert.equal(attempts, 2);
+      assert.deepEqual(errors, ['chunk fetch failed', 'second hook failed']);
+      assert.deepEqual(events, ['cleanup-first'], 'partial onMount cleanup runs when a later callback throws');
+      assert.equal(root.querySelector('[data-island="flaky-lite"]').hasAttribute('data-island-hydrated'), false);
+
+      dispose3 = mountLightIslands({ root, onError: (e) => errors.push(e.message) });
+      await flush();
+      assert.equal(attempts, 3);
+      assert.deepEqual(events, ['cleanup-first', 'mounted-third']);
+      assert.equal(root.querySelector('[data-island="flaky-lite"]').getAttribute('data-island-hydrated'), 'true');
+    } finally {
+      dispose1();
+      dispose2();
+      dispose3();
+      root.remove();
+    }
+  });
+
+  it('rejects non-container and void tags on <Island as> while allowing containers and custom elements', () => {
+    for (const bad of ['script', 'template', 'plaintext', 'noscript', 'input', 'img', 'select']) {
+      assert.throws(() => Island({ name: 'bad', as: bad }), /Invalid <Island as=/, `expected ${bad} to be rejected`);
+    }
+    assert.ok(renderToString(Island({ name: 'ok-section', as: 'section', lite: true })).startsWith('<section '));
+    assert.ok(renderToString(Island({ name: 'ok-custom', as: 'x-island-box', lite: true })).startsWith('<x-island-box '));
+  });
 });

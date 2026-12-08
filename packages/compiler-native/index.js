@@ -18,6 +18,15 @@ function platformBinaryName() {
   return `what-compiler-native.${process.platform}-${process.arch}.node`;
 }
 
+function loadAddonFile(file) {
+  if (file.endsWith('.node')) {
+    return require(file);
+  }
+  const mod = { exports: {} };
+  process.dlopen(mod, file);
+  return mod.exports;
+}
+
 /**
  * Loads the compiled NAPI binary for the current platform, or null if absent.
  * @returns {{ compile: Function, compileBatch: Function } | null}
@@ -33,7 +42,7 @@ export function loadNativeCompiler() {
   for (const file of candidates) {
     if (!existsSync(file)) continue;
     try {
-      const addon = require(file);
+      const addon = loadAddonFile(file);
       if (addon && typeof addon.compile === 'function') {
         cached = addon;
         return cached;

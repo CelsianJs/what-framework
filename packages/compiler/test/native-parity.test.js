@@ -58,7 +58,11 @@ function compileWithBabel(source, filename, opts) {
   }).code;
 }
 
-describe('native Rust/OXC compiler backend', () => {
+const skipNative = !nativeAddon && process.env.WHAT_REQUIRE_NATIVE !== '1'
+  ? 'native binary not built (run npm run build:native or set WHAT_REQUIRE_NATIVE=1)'
+  : false;
+
+describe('native Rust/OXC compiler backend', { skip: skipNative }, () => {
   const runNative = (src, opts) => {
     const prev = process.env.WHAT_COMPILER_JS;
     delete process.env.WHAT_COMPILER_JS;

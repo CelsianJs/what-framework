@@ -109,6 +109,16 @@ if (existsSync(rootManifest)) {
   }
 }
 
+const nativeCargoToml = join(repoRoot, 'packages', 'compiler-native', 'Cargo.toml');
+if (existsSync(nativeCargoToml)) {
+  const rawCargo = readFileSync(nativeCargoToml, 'utf8');
+  const updatedCargo = rawCargo.replace(/^version = "[^"]+"$/m, `version = "${next}"`);
+  if (updatedCargo !== rawCargo) {
+    if (!dry) writeFileSync(nativeCargoToml, updatedCargo);
+    console.log(`  ${'compiler-native Cargo'.padEnd(24)} -> ${next}`);
+  }
+}
+
 // The smoke apps pin what-* at an EXACT version so `cd smoke/apps/<name> &&
 // npm install` installs the release those apps were written against. They are
 // private and not workspace members, so nothing else moves them, and a stale pin

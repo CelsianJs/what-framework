@@ -52,11 +52,12 @@ what({
 
 ### Native Rust/OXC Backend
 
-When a platform binary from `packages/compiler-native` (OXC + NAPI-RS + Rayon) is available, `what-compiler/vite` and the worker compile pool use it automatically for DOM, hydratable DOM, and compiled SSR JSX/TSX lowering with V3 source maps, loading `@babel/core` lazily only when a module needs fallback.
+The repository includes an optional native Rust/OXC compiler backend (`packages/compiler-native`, built with OXC + NAPI-RS + Rayon) that compiles DOM, hydratable DOM, and compiled SSR JSX/TSX with V3 source maps, loading `@babel/core` lazily only when a module needs fallback.
 
-- **Transparent fallback**: unsupported constructs or missing platform binaries fall back automatically to the Babel backend with zero-byte-diff production bundle parity.
+- **Availability**: prebuilt per-platform binaries are not yet shipped inside the npm tarball, so npm installs use the Babel backend automatically. In a source checkout, run `npm run build:native` (requires a Rust toolchain) to build the native addon for your platform; `what-compiler/vite` and the worker compile pool then pick it up automatically.
+- **Transparent fallback**: unsupported constructs, runtime errors, or missing platform binaries fall back automatically to the Babel backend with zero-byte-diff production bundle parity.
 - **Opt-out**: set `WHAT_COMPILER_JS=1` in the environment or pass `what({ native: false })` in `vite.config.js` to force the Babel backend.
-- **Measured impact**: 100% native hit rate on the 1,121-file mixed corpus (zero `@babel/core` load), ~71x single-thread compile throughput (44.3 ms cold / 39.1 ms warm) and ~186x batch throughput (16.7 ms cold / 14.9 ms warm, ~75k files/s), with ~75-79% lower RSS (64.6 MiB single-thread, 75.2 MiB batch).
+- **Measured workspace impact**: 100% native hit rate on the 1,121-file mixed corpus (zero `@babel/core` load), ~71x single-thread compile throughput (44.3 ms cold / 39.1 ms warm) and ~186x batch throughput (16.7 ms cold / 14.9 ms warm, ~75k files/s), with ~75-79% lower RSS (64.6 MiB single-thread, 75.2 MiB batch).
 
 ### Module preload polyfill
 

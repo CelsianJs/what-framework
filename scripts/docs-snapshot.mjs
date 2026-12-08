@@ -231,7 +231,25 @@ export function syncDocsVersions({
     manifest.latestExact = resolvedNext;
 
     if (!dry) {
-      copyDocsSnapshot(docsSiteRoot, join(docsSiteRoot, 'versions', prevMinor));
+      const prevTag = `v${resolvedPrev}`;
+      let tagExists;
+      try {
+        execFileSync('git', ['rev-parse', '--verify', '--quiet', `${prevTag}^{tree}`], {
+          cwd: repoRoot,
+          stdio: 'ignore',
+        });
+        tagExists = true;
+      } catch {
+        tagExists = false;
+      }
+      if (tagExists) {
+        archiveGitTag({ repoRoot, tag: prevTag, minor: prevMinor, dry: false });
+      } else {
+        console.warn(
+          `[docs-snapshot] WARNING: git tag "${prevTag}" not found; falling back to copying current working-tree docs into versions/${prevMinor}/`,
+        );
+        copyDocsSnapshot(docsSiteRoot, join(docsSiteRoot, 'versions', prevMinor));
+      }
     }
   } else if (manifest.latestExact !== resolvedNext) {
     action = 'patch';

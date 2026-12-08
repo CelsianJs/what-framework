@@ -20,6 +20,17 @@ function platformTriple() {
   return `${process.platform}-${process.arch}`;
 }
 
+function loadAddonFile(file) {
+  if (file.endsWith('.node')) {
+    return require(file);
+  }
+  // Cargo emits .so/.dylib/.dll in target/release; require() treats unknown
+  // extensions as JS, so load those shared libraries directly via dlopen.
+  const mod = { exports: {} };
+  process.dlopen(mod, file);
+  return mod.exports;
+}
+
 /**
  * Loads the native compiler addon once per process, or returns null.
  * @returns {{ compile: Function, compileBatch?: Function } | null}
@@ -38,7 +49,7 @@ export function loadNativeCompiler() {
   for (const candidate of candidates) {
     if (!existsSync(candidate)) continue;
     try {
-      const addon = require(candidate);
+      const addon = loadAddonFile(candidate);
       if (addon && typeof addon.compile === 'function') {
         cachedAddon = addon;
         return addon;
@@ -50,9 +61,10 @@ export function loadNativeCompiler() {
   try {
     const optionalPkg = 'what-compiler-native';
     const pkg = require(optionalPkg);
-    if (pkg && typeof pkg.compile === 'function') {
-      cachedAddon = pkg;
-      return pkg;
+    const backing = typeof pkg?.loadNativeCompiler === 'function' ? pkg.loadNativeCompiler() : pkg;
+    if (backing && typeof backing.compile === 'function') {
+      cachedAddon = backing;
+      return backing;
     }
   } catch {
     // Optional package not installed.
@@ -82,13 +94,22 @@ export function compileNative(code, options) {
   if (process.env.WHAT_COMPILER_JS === '1') return null;
   const addon = loadNativeCompiler();
   if (!addon) return null;
-  const result = addon.compile(code, options);
+  let result;
+  try {
+    result = addon.compile(code, options);
+  } catch {
+    return null;
+  }
   if (!result || !result.handled || typeof result.code !== 'string') {
     return null;
   }
   let map = null;
   if (options.sourceMaps && typeof result.map === 'string') {
-    map = JSON.parse(result.map);
+    try {
+      map = JSON.parse(result.map);
+    } catch {
+      return null;
+    }
   }
   return {
     code: result.code,

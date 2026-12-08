@@ -28,12 +28,19 @@ function checkLocations(locations) {
   }
 }
 
-for (const engine of [chromium, firefox, webkit]) {
+const requestedEngine = process.env.WHAT_BROWSER_ENGINE?.trim().toLowerCase();
+const engines = [chromium, firefox, webkit].filter(
+  (engine) => !requestedEngine || engine.name() === requestedEngine,
+);
+
+for (const engine of engines) {
   it(`locates callers under short and application-formatted stacks in ${engine.name()}`, async (t) => {
     let browser;
     try { browser = await engine.launch(); }
     catch (err) {
-      if (process.env.WHAT_REQUIRE_BROWSER_TESTS === '1') throw err;
+      const mustLaunch = process.env.WHAT_REQUIRE_BROWSER_TESTS === '1'
+        && (Boolean(requestedEngine) || engine === chromium);
+      if (mustLaunch) throw err;
       return t.skip(`${engine.name()} could not launch`);
     }
     try {

@@ -16,8 +16,10 @@ export function packPackages(tarDir, names) {
   }));
 }
 
-export function installPacked(app) {
-  execFileSync('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false'], {
-    cwd: app, encoding: 'utf8', timeout: 30000,
-  });
+export function installPacked(app, { offline = true, timeout = 30000 } = {}) {
+  execFileSync(
+    'npm',
+    ['install', offline ? '--offline' : '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false'],
+    { cwd: app, encoding: 'utf8', timeout },
+  );
 }

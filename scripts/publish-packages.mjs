@@ -93,6 +93,27 @@ for (const [index, { relDir, pkg }] of cohort.entries()) {
 
   console.log(`[release] Publishing ${spec} from ${relDir}`);
 
+  // Guard against accidentally publishing host-specific native binaries
+  // (e.g. local Linux .node artifacts) before per-platform optionalDependencies ship.
+  const packProbe = spawnSync('npm', ['pack', '--dry-run', '--json'], { cwd: pkgDir, encoding: 'utf8' });
+  if (packProbe.status === 0 && packProbe.stdout) {
+    try {
+      const parsed = JSON.parse(packProbe.stdout);
+      const entries = Array.isArray(parsed) ? parsed.flatMap((p) => p.files || []) : [];
+      const nativeBins = entries
+        .map((f) => f?.path)
+        .filter((p) => typeof p === 'string' && /\.(node|so|dylib|dll)$/i.test(p));
+      if (nativeBins.length > 0) {
+        console.error(`[release] Refusing to publish ${spec}: tarball contains native binary file(s): ${nativeBins.join(', ')}`);
+        summary.failed.push(spec);
+        abortRemaining(index);
+        break;
+      }
+    } catch {
+      // Non-JSON pack probe output; proceed to npm publish.
+    }
+  }
+
   const publishArgs = ['publish', '--access', 'public'];
   if (useProvenance) {
     publishArgs.push('--provenance');

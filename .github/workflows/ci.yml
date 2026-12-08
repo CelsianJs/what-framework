@@ -26,6 +26,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         # Node 20 is an explicit legacy compatibility lane; 22/24 are LTS,
         # and 26 is current compatibility coverage. Public engines stay >=20.
@@ -98,9 +99,22 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
       - name: Run Rust/OXC native compiler unit tests
         working-directory: packages/compiler-native
         run: cargo test --lib
+      - name: Build native compiler addon and packages
+        run: npm run -s build:native
+      - name: Run Rust vs Babel differential parity tests
+        env:
+          WHAT_REQUIRE_NATIVE: '1'
+        run: node --test packages/compiler/test/native-parity.test.js
   react-compat-libs:
     runs-on: ubuntu-latest
     steps:
@@ -172,6 +186,9 @@ jobs:
 
       - name: Install the matrix fixture's packages (pinned by its lockfile)
         run: npm ci --prefix packages/react-compat/test/fixtures/matrix --ignore-scripts --no-audit --no-fund
+
+      - name: Build packages
+        run: npm run -s build
 
       - name: Resolve Playwright version (cache key)
         id: playwright-version
@@ -772,6 +789,12 @@ jobs:
       - name: Hot replacement in WebKit
         if: success() || failure()
         run: npm run -s test:browser:hmr -- --browser=webkit
+      - name: Devtools caller stacks in WebKit
+        if: success() || failure()
+        env:
+          WHAT_REQUIRE_BROWSER_TESTS: '1'
+          WHAT_BROWSER_ENGINE: webkit
+        run: node --test packages/core/test/devtools-caller-browser.test.js
   # The same native slice and app smoke suite in Firefox, as a job of its own
   # so a Firefox failure shows apart from WebKit's. The heap checks skip here
   # as in WebKit (no devtools protocol to force a GC).
@@ -805,3 +828,9 @@ jobs:
       - name: Hot replacement in Firefox
         if: success() || failure()
         run: npm run -s test:browser:hmr -- --browser=firefox
+      - name: Devtools caller stacks in Firefox
+        if: success() || failure()
+        env:
+          WHAT_REQUIRE_BROWSER_TESTS: '1'
+          WHAT_BROWSER_ENGINE: firefox
+        run: node --test packages/core/test/devtools-caller-browser.test.js

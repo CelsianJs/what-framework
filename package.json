@@ -23,6 +23,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.js",
+    "build:native": "cargo build --release --manifest-path packages/compiler-native/Cargo.toml && node scripts/build.js",
     "bench": "node benchmark/run.js",
     "bench:core": "node benchmark/run.js",
     "bench:dx": "node benchmark/dx-microbench.js",

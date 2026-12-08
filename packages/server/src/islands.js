@@ -312,16 +312,21 @@ function reviveIslandProps(json, vnodePaths) {
 // the server's too.
 
 const SAFE_ISLAND_TAG = /^[a-z][a-z0-9-]*$/;
-const DISALLOWED_ISLAND_TAGS = new Set([
-  'script', 'style', 'iframe', 'object', 'embed',
-  'link', 'meta', 'base', 'title', 'textarea',
+const ALLOWED_ISLAND_TAGS = new Set([
+  'div', 'span', 'section', 'article', 'aside', 'main', 'header', 'footer',
+  'nav', 'figure', 'figcaption', 'details', 'summary', 'dialog', 'search',
+  'form', 'fieldset', 'p', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'address',
+  'menu', 'hgroup', 'output', 'label', 'a', 'button',
 ]);
 
 function resolveIslandTag(as) {
-  if (typeof as !== 'string' || !SAFE_ISLAND_TAG.test(as) || DISALLOWED_ISLAND_TAGS.has(as)) {
+  const isCustomElement = typeof as === 'string' && as.includes('-') && SAFE_ISLAND_TAG.test(as);
+  if (typeof as !== 'string' || (!ALLOWED_ISLAND_TAGS.has(as) && !isCustomElement)) {
     throw new Error(
       `[what-server] Invalid <Island as=${JSON.stringify(as)}> host tag. ` +
-      'Use a safe lowercase HTML container tag name (e.g. "div", "section", "span", "aside", "nav").'
+      'Use a safe lowercase HTML container tag name (e.g. "div", "section", "span", "aside", "nav") or a custom element tag.'
     );
   }
   return as;
