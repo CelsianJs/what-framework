@@ -803,6 +803,7 @@ export {
   VOID_ELEMENTS,
   _componentProps,
   OWN_PROPS,
+  NO_CHILDREN,
   _boundaryFallback,
   _isDevMode,
   _exposesErrorDetails,

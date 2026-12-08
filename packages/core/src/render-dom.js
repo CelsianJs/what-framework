@@ -356,6 +356,7 @@ export function _placedNamespace() {
 // component's children mark it when they are defined (_installLazyChildren).
 function ownProps(props) {
   if (props == null) return {};
+  if (typeof props[PROPS] === 'number') return props;
   // A spread defines `__proto__` as a key, where Object.assign would set the prototype.
   if (!_isOwnProps(props)) return { ...props };
   return Object.isExtensible(props) ? _ownProps(props) : props;
@@ -1459,7 +1460,7 @@ export function insert(parent, child, marker, devName) {
   if (type === 'string' || type === 'number') {
     if (marker === undefined && child !== '' && parent.firstChild === null) {
       parent.textContent = child;
-      return parent.firstChild;
+      return;
     }
     return parent.insertBefore(document.createTextNode(String(child)), marker || null);
   }
@@ -1470,7 +1471,7 @@ export function insert(parent, child, marker, devName) {
     if (child._lazyChildren) return insert(parent, child(), marker);
     // insertReactive, written out: a frame fewer under each level of a
     // recursive component.
-    effect(region(parent, child, marker, vnodeRows !== null ? getOwner() : null), __DEV__ ? { name: devName || 'children', binding: parent } : undefined);
+    effect(region(parent, child, marker, vnodeRows !== null ? getOwner() : null), __DEV__ ? { name: devName || 'children', binding: parent } : undefined, 1);
     return;
   }
 
@@ -1495,7 +1496,7 @@ export function insert(parent, child, marker, devName) {
 function insertReactive(parent, child, marker, devName) {
   // Keyed vnode rows outlive the region's runs: they belong to the owner the
   // region is created under (see _vnodeRows).
-  effect(region(parent, child, marker, vnodeRows !== null ? getOwner() : null), __DEV__ ? { name: devName || 'children', binding: parent } : undefined);
+  effect(region(parent, child, marker, vnodeRows !== null ? getOwner() : null), __DEV__ ? { name: devName || 'children', binding: parent } : undefined, 1);
 }
 
 export { insertReactive as _$reactive };
@@ -1509,7 +1510,7 @@ function region(parent, child, marker, scope) {
   const m = marker || null;
   /** @type {any} */
   let current = null;
-  /** @type {Text | null} */
+  /** @type {any} */
   let textNode = null;
   let text = '';
   let options = false;
@@ -1526,7 +1527,7 @@ function region(parent, child, marker, scope) {
         const str = String(val);
         if (marker === undefined && str !== '' && parent.firstChild === null) {
           parent.textContent = str;
-          textNode = /** @type {Text} */ (parent.firstChild);
+          textNode = parent;
         } else {
           textNode = parent.insertBefore(document.createTextNode(str), m);
         }
@@ -1537,11 +1538,18 @@ function region(parent, child, marker, scope) {
       }
     } else if (textNode !== null && (vt === 'string' || vt === 'number')) {
       const str = String(val);
-      if (str !== text) textNode.data = text = str;
+      if (str !== text) {
+        text = str;
+        if (textNode === parent && (textNode = current = parent.firstChild) === null) {
+          parent.textContent = str;
+          textNode = current = parent;
+        } else textNode.data = str;
+      }
       textWritten(parent, str, options);
       return;
     }
     // Not text (or no longer text): this region holds content of its own.
+    if (current === parent) current = parent.firstChild;
     textNode = null;
     if (vnodeRows !== null) {
       const keyed = vnodeRows(val, rows, false, scope);
@@ -2242,7 +2250,7 @@ function listInserter(source, mapFn, keyFn, keyedSignals, keyed) {
     let items = EMPTY_LIST_ITEMS;
     let keys = items;
     const mappedNodes = [];
-    const disposeFns = [];
+    const rowScopes = [];
 
     const endMarker = document.createComment('/list');
     parent.insertBefore(endMarker, marker || null);
@@ -2255,17 +2263,17 @@ function listInserter(source, mapFn, keyFn, keyedSignals, keyed) {
       // captured `parent` goes stale.
       const host = endMarker.parentNode || parent;
       const newKeys = readRowKeys(newItems, keyFn, items, keys);
-      reconcileKeyed(host, endMarker, items, newItems, mappedNodes, disposeFns, mapFn, keys, newKeys, keyedSignals);
+      reconcileKeyed(host, endMarker, items, newItems, mappedNodes, rowScopes, mapFn, keys, newKeys, keyedSignals);
       keys = newKeys;
       optionsChanged(host);
       // Snapshot for the next diff, defended against in-place mutation.
       items = newItems.length > 0 ? newItems.slice() : EMPTY_LIST_ITEMS;
       if (keyFn === itemKey) keys = items;
-    });
+    }, undefined, 1);
     onCleanup(() => {
-      disposeRows(disposeFns, disposeFns.length);
+      disposeRows(rowScopes, rowScopes.length);
       mappedNodes.length = 0;
-      disposeFns.length = 0;
+      rowScopes.length = 0;
     });
     return endMarker;
   };
@@ -2383,12 +2391,15 @@ function rowNode(value) {
 
 // Build a row and return what to insert: the row's own node, or a fragment
 // holding its <!--i--> start comment and its nodes.
-function buildKeyedRow(endMarker, item, idx, keyedSignals, mapFn, mappedArr, disposeArr) {
-  if (keyedSignals === RAW) return markRow(_runScope(_itemScope(undefined, disposeArr, idx), mapFn, item, idx, item, rowNode), endMarker, idx, mappedArr);
+function buildKeyedRow(endMarker, item, idx, keyedSignals, mapFn, mappedArr, scopeArr, owner) {
+  if (keyedSignals === RAW) {
+    const scope = scopeArr[idx] = _itemScope(undefined, owner);
+    return markRow(_runScope(scope, mapFn, item, idx, item, rowNode), endMarker, idx, mappedArr);
+  }
   const cell = _rowItem(item);
-  const node = _runScope(_itemScope(cell, disposeArr, idx), mapFn, keyedSignals === FOLLOW ? cell : () => _readRowItem(cell), idx, item, rowNode);
+  const scope = scopeArr[idx] = _itemScope(cell, owner);
+  const node = _runScope(scope, mapFn, keyedSignals === FOLLOW ? cell : () => _readRowItem(cell), idx, item, rowNode);
   rowBuilt(cell);
-  disposeArr[idx]._item = cell;
   return markRow(node, endMarker, idx, mappedArr);
 }
 
@@ -2442,10 +2453,10 @@ function removeRow(parent, start, end) {
   }
 }
 
-function disposeRows(disposeFns, len) {
+function disposeRows(rowScopes, len) {
   for (let i = 0; i < len; i++) {
-    const dispose = disposeFns[i];
-    if (dispose !== undefined) dispose();
+    const scope = rowScopes[i];
+    if (scope !== undefined) _disposeOwner(scope);
   }
 }
 
@@ -2453,8 +2464,8 @@ function disposeRows(disposeFns, len) {
 // with a single DOM operation. When the list is all its parent holds, that is
 // one textContent write; otherwise a Range over the rows.
 // Technique credit: dom-expressions / Solid's list clearing (MIT, Ryan Carniato).
-function clearRows(parent, endMarker, mappedNodes, disposeFns, len) {
-  disposeRows(disposeFns, len);
+function clearRows(parent, endMarker, mappedNodes, rowScopes, len) {
+  disposeRows(rowScopes, len);
   const first = mappedNodes[0];
   if (parent.firstChild === first && parent.lastChild === endMarker) {
     parent.textContent = '';
@@ -2508,16 +2519,17 @@ function _lis(arr, len) {
 // bindings follow it; in follow mode, a row that took its item as a value
 // while it was built (_rowItem) is built again from the new one, in its
 // place. A row whose item did not change is left alone.
-function renewItem(parent, endMarker, slot, index, item, mapFn, mappedNodes, disposeFns, follow) {
-  if (!_setRowItem(disposeFns[slot]._item, item, follow)) return;
+function renewItem(parent, endMarker, slot, index, item, mapFn, mappedNodes, rowScopes, follow, owner) {
+  const oldScope = rowScopes[slot];
+  if (!_setRowItem(oldScope.item, item, follow)) return;
   const old = mappedNodes[slot];
-  const oldDispose = disposeFns[slot];
   const cell = _rowItem(item);
-  const node = _runScope(_itemScope(cell, disposeFns, slot), mapFn, cell, index, item, rowNode);
+  const scope = _itemScope(cell, owner);
+  const node = _runScope(scope, mapFn, cell, index, item, rowNode);
   rowBuilt(cell);
-  disposeFns[slot]._item = cell;
+  rowScopes[slot] = scope;
   parent.insertBefore(markRow(node, endMarker, slot, mappedNodes), old);
-  removeKeyedRow(parent, endMarker, old, oldDispose);
+  removeKeyedRow(parent, endMarker, old, oldScope);
 }
 
 
@@ -2540,44 +2552,47 @@ function readRowKeys(items, keyFn, previous, keys) {
 // changed gets the new item through its accessor, with no DOM rebuilt; only
 // the effects reading the accessor re-run.
 
-function reconcileKeyed(parent, endMarker, oldItems, newItems, mappedNodes, disposeFns, mapFn, oldKeys, newKeys, keyedSignals) {
+function reconcileKeyed(parent, endMarker, oldItems, newItems, mappedNodes, rowScopes, mapFn, oldKeys, newKeys, keyedSignals) {
   const newLen = newItems.length;
   const oldLen = oldItems.length;
 
   // --- Fast path: clear all ---
   if (newLen === 0) {
     if (oldLen > 0) {
-      clearRows(parent, endMarker, mappedNodes, disposeFns, oldLen);
+      clearRows(parent, endMarker, mappedNodes, rowScopes, oldLen);
       mappedNodes.length = 0;
-      disposeFns.length = 0;
+      rowScopes.length = 0;
     }
     return;
   }
 
   // --- Fast path: all new --- (rows go straight into the live parent)
   if (oldLen === 0) {
+    const owner = getOwner();
     for (let i = 0; i < newLen; i++) {
-      parent.insertBefore(buildKeyedRow(endMarker, newItems[i], i, keyedSignals, mapFn, mappedNodes, disposeFns), endMarker);
+      parent.insertBefore(buildKeyedRow(endMarker, newItems[i], i, keyedSignals, mapFn, mappedNodes, rowScopes, owner), endMarker);
     }
     return;
   }
-  reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, disposeFns, mapFn, oldKeys, newKeys, keyedSignals);
+  reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, rowScopes, mapFn, oldKeys, newKeys, keyedSignals);
 }
 
 // reconcileKeyed for a list that had rows and has rows. Kept out of it, so
 // that the frame a row built into an empty list stands on is small: a
 // recursive keyed tree holds one at each level, and this one has dozens of
 // locals.
-function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, disposeFns, mapFn, oldKeys, newKeys, keyedSignals) {
+function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, rowScopes, mapFn, oldKeys, newKeys, keyedSignals) {
   const newLen = newItems.length;
   const oldLen = oldItems.length;
+  const owner = getOwner();
+  const follow = keyedSignals === FOLLOW;
 
   // --- Common prefix: skip matching keys at the start ---
   let start = 0;
   const minLen = Math.min(oldLen, newLen);
   while (start < minLen && oldKeys[start] === newKeys[start]) {
     if (keyedSignals && oldItems[start] !== newItems[start]) {
-      renewItem(parent, endMarker, start, start, newItems[start], mapFn, mappedNodes, disposeFns, keyedSignals === FOLLOW);
+      renewItem(parent, endMarker, start, start, newItems[start], mapFn, mappedNodes, rowScopes, follow, owner);
     }
     start++;
   }
@@ -2587,7 +2602,7 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   let newEnd = newLen - 1;
   while (oldEnd >= start && newEnd >= start && oldKeys[oldEnd] === newKeys[newEnd]) {
     if (keyedSignals && oldItems[oldEnd] !== newItems[newEnd]) {
-      renewItem(parent, endMarker, oldEnd, newEnd, newItems[newEnd], mapFn, mappedNodes, disposeFns, keyedSignals === FOLLOW);
+      renewItem(parent, endMarker, oldEnd, newEnd, newItems[newEnd], mapFn, mappedNodes, rowScopes, follow, owner);
     }
     oldEnd--;
     newEnd--;
@@ -2598,13 +2613,20 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   const midNewLen = newEnd - start + 1;
   const midOldLen = oldEnd - start + 1;
 
-  // --- Only removals in middle, or a window that slid --- The rows after
-  // the removed ones move up, in place. A capped log (a chat, a log tail)
-  // drops rows at the start as items arrive at the end, with nothing after
-  // them: the rows that stay hold the same items and keys in order, so the
-  // dropped rows are removed the same way and the added items built after
-  // the rest, with no map of keys and no positioning walk. Not when an added
-  // item takes a dropped row's key (the general path keeps that row for it).
+  // --- Only additions (append at end or insert in middle) ---
+  if (midOldLen === 0) {
+    for (let i = newLen - 1; i > newEnd; i--) {
+      mappedNodes[i] = mappedNodes[i - midNewLen];
+      rowScopes[i] = rowScopes[i - midNewLen];
+    }
+    const ref = newEnd + 1 < newLen ? mappedNodes[newEnd + 1] : endMarker;
+    for (let i = start; i <= newEnd; i++) {
+      parent.insertBefore(buildKeyedRow(endMarker, newItems[i], i, keyedSignals, mapFn, mappedNodes, rowScopes, owner), ref);
+    }
+    return;
+  }
+
+  // --- Only removals in middle, or a window that slid ---
   let drop = midNewLen ? 0 : midOldLen;
   if (!drop && newEnd === newLen - 1) {
     let p = start;
@@ -2626,23 +2648,20 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   }
   if (drop) {
     for (let i = start; i < start + drop; i++) {
-      removeKeyedRow(parent, endMarker, mappedNodes[i], disposeFns[i]);
+      removeKeyedRow(parent, endMarker, mappedNodes[i], rowScopes[i]);
     }
     mappedNodes.splice(start, drop);
-    disposeFns.splice(start, drop);
+    rowScopes.splice(start, drop);
     for (let i = start + midOldLen - drop; i <= newEnd; i++) {
-      parent.insertBefore(buildKeyedRow(endMarker, newItems[i], i, keyedSignals, mapFn, mappedNodes, disposeFns), endMarker);
+      parent.insertBefore(buildKeyedRow(endMarker, newItems[i], i, keyedSignals, mapFn, mappedNodes, rowScopes, owner), endMarker);
     }
     return;
   }
 
   // --- Fast paths for common small-move cases ---
-  // Detect swap (2 mismatches) or single-move (contiguous shift) cheaply
-  // before falling through to the expensive LIS + backward-walk general case.
-  // Count mismatched keys and note items replaced under a matching key.
   const small = midNewLen === midOldLen && midNewLen >= 2;
   let mismatchCount = 0;
-  let mm1 = -1, mm2 = -1; // first two mismatch indices (relative to start)
+  let mm1 = -1, mm2 = -1;
   let replaced = false;
   if (small) {
     for (let i = 0; i < midNewLen && mismatchCount <= 4; i++) {
@@ -2657,33 +2676,24 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   }
 
   // --- Fast path A: Pure swap (exactly 2 key mismatches, keys exchanged) ---
-  // The two rows trade places, in the DOM and in place in the row arrays.
   if (mismatchCount === 2) {
     const i1 = start + mm1, i2 = start + mm2;
     if (oldKeys[i1] === newKeys[i2] && oldKeys[i2] === newKeys[i1]) {
-      // DOM moves: swap the two items' DOM ranges. Adjacent rows need one
-      // move. For non-adjacent rows a placeholder remembers where the later
-      // row was, and the earlier row's end is recomputed after the first move.
       const lo = Math.min(i1, i2), hi = Math.max(i1, i2);
       if (hi === lo + 1) {
         moveRow(parent, mappedNodes[hi], rowEnd(mappedNodes[hi], endMarker), mappedNodes[lo]);
       } else {
-        const end2 = rowEnd(mappedNodes[i2], endMarker);
-        const placeholder = document.createComment('tmp');
-        parent.insertBefore(placeholder, mappedNodes[i2]);
-        moveRow(parent, mappedNodes[i2], end2, mappedNodes[i1]);
-        moveRow(parent, mappedNodes[i1], rowEnd(mappedNodes[i1], endMarker), placeholder);
-        parent.removeChild(placeholder);
+        const end2 = rowEnd(mappedNodes[hi], endMarker);
+        moveRow(parent, mappedNodes[hi], end2, mappedNodes[lo]);
+        moveRow(parent, mappedNodes[lo], rowEnd(mappedNodes[lo], endMarker), end2);
       }
 
       const tmpM = mappedNodes[i1]; mappedNodes[i1] = mappedNodes[i2]; mappedNodes[i2] = tmpM;
-      const tmpD = disposeFns[i1]; disposeFns[i1] = disposeFns[i2]; disposeFns[i2] = tmpD;
-      // The scan covered the whole range (two mismatches never stop it), so
-      // the rows between the pair have new items only if it saw one.
+      const tmpS = rowScopes[i1]; rowScopes[i1] = rowScopes[i2]; rowScopes[i2] = tmpS;
       if (keyedSignals && (replaced || newItems[i1] !== oldItems[i2] || newItems[i2] !== oldItems[i1])) {
         for (let i = start; i <= newEnd; i++) {
           if (newItems[i] !== oldItems[i === i1 ? i2 : i === i2 ? i1 : i]) {
-            renewItem(parent, endMarker, i, i, newItems[i], mapFn, mappedNodes, disposeFns, keyedSignals === FOLLOW);
+            renewItem(parent, endMarker, i, i, newItems[i], mapFn, mappedNodes, rowScopes, follow, owner);
           }
         }
       }
@@ -2691,31 +2701,7 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
     }
   }
 
-  const newMapped = new Array(newLen);
-  const newDispose = new Array(newLen);
-  for (let i = 0; i < start; i++) {
-    newMapped[i] = mappedNodes[i];
-    newDispose[i] = disposeFns[i];
-  }
-  for (let i = newEnd + 1; i < newLen; i++) {
-    const oldI = oldEnd + 1 + (i - newEnd - 1);
-    newMapped[i] = mappedNodes[oldI];
-    newDispose[i] = disposeFns[oldI];
-  }
-
-  // --- Only additions in middle ---
-  if (midOldLen === 0) {
-    const ref = newEnd + 1 < newLen && newMapped[newEnd + 1] ? newMapped[newEnd + 1] : endMarker;
-    for (let i = start; i <= newEnd; i++) {
-      parent.insertBefore(buildKeyedRow(endMarker, newItems[i], i, keyedSignals, mapFn, newMapped, newDispose), ref);
-    }
-    _copyBack(mappedNodes, disposeFns, newMapped, newDispose, newLen);
-    return;
-  }
-
   // --- Fast path B: Single item relocated ---
-  // The first mismatch is either the row that moved forward or the
-  // destination of the row that moved backward.
   if (mismatchCount >= 2) {
     const first = start + mm1;
     let fromAbs = -1, toAbs = -1;
@@ -2732,43 +2718,33 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
     }
 
     if (fromAbs !== -1) {
-      for (let i = start; i <= oldEnd; i++) {
-        newMapped[i] = mappedNodes[i];
-        newDispose[i] = disposeFns[i];
-      }
-
-      // Shift entries in newMapped/newDispose to reflect the move
-      const movedStart = newMapped[fromAbs];
-      const movedDispose = newDispose[fromAbs];
+      const movedStart = mappedNodes[fromAbs];
+      const movedScope = rowScopes[fromAbs];
       if (fromAbs < toAbs) {
         for (let i = fromAbs; i < toAbs; i++) {
-          newMapped[i] = newMapped[i + 1];
-          newDispose[i] = newDispose[i + 1];
+          mappedNodes[i] = mappedNodes[i + 1];
+          rowScopes[i] = rowScopes[i + 1];
         }
       } else {
         for (let i = fromAbs; i > toAbs; i--) {
-          newMapped[i] = newMapped[i - 1];
-          newDispose[i] = newDispose[i - 1];
+          mappedNodes[i] = mappedNodes[i - 1];
+          rowScopes[i] = rowScopes[i - 1];
         }
       }
-      newMapped[toAbs] = movedStart;
-      newDispose[toAbs] = movedDispose;
+      mappedNodes[toAbs] = movedStart;
+      rowScopes[toAbs] = movedScope;
 
-      // Single DOM move: the moved row goes before the row that now follows it.
       const movedEnd = rowEnd(movedStart, endMarker);
-      let ref = toAbs + 1 < newLen ? newMapped[toAbs + 1] : endMarker;
+      let ref = toAbs + 1 < newLen ? mappedNodes[toAbs + 1] : endMarker;
       if (toAbs >= newEnd + 1 || (ref && ref.parentNode !== parent)) ref = endMarker;
       moveRow(parent, movedStart, movedEnd, ref);
 
-      _copyBack(mappedNodes, disposeFns, newMapped, newDispose, newLen);
       if (keyedSignals) {
-        // Where the row now at i was: the moved row came from fromAbs, the
-        // rows it passed shifted by one toward it.
         const lo = Math.min(fromAbs, toAbs), hi = Math.max(fromAbs, toAbs), shift = fromAbs < toAbs ? 1 : -1;
         for (let i = start; i <= newEnd; i++) {
           const was = i === toAbs ? fromAbs : i >= lo && i <= hi ? i + shift : i;
           if (newItems[i] !== oldItems[was]) {
-            renewItem(parent, endMarker, i, i, newItems[i], mapFn, mappedNodes, disposeFns, keyedSignals === FOLLOW);
+            renewItem(parent, endMarker, i, i, newItems[i], mapFn, mappedNodes, rowScopes, follow, owner);
           }
         }
       }
@@ -2777,9 +2753,6 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   }
 
   // --- General case: reconcile middle section ---
-  // Old rows by key. A key that repeats in the old range leaves the map short
-  // of the range; then each occurrence is chained to the next one with the same
-  // key, and new items claim them in order.
   const oldKeyMap = new Map();
   for (let i = start; i <= oldEnd; i++) oldKeyMap.set(oldKeys[i], i);
   /** @type {Int32Array | null} */
@@ -2795,8 +2768,8 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
     }
   }
 
-  const oldIndices = new Int32Array(midNewLen);
-  oldIndices.fill(-1);
+  /** @type {Int32Array | null} */
+  let oldIndices = null;
   let reusedCount = 0;
 
   for (let i = start; i <= newEnd; i++) {
@@ -2806,29 +2779,48 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
     const next = nextSameKey === null ? -1 : nextSameKey[oldIdx - start];
     if (next === -1) oldKeyMap.delete(key);
     else oldKeyMap.set(key, next);
-    newMapped[i] = mappedNodes[oldIdx];
-    newDispose[i] = disposeFns[oldIdx];
+    if (oldIndices === null) oldIndices = new Int32Array(midNewLen).fill(-1);
     oldIndices[i - start] = oldIdx;
     reusedCount++;
-    if (keyedSignals && newItems[i] !== oldItems[oldIdx]) renewItem(parent, endMarker, i, i, newItems[i], mapFn, newMapped, newDispose, keyedSignals === FOLLOW);
   }
 
   // --- Replace all: no row survives, so clear in one operation and rebuild ---
   if (reusedCount === 0 && start === 0 && oldEnd === oldLen - 1 && newEnd === newLen - 1) {
-    clearRows(parent, endMarker, mappedNodes, disposeFns, oldLen);
+    clearRows(parent, endMarker, mappedNodes, rowScopes, oldLen);
     mappedNodes.length = 0;
-    disposeFns.length = 0;
+    rowScopes.length = 0;
     for (let i = 0; i < newLen; i++) {
-      parent.insertBefore(buildKeyedRow(endMarker, newItems[i], i, keyedSignals, mapFn, mappedNodes, disposeFns), endMarker);
+      parent.insertBefore(buildKeyedRow(endMarker, newItems[i], i, keyedSignals, mapFn, mappedNodes, rowScopes, owner), endMarker);
     }
     return;
+  }
+
+  const newMapped = new Array(newLen);
+  const newScopes = new Array(newLen);
+  for (let i = 0; i < start; i++) {
+    newMapped[i] = mappedNodes[i];
+    newScopes[i] = rowScopes[i];
+  }
+  for (let i = newEnd + 1; i < newLen; i++) {
+    const oldI = oldEnd + 1 + (i - newEnd - 1);
+    newMapped[i] = mappedNodes[oldI];
+    newScopes[i] = rowScopes[oldI];
+  }
+  if (oldIndices !== null) {
+    for (let i = start; i <= newEnd; i++) {
+      const oldIdx = oldIndices[i - start];
+      if (oldIdx === -1) continue;
+      newMapped[i] = mappedNodes[oldIdx];
+      newScopes[i] = rowScopes[oldIdx];
+      if (keyedSignals && newItems[i] !== oldItems[oldIdx]) renewItem(parent, endMarker, i, i, newItems[i], mapFn, newMapped, newScopes, follow, owner);
+    }
   }
 
   // Remove the rows no new item claimed: every index left in the map, and the
   // occurrences chained behind it.
   for (const oldIdx of oldKeyMap.values()) {
     for (let i = oldIdx; i !== -1; i = nextSameKey === null ? -1 : nextSameKey[i - start]) {
-      removeKeyedRow(parent, endMarker, mappedNodes[i], disposeFns[i]);
+      removeKeyedRow(parent, endMarker, mappedNodes[i], rowScopes[i]);
     }
   }
 
@@ -2836,49 +2828,42 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   const created = new Array(midNewLen);
   for (let i = start; i <= newEnd; i++) {
     if (!newMapped[i]) {
-      created[i - start] = buildKeyedRow(endMarker, newItems[i], i, keyedSignals, mapFn, newMapped, newDispose);
+      created[i - start] = buildKeyedRow(endMarker, newItems[i], i, keyedSignals, mapFn, newMapped, newScopes, owner);
     }
   }
 
-  // Position using LIS
-  let alreadySorted = true;
-  let lastOldIdx = -1;
-  for (let i = 0; i < midNewLen; i++) {
-    if (oldIndices[i] !== -1) {
-      if (oldIndices[i] <= lastOldIdx) alreadySorted = false;
-      lastOldIdx = oldIndices[i];
-    }
-  }
-
-  const inLIS = new Uint8Array(midNewLen);
-
-  if (alreadySorted) {
+  // Position using LIS (only needed when reused indices are not already in order)
+  /** @type {Uint8Array | null} */
+  let inLIS = null;
+  if (oldIndices !== null) {
+    let alreadySorted = true;
+    let lastOldIdx = -1;
     for (let i = 0; i < midNewLen; i++) {
-      if (oldIndices[i] !== -1) inLIS[i] = 1;
-    }
-  } else if (reusedCount > 1) {
-    const seq = new Int32Array(reusedCount);
-    const seqToMid = new Int32Array(reusedCount);
-    let k = 0;
-    for (let i = 0; i < midNewLen; i++) {
-      if (oldIndices[i] !== -1) {
-        seq[k] = oldIndices[i];
-        seqToMid[k] = i;
-        k++;
+      const idx = oldIndices[i];
+      if (idx !== -1) {
+        if (idx <= lastOldIdx) { alreadySorted = false; break; }
+        lastOldIdx = idx;
       }
     }
-    const lisResult = _lis(seq, reusedCount);
-    for (let i = 0; i < lisResult.length; i++) {
-      inLIS[seqToMid[lisResult[i]]] = 1;
-    }
-  } else if (reusedCount === 1) {
-    for (let i = 0; i < midNewLen; i++) {
-      if (oldIndices[i] !== -1) { inLIS[i] = 1; break; }
+    if (!alreadySorted) {
+      inLIS = new Uint8Array(midNewLen);
+      const seq = new Int32Array(reusedCount);
+      const seqToMid = new Int32Array(reusedCount);
+      let k = 0;
+      for (let i = 0; i < midNewLen; i++) {
+        if (oldIndices[i] !== -1) {
+          seq[k] = oldIndices[i];
+          seqToMid[k] = i;
+          k++;
+        }
+      }
+      const lisResult = _lis(seq, reusedCount);
+      for (let i = 0; i < lisResult.length; i++) inLIS[seqToMid[lisResult[i]]] = 1;
     }
   }
 
   // Position: work backwards, moving rows not in the LIS and inserting new ones.
-  _copyBack(mappedNodes, disposeFns, newMapped, newDispose, newLen);
+  _copyBack(mappedNodes, rowScopes, newMapped, newScopes, newLen);
 
   // Start ref at the first suffix row (not endMarker) so moved rows land before
   // the suffix, not after it.
@@ -2887,17 +2872,17 @@ function reconcileRows(parent, endMarker, oldItems, newItems, mappedNodes, dispo
   for (let i = newEnd; i >= start; i--) {
     const mi = i - start;
     const rowStart = mappedNodes[i];
-    if (oldIndices[mi] === -1) {
+    if (oldIndices === null || oldIndices[mi] === -1) {
       parent.insertBefore(created[mi], ref);
-    } else if (!inLIS[mi]) {
+    } else if (inLIS !== null && !inLIS[mi]) {
       moveRow(parent, rowStart, rowEnd(rowStart, endMarker), ref);
     }
     ref = rowStart;
   }
 }
 
-function removeKeyedRow(parent, endMarker, start, dispose) {
-  if (dispose !== undefined) dispose();
+function removeKeyedRow(parent, endMarker, start, scope) {
+  if (scope !== undefined) _disposeOwner(scope);
   // The row's end is read from the live DOM: an adjacent removal earlier in the
   // same pass can already have detached the next row's start.
   removeRow(parent, start, rowEnd(start, endMarker));
@@ -2915,12 +2900,12 @@ function matchesShift(before, after, first, last, end) {
   return true;
 }
 
-function _copyBack(mappedNodes, disposeFns, newMapped, newDispose, newLen) {
+function _copyBack(mappedNodes, rowScopes, newMapped, newScopes, newLen) {
   mappedNodes.length = newLen;
-  disposeFns.length = newLen;
+  rowScopes.length = newLen;
   for (let i = 0; i < newLen; i++) {
     mappedNodes[i] = newMapped[i];
-    disposeFns[i] = newDispose[i];
+    rowScopes[i] = newScopes[i];
   }
 }
 
@@ -3249,6 +3234,8 @@ function setProp(el, key, value) {
     else el.removeAttribute(key);
   } else if (isSvg) {
     el.setAttribute(key, value);
+  } else if (key === 'id') {
+    if (!value || el.id !== value) el.id = value;
   } else if (_writableProp(el, key)) {
     el[key] = value;
   } else {
@@ -3272,15 +3259,16 @@ function setProp(el, key, value) {
 // setChecked (the other setters take two).
 function _wrapPropAccessor(el, accessor, apply) {
   if (__DEV__) setNextBinding(el, `${el.localName}.${apply.name}`);
-  effect(() => apply(el, accessor(), 1));
+  effect(() => apply(el, accessor(), 1), undefined, 1);
 }
 
 // class / className — hottest dynamic attribute in real apps. The compiler emits
 // className() for elements it knows are HTML (or MathML), which skips the SVG
 // check; setClass() is for SVG elements and anything it cannot place.
 export function className(el, value) {
-  if (typeof value === 'function') return _wrapPropAccessor(el, value, className);
-  _writeClass(el, value, false);
+  if (typeof value === 'string' && el._cl == null) el.className = value;
+  else if (typeof value === 'function') _wrapPropAccessor(el, value, className);
+  else _writeClass(el, value, false);
 }
 
 export function setClass(el, value) {
@@ -3565,9 +3553,12 @@ let delegatedRoots = null;
 export function delegateEvents(eventNames, root = document) {
   /** @type {any} */
   const global = globalThis;
-  const roots = delegatedRoots ??= __DEV__ ? devSharedRoots(global) : (global[DELEGATION] ??= new WeakMap());
+  const roots = delegatedRoots ??= __DEV__ ? devSharedRoots(global) : (global[DELEGATION] ??= Object.assign(new WeakMap(), { _n: 0 }));
   let names = roots.get(root);
-  if (names === undefined) roots.set(root, (names = new Map()));
+  if (names === undefined) {
+    roots.set(root, (names = new Map()));
+    roots._n++;
+  }
   for (const name of eventNames) {
     if (names.has(name)) continue;
     names.set(name, dispatchDelegated);
@@ -3585,7 +3576,7 @@ function devSharedRoots(global) {
   const shared = Object.getOwnPropertyDescriptor(global, DELEGATION);
   if (shared !== undefined) report('ERR_SECOND_CORE_COPY');
   if (shared !== undefined && shared.get !== undefined) return /** @type {any} */ (shared.get).roots;
-  const roots = shared === undefined ? new WeakMap() : shared.value;
+  const roots = shared === undefined ? Object.assign(new WeakMap(), { _n: 0 }) : shared.value;
   /** @type {any} */
   const get = () => {
     report('ERR_SECOND_CORE_COPY');
@@ -3625,51 +3616,57 @@ function dispatchChange(e) {
  */
 function dispatchDelegated(e, key = '$$' + e.type, call) {
   const root = this;
-  const name = key.slice(2);
   const path = e.composedPath();
-  const roots = /** @type {NonNullable<typeof delegatedRoots>} */ (delegatedRoots);
+  const roots = /** @type {any} */ (delegatedRoots);
   let first = 0;
-  let last = 0;
-  for (; last < path.length && path[last] !== root; last++) {
-    const names = roots.get(path[last]);
-    if (names !== undefined && names.has(name)) first = last + 1;
+  if (roots._n !== 1) {
+    const name = key.slice(2);
+    for (let i = 0; i < path.length && path[i] !== root; i++) {
+      const names = roots.get(path[i]);
+      if (names !== undefined && names.has(name)) first = i + 1;
+    }
   }
   let node = null;
-  Object.defineProperty(e, 'currentTarget', {
-    configurable: true,
-    get() { return node || root; },
-  });
+  let defined = false;
   let target = path[0];
   let retargeted = false;
   const stopped = e.cancelBubble;
   try {
-    for (let i = 0; i <= last && i < path.length; i++) {
+    for (let i = 0; i < path.length; i++) {
       const n = path[i];
       if (n.nodeType === 11 && n.host) {
         // Leaving a shadow tree: a target inside it now reads as its host.
         if (target.getRootNode() === n) target = n.host;
-        continue;
+      } else if (i >= first) {
+        const handler = n[key];
+        if (typeof handler === 'function' && n.disabled !== true) {
+          const owner = n.$$owner;
+          if (owner != null && _isDisposed(owner)) {
+            n[key] = undefined;
+          } else {
+            if (!defined) {
+              defined = true;
+              Object.defineProperty(e, 'currentTarget', {
+                configurable: true,
+                get() { return node || root; },
+              });
+            }
+            node = n;
+            if (target !== e.target) {
+              Object.defineProperty(e, 'target', { configurable: true, value: target });
+              retargeted = true;
+            }
+            if (call) call(e, handler);
+            else handler(e);
+            if (e.cancelBubble && !stopped) break;
+          }
+        }
       }
-      if (i < first) continue;
-      const handler = n[key];
-      if (typeof handler !== 'function' || n.disabled === true) continue;
-      const owner = n.$$owner;
-      if (owner != null && _isDisposed(owner)) {
-        n[key] = undefined;
-        continue;
-      }
-      node = n;
-      if (target !== e.target) {
-        Object.defineProperty(e, 'target', { configurable: true, value: target });
-        retargeted = true;
-      }
-      if (call) call(e, handler);
-      else handler(e);
-      if (e.cancelBubble && !stopped) break;
+      if (n === root) break;
     }
   } finally {
     // Hand the native properties back to later listeners.
-    delete e.currentTarget;
+    if (defined) delete e.currentTarget;
     if (retargeted) delete e.target;
   }
 }
@@ -3716,7 +3713,10 @@ export function _delegatedWalk(e, container, change) {
   // `node` delegates the event; true when it did not already.
   const delegates = (/** @type {EventTarget} */ node) => {
     let names = roots.get(node);
-    if (names === undefined) roots.set(node, (names = new Map()));
+    if (names === undefined) {
+      roots.set(node, (names = new Map()));
+      /** @type {any} */ (roots)._n++;
+    }
     if (names.has(name)) return false;
     names.set(name, null);
     return true;
@@ -4194,17 +4194,15 @@ function nextOwn(c) {
 }
 
 // The marker closing `open`, counting the markers nested in between.
-function closeOf(open, close) {
-  const data = open.data;
+function closeOf(open, close, data = open.data) {
   let depth = 0;
   for (let n = open.nextSibling; n !== null; n = n.nextSibling) {
     if (n.nodeType !== 8) continue;
     const d = n.data;
-    if (d === data || (close === BOUNDARY_CLOSE && (d === BOUNDARY_OPEN || d === BOUNDARY_FALLBACK))) depth++;
-    else if (d === close) {
+    if (d === close) {
       if (depth === 0) return n;
       depth--;
-    }
+    } else if (d === data || (close === BOUNDARY_CLOSE && (d === BOUNDARY_OPEN || d === BOUNDARY_FALLBACK))) depth++;
   }
   return null;
 }
@@ -4213,15 +4211,18 @@ function closeOf(open, close) {
 // continue after `close`.
 function within(open, close, fn, a) {
   const c = cur;
-  outer.push(c);
-  cur = { p: c.p, n: open.nextSibling, o: 0, x: false, e: close, h: true, t: null };
+  pushCursor(c.p, open.nextSibling, close, true, null);
   try {
     fn(a);
     finish(cur);
   } finally {
     cur = outer.pop();
   }
-  c.n = close.nextSibling;
+  cursorAt(c, close.nextSibling);
+}
+
+function cursorAt(c, n) {
+  c.n = n;
   c.o = 0;
   c.x = false;
 }
@@ -4504,35 +4505,37 @@ function dropDiffering(c, text) {
 // dynamic ones again.
 function keepTemplateAttrs(el, t, owned) {
   const want = templateAttrs(t);
-  // Names, not el.attributes: the attribute map is an object per element.
-  const names = el.hasAttributes() ? el.getAttributeNames() : null;
-  let left = names === null ? 0 : names.length;
-  // The key the server put on a component's first element, which goes.
-  let key = false;
-  if (names !== null) {
-    for (let i = 0; i < names.length; i++) {
-      const name = names[i];
-      if (owned !== undefined && owns(owned, name)) left--;
-      else if (name === 'data-hk' && !t.hasAttribute(name)) {
+  let wLen = want.length;
+  if (!el.hasAttributes()) {
+    if (wLen === 0) return;
+  } else {
+    const names = el.getAttributeNames();
+    if (names.length === 1) {
+      const n0 = names[0];
+      if (wLen === 0 ? n0 === owned : wLen === 3 && n0 === 'class' && want[0] === 'class' && el.className === want[1]) return;
+    }
+    let left = names.length;
+    let key = false;
+    for (const name of names) {
+      if (owned && owns(owned, name)) left--;
+      else if (name === 'data-hk' && !want.hk) {
         key = true;
         left--;
       }
     }
-  }
-  let same = left * 3 === want.length;
-  for (let i = 0; same && i < want.length; i += 3) same = el.getAttribute(want[i]) === want[i + 1];
-  if (same) {
-    if (!key) return;
-    el.removeAttribute('data-hk');
-    if (_selectionKeeper !== null && el.localName === 'option') _selectionKeeper(el);
-    return;
-  }
-  if (names !== null) {
-    for (let i = 0; i < names.length; i++) {
-      if (!t.hasAttribute(names[i]) && (owned === undefined || !owns(owned, names[i]))) el.removeAttribute(names[i]);
+    let same = left * 3 === wLen;
+    for (let i = 0; same && i < wLen; i += 3) same = el.getAttribute(want[i]) === want[i + 1];
+    if (same) {
+      if (!key) return;
+      el.removeAttribute('data-hk');
+      wLen = 0;
+    } else {
+      for (const name of names) {
+        if (!t.hasAttribute(name) && (!owned || !owns(owned, name))) el.removeAttribute(name);
+      }
     }
   }
-  for (let i = 0; i < want.length; i += 3) {
+  for (let i = 0; i < wLen; i += 3) {
     if (el.getAttribute(want[i]) !== want[i + 1]) el.setAttributeNS(want[i + 2], want[i], want[i + 1]);
   }
   if (_selectionKeeper !== null && el.localName === 'option') _selectionKeeper(el);
@@ -4646,11 +4649,15 @@ function sameAttr(el, name, was, now) {
 // the node once.
 function templateAttrs(t) {
   const node = /** @type {any} */ (t);
-  if (node._attrs === undefined) {
-    node._attrs = [];
-    for (const attr of t.attributes) node._attrs.push(attr.name, attr.value, attr.namespaceURI);
+  let attrs = node._attrs;
+  if (attrs === undefined) {
+    attrs = node._attrs = [];
+    for (const attr of t.attributes) {
+      if (attr.name === 'data-hk') attrs.hk = true;
+      attrs.push(attr.name, attr.value, attr.namespaceURI);
+    }
   }
-  return node._attrs;
+  return attrs;
 }
 
 // Whether the setter for prop `key` would write `value` as the attribute
@@ -4823,13 +4830,13 @@ export function _installRowEntry(enter, exit) {
   rowExit = exit;
 }
 
-// `fn(a)` as the keyed row `key` of `list`, in the component adopting it.
-function adoptRow(list, key, fn, a) {
-  if (rowEntry === null) return fn(a);
+// `fn(a, ...)` as the keyed row `key` of `list`, in the component adopting it.
+function adoptRow(list, key, fn, a, b, c, d, e, f) {
+  if (rowEntry === null || list === false) return fn(a, b, c, d, e, f);
   const root = session.ownerRoot;
   const saved = rowEntry(undefined, root, list, key);
   try {
-    return fn(a);
+    return fn(a, b, c, d, e, f);
   } finally {
     rowExit(undefined, root, saved);
   }
@@ -5227,7 +5234,7 @@ function adoptRegion(fn, devName) {
   const parent = c.p;
   pendingKey = null;
   const at = nextOwn(c);
-  const close = at !== null && !fn._forward && isMarker(at, REGION_OPEN) ? closeOf(at, REGION_CLOSE) : null;
+  const close = at !== null && !fn._forward && isMarker(at, REGION_OPEN) ? closeOf(at, REGION_CLOSE, REGION_OPEN) : null;
   /** @type {any} */
   let start = null;
   /** @type {any} */
@@ -5242,8 +5249,7 @@ function adoptRegion(fn, devName) {
   let anchor = null;
   if (close !== null) {
     start = /** @type {Node} */ (at);
-    outer.push(c);
-    cur = { p: parent, n: start.nextSibling, o: 0, x: false, e: close, h: true, t: null };
+    pushCursor(parent, start.nextSibling, close, true, null);
   } else {
     anchor = startAt > 0 ? startNode : anchorOf(c);
   }
@@ -5271,11 +5277,7 @@ function adoptRegion(fn, devName) {
           // Held on an async value that has not landed (or failed): the
           // server's content stays between the markers, and the run that
           // renders replaces it.
-          if (close !== null) {
-            cur.n = close;
-            cur.o = 0;
-            cur.x = false;
-          }
+          if (close !== null) cursorAt(cur, close);
           throw error;
         }
         keep = _tracking();
@@ -5340,15 +5342,13 @@ function adoptRegion(fn, devName) {
         }
       }
       current = reconcileInsert(host, value, current, end);
-    }, __DEV__ ? { name: devName || fn.name || 'region', binding: parent } : undefined);
+    }, __DEV__ ? { name: devName || fn.name || 'region', binding: parent } : undefined, 1);
     if (close !== null) finish(cur);
   } finally {
     if (close !== null) cur = outer.pop();
   }
   if (close !== null) {
-    c.n = close.nextSibling;
-    c.o = 0;
-    c.x = false;
+    cursorAt(c, close.nextSibling);
     if (!keep) return;
   } else {
     if (!keep || textNode !== null) return;
@@ -5457,14 +5457,15 @@ function vnodeKey(vnode) {
 // compare.
 function inServerOrder(open, close, items, keyFn = itemKey) {
   const n = open.nextSibling;
-  if (n === close || n.nodeType !== 8 || !isRowKeys(n.data)) return null;
+  if (n === close || n.nodeType !== 8) return null;
+  const data = n.data;
+  if (!isRowKeys(data)) return null;
   n.remove();
   const keys = keyFn === itemKey ? items : items.map(keyFn);
   // k:<salt>:<digests>, each DIGEST_LENGTH digits.
-  const salt = n.data.slice(2, 2 + DIGEST_LENGTH);
-  const written = n.data.slice(3 + DIGEST_LENGTH);
-  if (n.data[2 + DIGEST_LENGTH] === ':' && _rowKeysInOrder(keys, salt, written)) return null;
-  return compareRowKeys(open, close, n.data, keys, salt, written);
+  const salt = data.slice(2, 2 + DIGEST_LENGTH);
+  if (data[2 + DIGEST_LENGTH] === ':' && _rowKeysInOrder(keys, salt, data, 3 + DIGEST_LENGTH)) return null;
+  return compareRowKeys(open, close, data, keys, salt, data.slice(3 + DIGEST_LENGTH));
 }
 
 // inServerOrder, digest by digest: the keys `data` (the keys comment) holds
@@ -5525,7 +5526,7 @@ function adoptList(inserter) {
     adoptRegion(fallback);
   };
   const at = nextOwn(c);
-  const regionClose = at !== null && isMarker(at, REGION_OPEN) ? closeOf(at, REGION_CLOSE) : null;
+  const regionClose = at !== null && isMarker(at, REGION_OPEN) ? closeOf(at, REGION_CLOSE, REGION_OPEN) : null;
   if (regionClose !== null) within(at, regionClose, adoptAll, args);
   else adoptAll(args);
 }
@@ -5533,7 +5534,7 @@ function adoptList(inserter) {
 function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
   const c = cur;
   const at = nextOwn(c);
-  const close = at !== null && isMarker(at, ARRAY_OPEN) ? closeOf(at, ARRAY_CLOSE) : null;
+  const close = at !== null && isMarker(at, ARRAY_OPEN) ? closeOf(at, ARRAY_CLOSE, ARRAY_OPEN) : null;
   // The list's start, paired with its end (_liveRegionNodes): a region that
   // holds the list removes the rows it adds later too.
   let start = at;
@@ -5544,7 +5545,7 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
   let items = EMPTY_LIST_ITEMS;
   let keys = items;
   const mappedNodes = [];
-  const disposeFns = [];
+  const rowScopes = [];
   /** @type {any} */
   let endMarker = close;
   let first = true;
@@ -5553,9 +5554,10 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
   /** @type {number[] | null} */
   let order = null;
   // A keyed list's rows are keyed rows (_enterRow), as the server rendered them.
-  const list = keyFn !== itemKey ? { slot } : null;
+  const list = keyFn !== itemKey ? { slot } : false;
   const adoptRows = (newItems) => {
     const rc = cur;
+    const owner = getOwner();
     for (let i = 0; i < newItems.length; i++) {
       const item = newItems[i];
       const cell = keyedSignals === RAW ? null : _rowItem(item);
@@ -5565,12 +5567,12 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
       splitHere(rc);
       const anchor = anchorOf(rc);
       const index = order === null ? i : order[i];
-      const build = () => _runScope(_itemScope(undefined, disposeFns, i), mapFn, cell === null ? item : keyedSignals === FOLLOW ? cell : () => _readRowItem(cell), index, item, adopt);
-      if (list === null) build();
-      else adoptRow(list, keys[index], build);
+      const scope = rowScopes[i] = _itemScope(undefined, owner);
+      const arg = cell === null ? item : keyedSignals === FOLLOW ? cell : () => _readRowItem(cell);
+      adoptRow(list, list && keys[index], _runScope, scope, mapFn, arg, index, item, adopt);
       if (cell !== null) {
         cell.building = false;
-        disposeFns[i]._item = cell;
+        scope.item = cell;
       }
       splitHere(rc);
       const first = afterAnchor(rc, anchor);
@@ -5596,16 +5598,12 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
         keys = readRowKeys(newItems, keyFn, items, keys);
       } catch (error) {
         held = true;
-        if (close !== null) {
-          c.n = close.nextSibling;
-          c.o = 0;
-          c.x = false;
-        }
+        if (close !== null) cursorAt(c, close.nextSibling);
         throw error;
       }
       order = close !== null ? inServerOrder(at, close, keys) : null;
       // The list takes its place with no rows too, as the server's does.
-      if (list !== null && rowEntry !== null) rowEntry(undefined, session.ownerRoot, list, undefined);
+      if (list !== false && rowEntry !== null) rowEntry(undefined, session.ownerRoot, list, undefined);
       const adopted = order === null ? newItems : order.map((i) => newItems[i]);
       if (close !== null) within(at, close, adoptRows, adopted);
       else adoptRows(adopted);
@@ -5614,7 +5612,7 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
         for (let i = 0; i < mappedNodes.length; i++) mappedNodes[i]._$row = endMarker;
         // The rows the server did not render are built as a client render
         // builds them.
-        clientBuild(() => reconcileKeyed(endMarker.parentNode || parent, endMarker, adopted, newItems, mappedNodes, disposeFns, mapFn, adoptedKeys, keys, keyedSignals));
+        clientBuild(() => reconcileKeyed(endMarker.parentNode || parent, endMarker, adopted, newItems, mappedNodes, rowScopes, mapFn, adoptedKeys, keys, keyedSignals));
       }
     } else {
       newItems = source() || [];
@@ -5624,17 +5622,17 @@ function adoptListRows([source, mapFn, keyFn, keyedSignals, parent, slot]) {
       }
       const host = endMarker.parentNode || parent;
       const newKeys = readRowKeys(newItems, keyFn, items, keys);
-      reconcileKeyed(host, endMarker, items, newItems, mappedNodes, disposeFns, mapFn, keys, newKeys, keyedSignals);
+      reconcileKeyed(host, endMarker, items, newItems, mappedNodes, rowScopes, mapFn, keys, newKeys, keyedSignals);
       keys = newKeys;
       optionsChanged(host);
     }
     items = newItems.length > 0 ? newItems.slice() : EMPTY_LIST_ITEMS;
     if (keyFn === itemKey) keys = items;
-  });
+  }, undefined, 1);
   onCleanup(() => {
-    disposeRows(disposeFns, disposeFns.length);
+    disposeRows(rowScopes, rowScopes.length);
     mappedNodes.length = 0;
-    disposeFns.length = 0;
+    rowScopes.length = 0;
   });
   if (endMarker === null) {
     splitHere(c);
@@ -5841,11 +5839,7 @@ function hydrateErrorBoundary(vnode) {
       // into the region in its place.
       dispose();
       regionHoldsArm = false;
-      if (bracketed) {
-        cur.n = cur.e;
-        cur.o = 0;
-        cur.x = false;
-      }
+      if (bracketed) cursorAt(cur, cur.e);
     } else {
       arm = dispose;
     }
@@ -5866,9 +5860,7 @@ function hydrateErrorBoundary(vnode) {
       n.remove();
       n = following;
     }
-    cur.n = cur.e;
-    cur.o = 0;
-    cur.x = false;
+    cursorAt(cur, cur.e);
     for (const node of built.nodes) parent.insertBefore(node, cur.e);
     arm = built.dispose;
   };
@@ -6052,11 +6044,7 @@ function hydrateSuspense(vnode) {
       session.dropping.pop();
     }
     b.walked();
-    if (!b.revealed && bracketed) {
-      cur.n = cur.e;
-      cur.o = 0;
-      cur.x = false;
-    }
+    if (!b.revealed && bracketed) cursorAt(cur, cur.e);
   };
 
   // The server's fallback stands: the children are built first, and the
@@ -6064,13 +6052,8 @@ function hydrateSuspense(vnode) {
   const childrenOrFallback = () => {
     fallbackShown = true;
     build();
-    if (b.revealed) {
-      cur.n = cur.e;
-      cur.o = 0;
-      cur.x = false;
-    } else {
-      adoptFallback();
-    }
+    if (b.revealed) cursorAt(cur, cur.e);
+    else adoptFallback();
   };
 
   // After a walk of the children: a component that suspended there (code
@@ -6247,30 +6230,29 @@ const entered = [];
 // Once the outermost walk is over, the pooled cursors let go of the nodes
 // they last stood on.
 function releaseCursors() {
-  for (let i = 0; i < entered.length; i++) {
-    const c = entered[i];
-    if (c !== undefined) {
-      c.p = null;
-      c.n = null;
-      c.e = null;
-      c.t = null;
-    }
+  for (const c of entered) if (c !== undefined) c.p = c.n = c.e = c.t = null;
+}
+
+function pushCursor(p, n, e, h, t) {
+  outer.push(cur);
+  const d = outer.length;
+  const c = entered[d];
+  if (c === undefined) {
+    cur = entered[d] = { p, n, o: 0, x: false, e, h, t };
+    return;
   }
+  c.p = p;
+  c.n = n;
+  c.o = 0;
+  c.x = false;
+  c.e = e;
+  c.h = h;
+  c.t = t;
+  cur = c;
 }
 
 function enterNode(el, t) {
-  outer.push(cur);
-  const depth = outer.length;
-  let c = entered[depth];
-  if (c === undefined) entered[depth] = c = { p: null, n: null, o: 0, x: false, e: null, h: false, t: null };
-  c.p = el;
-  c.n = el.firstChild;
-  c.o = 0;
-  c.x = false;
-  c.e = null;
-  c.h = t !== undefined;
-  c.t = t === undefined ? null : t;
-  cur = c;
+  pushCursor(el, el.firstChild, null, t !== undefined, t || null);
 }
 
 /** A template's root: the server's element while hydrating, a clone otherwise. `flags` 1: enter it; 2: a binding writes its content. `owned`: the attributes its bindings write (keepTemplateAttrs). */
@@ -6327,7 +6309,7 @@ function claimNode(el, t, flags, owned) {
   if (flags & 1) {
     keepTemplateAttrs(el, t, owned);
     enterNode(el, t.firstChild);
-  } else if (!el.isEqualNode(t) || hasShadowRoot(el)) {
+  } else if (!el.isEqualNode(t) || (t.firstElementChild && hasShadowRoot(el))) {
     keepTemplateAttrs(el, t, owned);
     if (t.localName === 'noscript') return;
     if (t.firstChild === null && t.localName === 'textarea') {
@@ -6343,7 +6325,7 @@ function claimNode(el, t, flags, owned) {
 // when it was taken).
 function hasShadowRoot(el) {
   for (let child = el.firstElementChild; child !== null; child = child.nextElementSibling) {
-    if (child.shadowRoot != null || hasShadowRoot(child)) return true;
+    if (child.shadowRoot || hasShadowRoot(child)) return true;
   }
   return false;
 }
@@ -6544,11 +6526,14 @@ function claimField(c, text) {
 
 /** The server's text at the cursor when it is `text` (not empty): its text node when that is all the node holds, else `text`'s part of it; the cursor moved past it. Null when the server's text there is not `text`. */
 function claimOwnText(c, text) {
-  if (c.x) dropDiffering(c, text);
-  const n = next(c);
+  let n = c.n, data;
+  if (c.x || n === null || n.nodeType !== 3 || (data = n.data) === '') {
+    if (c.x) dropDiffering(c, text);
+    n = next(c);
+    if (n === null || n.nodeType !== 3) return null;
+    data = n.data;
+  }
   const at = c.o;
-  if (n === null || n.nodeType !== 3) return null;
-  const data = n.data;
   if (at === 0 && data === text) {
     c.n = n.nextSibling;
     return n;
@@ -6618,7 +6603,7 @@ function claimedTag(tag) {
     let el = takeElement(c, tag);
     if (el === null) enterNode(el = recover(c, fresh, `<${tag}>`), undefined);
     else {
-      keepTemplateAttrs(el, fresh);
+      if (el.hasAttributes()) for (const n of el.getAttributeNames()) el.removeAttribute(n);
       enterNode(el, null);
     }
     _selectsFor(el);

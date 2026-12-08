@@ -60,9 +60,9 @@ describe('hydration claims', () => {
     }
     try {
       assert.deepEqual(reports, []);
-      // One for each component's key (three cards and the list around
-      // them): is it the template's own attribute?
-      assert.equal(templateLookups, 4);
+      // Template descriptors record data-hk once from t.attributes, so hydration
+      // makes zero per-claim hasAttribute() lookups on template nodes.
+      assert.equal(templateLookups, 0);
       for (const card of el.querySelectorAll('.card')) {
         assert.equal(card.hasAttribute('data-hk'), false);
         assert.deepEqual(card.getAttributeNames().sort(), ['class', 'id']);

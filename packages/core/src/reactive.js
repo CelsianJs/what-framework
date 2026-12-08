@@ -106,6 +106,9 @@ const OWNS_USER = 2097152;
 // An owner record's flag while a round of useEffect and onMount runs is
 // ordered (orderUserRound): it holds a re-run of that round.
 const RERUN_OWNER = 4194304;
+// A server component owner made with no disposals array and not yet linked to
+// its parent: materialized on its first disposal or child (attachLazy).
+const LAZY = 8388608;
 
 // ---------------------------------------------------------------------------
 // Global state
@@ -544,8 +547,14 @@ function updateComputed(c) {
  */
 function refresh(c) {
   if (evalDepth === 0) {
-    deferred.push(c);
-    settleDeferred();
+    try {
+      refreshOne(c);
+    } catch (err) {
+      if (err !== DEFER) throw err;
+      c.flags |= RUNNING;
+      deferred.unshift(c);
+      settleDeferred();
+    }
   } else if (evalDepth >= MAX_EVAL_DEPTH) {
     c.flags |= RUNNING;
     deferred.push(c);
@@ -720,6 +729,36 @@ export function _internalSignal(initial) {
   return signal(initial, undefined, false);
 }
 
+// Non-constructor methods bound to each signal/computed node in production:
+// avoids Object.setPrototypeOf() and per-signal closure contexts while keeping
+// every method detachable and overridable.
+const signalOps = {
+  /** @this {WhatSignalNode} */
+  a(next) {
+    if (arguments.length === 0) {
+      if (activeSub !== null) link(this, activeSub);
+      return this.value;
+    }
+    writeSignal(null, this, next);
+  },
+  /** @this {WhatSignalNode} */
+  b(next) {
+    writeSignal(null, this, next);
+  },
+  /** @this {WhatSignalNode} */
+  c() {
+    return this.value;
+  },
+  /** @this {WhatSignalNode} */
+  d(fn) {
+    return effect(() => (link(this, activeSub), fn(this.value)));
+  },
+  /** @this {WhatSignalNode} */
+  e(fn) {
+    mutateSignal(null, this, fn);
+  },
+};
+
 /**
  * @param {any} initial
  * @param {string} [debugName]
@@ -727,24 +766,34 @@ export function _internalSignal(initial) {
  * @returns {WhatSignalFunction}
  */
 export function signal(initial, debugName, meta = undefined) {
-  // Include the DevTools back-reference in the node's initial shape.
-  /** @type {WhatSignalNode} */
-  const node = __DEV__
-    ? { value: initial, subHead: null, subTail: null, flags: 0, sig }
-    : { value: initial, subHead: null, subTail: null, flags: 0 };
+  if (__DEV__) {
+    // Include the DevTools back-reference in the node's initial shape.
+    /** @type {WhatSignalNode} */
+    const node = { value: initial, subHead: null, subTail: null, flags: 0, sig };
 
-  function sig(next) {
-    if (arguments.length === 0) {
-      if (activeSub !== null) link(node, activeSub);
-      return node.value;
+    function sig(next) {
+      if (arguments.length === 0) {
+        if (activeSub !== null) link(node, activeSub);
+        return node.value;
+      }
+      writeSignal(sig, node, next);
     }
-    writeSignal(sig, node, next);
-  }
 
-  sig[NODE] = node;
-  Object.setPrototypeOf(sig, signalPrototype());
-  if (__DEV__) devSignal(sig, node, devNamed(debugName, meta || undefined), meta !== false);
-  return /** @type {WhatSignalFunction} */ (/** @type {unknown} */ (sig));
+    sig[NODE] = node;
+    Object.setPrototypeOf(sig, signalPrototype());
+    devSignal(sig, node, devNamed(debugName, meta || undefined), meta !== false);
+    return /** @type {WhatSignalFunction} */ (/** @type {unknown} */ (sig));
+  }
+  /** @type {WhatSignalNode} */
+  const node = { value: initial, subHead: null, subTail: null, flags: 0 };
+  /** @type {any} */
+  const sig = signalOps.a.bind(node);
+  sig._signal = true;
+  sig.set = signalOps.b.bind(node);
+  sig.peek = signalOps.c.bind(node);
+  sig.subscribe = signalOps.d.bind(node);
+  sig.mutate = signalOps.e.bind(node);
+  return sig;
 }
 
 /**
@@ -986,33 +1035,63 @@ function createComputedNode(fn) {
 // It still points at that owner, so what its runs create finds the handlers
 // and context above it.
 function own(node) {
-  const now = ownerNow();
-  if (now === null) return;
-  const o = scopeOf(now);
+  const o = getOwner();
+  if (o === null) return;
   node.owner = o;
-  if ((o.flags & DISPOSED) === 0) o.disposals.push(node);
+  if ((o.flags & DISPOSED) === 0) {
+    lazyAttach?.(o);
+    o.disposals.push(node);
+  }
 }
+
+const computedOps = {
+  /** @this {WhatComputedNode} */
+  a() {
+    const f = this.flags;
+    if (f & (DIRTY | PENDING | DISPOSED | RUNNING)) {
+      if (f & DISPOSED) {
+        if (f & ERRORED) throw this.value;
+        return this.value;
+      }
+      refreshRead(this);
+    }
+    if (activeSub !== null) link(this, activeSub);
+    if (this.flags & (ERRORED | NOT_READY)) return readFailed(this);
+    return this.value;
+  },
+  /** @this {WhatComputedNode} */
+  b() {
+    return untrack(() => computedOps.a.call(this));
+  },
+};
 
 /** @returns {WhatComputedFunction} */
 function computedReader(node) {
-  function read() {
-    const f = node.flags;
-    if (f & (DIRTY | PENDING | DISPOSED | RUNNING)) {
-      // A disposed computed keeps its last value (or error) and never
-      // subscribes again.
-      if (f & DISPOSED) {
-        if (f & ERRORED) throw node.value;
-        return node.value;
+  if (__DEV__) {
+    function read() {
+      const f = node.flags;
+      if (f & (DIRTY | PENDING | DISPOSED | RUNNING)) {
+        // A disposed computed keeps its last value (or error) and never
+        // subscribes again.
+        if (f & DISPOSED) {
+          if (f & ERRORED) throw node.value;
+          return node.value;
+        }
+        refreshRead(node);
       }
-      refreshRead(node);
+      if (activeSub !== null) link(node, activeSub);
+      if (node.flags & (ERRORED | NOT_READY)) return readFailed(node);
+      return node.value;
     }
-    if (activeSub !== null) link(node, activeSub);
-    if (node.flags & (ERRORED | NOT_READY)) return readFailed(node);
-    return node.value;
+    Object.setPrototypeOf(read, computedPrototype());
+    devComputed(read, node);
+    return /** @type {WhatComputedFunction} */ (/** @type {unknown} */ (read));
   }
-  Object.setPrototypeOf(read, computedPrototype());
-  if (__DEV__) devComputed(read, node);
-  return /** @type {WhatComputedFunction} */ (/** @type {unknown} */ (read));
+  /** @type {any} */
+  const read = computedOps.a.bind(node);
+  read._signal = true;
+  read.peek = computedOps.b.bind(node);
+  return read;
 }
 
 // A computed whose last run threw, or read a value that was not ready. Only
@@ -1037,8 +1116,7 @@ export function computed(fn) {
 export function memo(fn) {
   const node = createComputedNode(fn);
   const read = computedReader(node);
-  const now = ownerNow();
-  if (now !== null) node.owner = scopeOf(now);
+  node.owner = getOwner();
   refresh(node);
   if (node.flags & ERRORED) {
     disposeComputed(node);                      // roll back the partial graph
@@ -1146,7 +1224,7 @@ function settleSelectors() {
 
 function releaseKey(k) {
   const s = k.sel;
-  if (s.keys.get(k.value) === k) s.keys.delete(k.value);
+  s.keys.delete(k.value);
   if (s.keys.size === 0 && (s.flags & (RELEASE | DISPOSED)) === 0 && s.depHead !== null) scheduleRelease(s);
 }
 
@@ -1374,7 +1452,10 @@ function makeAsync(c) {
   a.companion = e;
   /** @type {WeakMap<any, any>} */ (companionOf).set(e, c);
   link(c, e);
-  if (o !== null) o.disposals.push(() => { disposeEffect(e); asyncDisposed(c); });
+  if (o !== null) {
+    lazyAttach?.(o);
+    o.disposals.push(() => { disposeEffect(e); asyncDisposed(c); });
+  }
 }
 
 // The argument a function that asks for one gets: the run's AbortSignal,
@@ -1692,7 +1773,11 @@ function countHeld(e, release) {
   if (__DEV__) held.inner = fn;
   held.release = done;
   e.fn = held;
-  if (e.owner !== null) scopeOf(e.owner).disposals.push(done);
+  if (e.owner !== null) {
+    const o = scopeOf(e.owner);
+    lazyAttach?.(o);
+    o.disposals.push(done);
+  }
 }
 
 function asyncDisposed(c) {
@@ -1878,26 +1963,60 @@ function peekAsync(node) {
   return node.value;
 }
 
-function asyncReader(node) {
-  function read() {
-    const f = node.flags;
+const asyncReadOps = {
+  /** @this {any} */
+  a() {
+    const f = this.flags;
     if (f & (DIRTY | PENDING | DISPOSED | RUNNING)) {
-      // A disposed computed keeps its last value; an error stays its error
-      // unless the computed was async (its value is then the last to land).
       if (f & DISPOSED) {
-        if ((f & ERRORED) && node.a === null) throw node.value;
-        return node.value;
+        if ((f & ERRORED) && this.a === null) throw this.value;
+        return this.value;
       }
-      refreshRead(node);
+      refreshRead(this);
     }
-    if (activeSub !== null) link(node, activeSub);
-    if (node.flags & (ERRORED | NOT_READY | WAITING | NO_VALUE | STAGED)) return readAsync(node);
-    return node.value;
+    if (activeSub !== null) link(this, activeSub);
+    if (this.flags & (ERRORED | NOT_READY | WAITING | NO_VALUE | STAGED)) return readAsync(this);
+    return this.value;
+  },
+  /** @this {any} */
+  b() {
+    return peekAsync(this);
+  },
+  /** @this {any} */
+  c() {
+    return pendingOf(this);
+  },
+};
+
+function asyncReader(node) {
+  if (__DEV__) {
+    function read() {
+      const f = node.flags;
+      if (f & (DIRTY | PENDING | DISPOSED | RUNNING)) {
+        // A disposed computed keeps its last value; an error stays its error
+        // unless the computed was async (its value is then the last to land).
+        if (f & DISPOSED) {
+          if ((f & ERRORED) && node.a === null) throw node.value;
+          return node.value;
+        }
+        refreshRead(node);
+      }
+      if (activeSub !== null) link(node, activeSub);
+      if (node.flags & (ERRORED | NOT_READY | WAITING | NO_VALUE | STAGED)) return readAsync(node);
+      return node.value;
+    }
+    read[NODE] = node;
+    Object.setPrototypeOf(read, asyncPrototype());
+    devComputed(read, node);
+    return /** @type {WhatComputedFunction} */ (/** @type {unknown} */ (read));
   }
+  /** @type {any} */
+  const read = asyncReadOps.a.bind(node);
+  read._signal = true;
   read[NODE] = node;
-  Object.setPrototypeOf(read, asyncPrototype());
-  if (__DEV__) devComputed(read, node);
-  return /** @type {WhatComputedFunction} */ (/** @type {unknown} */ (read));
+  read.peek = asyncReadOps.b.bind(node);
+  read.pending = asyncReadOps.c.bind(node);
+  return read;
 }
 
 // Is `fn` declared to be async: an async function or async generator, or one
@@ -2737,7 +2856,12 @@ export function _committingTransition() {
 
 const noopDispose = () => {};
 
-export function effect(fn, opts) {
+/**
+ * @param {() => any} fn
+ * @param {any} [opts]
+ * @param {any} [bare]
+ */
+export function effect(fn, opts, bare) {
   const parent = runningEffect;
   const createdUnder = ownerNow();
   /** @type {WhatEffectNode} */
@@ -2761,7 +2885,7 @@ export function effect(fn, opts) {
       if (opts.name) e.devName = opts.name;
       if (opts.binding) e.devBinding = opts.binding;
     }
-    if (arguments[2]) e.devName = devNamed(e.devName, arguments[2]);
+    if (typeof bare === 'string') e.devName = devNamed(e.devName, bare);
     devCreated('effects', e);
     if (__devtools?.trace) devHook('onEffectBegin', e, null, parent);
     // Stamped before the run, so a write the run makes to its own dependency
@@ -2815,11 +2939,12 @@ export function effect(fn, opts) {
       disposeEffect(e);
       return noopDispose;
     }
+    lazyAttach?.(o);
     o.disposals.push(e);
   } else if (__DEV__) {
     devOrphan(e);
   }
-  return () => dropEffect(e);
+  return (!__DEV__ ? bare : bare === 1) ? noopDispose : () => dropEffect(e);
 }
 
 /**
@@ -2848,7 +2973,7 @@ export function _effectWhenNeeded(read, bind, a, b, opts) {
     // No effect: what it read (a row's item) reaches the binding another way,
     // and with nothing read the effect is released.
     if (run === null) unlinkAllDeps(e);
-  }, opts);
+  }, opts, 1);
 }
 
 /**
@@ -2861,8 +2986,7 @@ export function _effectWhenNeeded(read, bind, a, b, opts) {
  * @param {() => any} fn
  */
 export function _userEffect(fn) {
-  const now = ownerNow();
-  const o = now === null ? null : scopeOf(now);
+  const o = getOwner();
   if (o !== null && (o.flags & DISPOSED)) return;
   userOps = USER_OPS;
   // The owners above it learn they hold one, up to the first that knew.
@@ -2884,7 +3008,10 @@ export function _userEffect(fn) {
     if (arguments[1]) e.devName = arguments[1];
     devCreated('effects', e);
   }
-  if (o !== null) o.disposals.push(e);
+  if (o !== null) {
+    lazyAttach?.(o);
+    o.disposals.push(e);
+  }
   if (building > 0) held.push(e);
   else queueUser(e);
 }
@@ -3381,8 +3508,7 @@ export function untrack(fn) {
  * made on first use.
  */
 function scopeOf(o) {
-  if ((o.flags & (EFFECT | COMPUTED)) === 0) return o;
-  return o.owned !== null ? o.owned : (o.owned = createOwner(o, o.flags & DISPOSED));
+  return (o.flags & (EFFECT | COMPUTED)) === 0 ? o : (o.owned ??= createOwner(o, o.flags & DISPOSED));
 }
 
 // Where work created now belongs when no owner is current: the root of the
@@ -3407,12 +3533,12 @@ export function _setOwnerFallback(fn) {
 }
 
 /** @internal what-server: this copy of the engine, as a render's rootFor() takes it: a root owned by nothing, and its disposal. */
-export const _engine = { root: () => createOwner(null, 0), dispose: (root) => disposeOwner(root) };
+export const _engine = { root: () => createOwner(null, 0), dispose: disposeOwner };
 
 // The innermost run executing: the node tracking reads, or under untrack()
 // the effect whose function is executing.
 function runNow() {
-  return activeSub !== null ? activeSub : runningEffect;
+  return activeSub || runningEffect;
 }
 
 // What receives work created now: the run executing, if it started inside the
@@ -3420,14 +3546,14 @@ function runNow() {
 // that owner, else the fallback. An owner set during a run is current until
 // the run it was set in ends or another run starts inside it.
 function ownerNow() {
-  const run = activeSub !== null ? activeSub : runningEffect;
+  const run = runNow();
   if (run !== null && run !== ownerRun) return run;
   if (currentOwner !== null) return currentOwner;
   // A copy of this module that never touched the server store (a library
   // bundled with its own engine, rendered by another copy's server) takes
   // the lookup the store hands out (server-context.js `adopt`).
   if (!fallbackSet) /** @type {any} */ (globalThis)[_serverStoreKey]?.adopt?.(_setOwnerFallback, _engine);
-  return ownerFallback === null ? null : ownerFallback();
+  return ownerFallback && ownerFallback();
 }
 
 /** @internal The key of the server render store every copy of what-core shares (server-context.js). */
@@ -3458,10 +3584,6 @@ function disposeRun(node) {
   disposeOwner(o, node);
 }
 
-function cleanupFailed(node, err) {
-  handleEffectError(node, err, true, (node.flags & EFFECT) === 0);
-}
-
 /**
  * Hand what waits to the nearest live owner above `owner` (itself included)
  * that has an `_onPending` handler, as a Suspense boundary installs on the
@@ -3480,7 +3602,7 @@ export function _handlePending(owner, waiting) {
 
 export function getOwner() {
   const now = ownerNow();
-  return now === null ? null : scopeOf(now);
+  return now && scopeOf(now);
 }
 
 /**
@@ -3489,7 +3611,7 @@ export function getOwner() {
  * effect or computed, which is disposed when that run is over. Null for null.
  */
 export function _ownerRecord(o) {
-  return o === null ? null : scopeOf(o);
+  return o && scopeOf(o);
 }
 
 export function runWithOwner(owner, fn) {
@@ -3514,11 +3636,25 @@ function createOwner(parent, flags) {
     firstChild: null, lastChild: null,
     prevSibling: null, nextSibling: null,
     dropped: 0,
+    item: null,
   };
   return owner;
 }
 
+/** @type {any[]} */
+const EMPTY_DISPOSALS = [];
+/** @type {((o: any) => void) | null} */
+let lazyAttach = null;
+
+function _attachLazy(o) {
+  if ((o.flags & LAZY) === 0) return;
+  o.flags &= ~LAZY;
+  o.disposals = [];
+  if (o.owner !== null && (o.owner.flags & DISPOSED) === 0) linkChild(o.owner, o);
+}
+
 function linkChild(parent, child) {
+  lazyAttach?.(parent);
   const last = parent.lastChild;
   child.prevSibling = last;
   if (last !== null) last.nextSibling = child; else parent.firstChild = child;
@@ -3529,8 +3665,7 @@ function linkChild(parent, child) {
 // included) is disposed with it. A root whose function throws is disposed
 // before the error propagates: the caller never received its disposer.
 export function createRoot(fn) {
-  const now = ownerNow();
-  const parent = now === null ? null : scopeOf(now);
+  const parent = getOwner();
   const root = createOwner(parent, 0);
   if (parent !== null && (parent.flags & DISPOSED) === 0) linkChild(parent, root);
   return runOwned(root, parent, fn);
@@ -3542,22 +3677,23 @@ export function createRoot(fn) {
 // parent, so errors from a row's effects reach the parent's handlers. `cell`
 // is the row's item (_rowItem), when it has one. `fn(dispose)` runs under it.
 export function _createItemScope(fn, cell) {
-  const scope = _itemScope(cell, [], 0);
+  const scope = _itemScope(cell);
   return runOwned(scope, scope.owner, fn);
 }
 
 /**
- * @internal A list row's item scope (render.js), made under the current owner
- * as _createItemScope makes one, its dispose function in `disposeArr[slot]`.
- * Run the row in it with _runScope.
+ * @internal A list row's item scope (render.js), made under `parent` (or the
+ * current owner) as _createItemScope makes one. Run the row in it with
+ * _runScope and dispose it with _disposeOwner.
  */
-export function _itemScope(cell, disposeArr, slot) {
-  const parent = ownerNow();
+export function _itemScope(cell, parent = ownerNow()) {
   const scope = __DEV__ ? devRow(createOwner(parent, 0)) : createOwner(parent, 0);
   // What the row builds can tell that it lives as long as the row does
   // (_livesWithRow).
-  if (cell !== undefined) cell.building = scope;
-  disposeArr[slot] = () => disposeOwner(scope);
+  if (cell !== undefined) {
+    cell.building = scope;
+    scope.item = cell;
+  }
   return scope;
 }
 
@@ -3628,8 +3764,7 @@ function runOwned(scope, parent, fn) {
  * @param {any} [props]
  */
 export function _componentOwner(Component, props) {
-  const now = ownerNow();
-  const parent = now === null ? null : scopeOf(now);
+  const parent = getOwner();
   /** @type {WhatOwner} */
   const owner = {
     flags: parent !== null ? parent.flags & DISPOSED : 0,
@@ -3664,12 +3799,14 @@ export function _componentOwner(Component, props) {
  * @param {any} [under]
  */
 export function _serverComponentOwner(Component, under) {
+  if (!__DEV__ && lazyAttach === null) lazyAttach = _attachLazy;
   const now = under != null ? under : ownerNow();
   const parent = now === null ? null : scopeOf(now);
+  const disposed = parent !== null ? parent.flags & DISPOSED : 0;
   const owner = {
-    flags: parent !== null ? parent.flags & DISPOSED : 0,
+    flags: __DEV__ || disposed ? disposed : LAZY,
     owner: parent,
-    disposals: [],
+    disposals: __DEV__ ? [] : EMPTY_DISPOSALS,
     firstChild: null, lastChild: null,
     prevSibling: null, nextSibling: null,
     dropped: 0,
@@ -3686,7 +3823,7 @@ export function _serverComponentOwner(Component, under) {
     _row: undefined,
     _places: undefined,
   };
-  if (parent !== null && (parent.flags & DISPOSED) === 0) linkChild(parent, owner);
+  if (__DEV__ && parent !== null && disposed === 0) linkChild(parent, owner);
   return /** @type {any} */ (owner);
 }
 
@@ -3732,9 +3869,8 @@ export function _runOwned(owner, fn, a, b, c) {
  * which disposes it from then on.
  */
 export function _adoptOwner(o) {
-  const now = ownerNow();
-  if (now === null || o.owner !== null || (o.flags & DISPOSED)) return;
-  const parent = scopeOf(now);
+  const parent = getOwner();
+  if (parent === null || o.owner !== null || (o.flags & DISPOSED)) return;
   o.owner = parent;
   if (parent.flags & DISPOSED) disposeOwner(o);
   else linkChild(parent, o);
@@ -3819,11 +3955,13 @@ export function _symbolChild(value, path) {
 }
 
 export function onCleanup(fn) {
-  const now = ownerNow();
-  if (now === null) return;
-  const o = scopeOf(now);
+  const o = getOwner();
+  if (o === null) return;
   if (o.flags & DISPOSED) untrack(fn);
-  else o.disposals.push(fn);
+  else {
+    lazyAttach?.(o);
+    o.disposals.push(fn);
+  }
 }
 
 function unlinkChild(parent, child) {
@@ -3831,8 +3969,7 @@ function unlinkChild(parent, child) {
   const next = child.nextSibling;
   if (prev !== null) prev.nextSibling = next; else parent.firstChild = next;
   if (next !== null) next.prevSibling = prev; else parent.lastChild = prev;
-  child.prevSibling = null;
-  child.nextSibling = null;
+  child.prevSibling = child.nextSibling = null;
 }
 
 // Dispose an owner record. A failing cleanup must not strand the others: for
@@ -3872,7 +4009,7 @@ function disposeOwner(root, runNode) {
       else /** @type {any} */ (pullOps).dispose(d);
     } catch (err) {
       if (runNode !== undefined) {
-        cleanupFailed(runNode, err);
+        handleEffectError(runNode, err, true, (runNode.flags & EFFECT) === 0);
       } else {
         if (__DEV__ && __devtools) _devError(err, { type: 'cleanup' });
         if (!failed) { failed = true; firstError = err; }

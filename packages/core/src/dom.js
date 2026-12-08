@@ -273,7 +273,11 @@ export function getCurrentComponent() {
  */
 export function _beginComponentSSR(Component, parent) {
   const frame = _serverComponentOwner(Component, parent);
-  frame._parentCtx = parent !== undefined ? parent : parentFrame(frame);
+  if (parent !== undefined) frame._parentCtx = parent;
+  else {
+    const o = frame.owner;
+    frame._parentCtx = o !== null && o.Component !== undefined ? o : parentFrame(frame);
+  }
   _enterFrame(frame);
   return frame;
 }
@@ -430,7 +434,7 @@ export function _place(props, key, inPlace, fallback) {
 // Object.prototype in place instead, which V8 serves more slowly: each such
 // object gets a hidden class of its own, so every read of it is a lookup.
 export const PROPS = Symbol.for('what-core.props.v1');
-const MARK = { value: true };
+const MARK = { value: 1 };
 const HIDE = { enumerable: false };
 
 /** `props`, a plain object, marked as a props object of What's (PROPS): its getters are kept by every copy. */

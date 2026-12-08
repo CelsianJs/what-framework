@@ -4,6 +4,7 @@
 import { createRoot, getOwner } from 'what-core';
 import { beginHeadCollection, ERROR_CODES, getServerContext, runWithServerContext, __installServerContextStorage, __markServerProcess, __outsideServerContext, _engine } from 'what-core/internal';
 import { _exposesErrorDetails } from './html.js';
+import { _base } from './actions.js';
 import { createResponse, isRenderResponse } from './response.js';
 
 // What renderToStringAsync(vnode, init) accepts as `init`, checked: a render
@@ -51,86 +52,132 @@ export function renderContextFrom(init, caller) {
 // computed() the render creates belongs to it, and releasing the render
 // disposes them: a finished render leaves nothing subscribed to module-scope
 // signals, and nothing it created can run later.
+class RenderContext {
+  constructor(loaderData, request, base, givenResponse, external, owner, disposeOwner) {
+    /** @type {any} */
+    this._head = null;
+    this.loaderData = loaderData;
+    /** @type {Map<any, any> | null} */
+    this._resources = null;
+    /** @type {Map<any, any> | null} */
+    this._owned = null;
+    /** @type {Map<any, any> | null} */
+    this._caught = null;
+    /** @type {Map<any, any> | null} */
+    this._islandStores = null;
+    /** @type {AbortController | null} */
+    this._controller = null;
+    /** @type {(() => void) | null} */
+    this._unlink = null;
+    if (external) {
+      const controller = new AbortController();
+      this._controller = controller;
+      if (external.aborted) {
+        controller.abort(external.reason);
+      } else {
+        const follow = () => controller.abort(external.reason);
+        external.addEventListener('abort', follow, { once: true });
+        this._unlink = () => external.removeEventListener('abort', follow);
+      }
+    }
+    this.request = request;
+    this._response = givenResponse || null;
+    // The base the render's app is served below, the one its response
+    // redirects below: what-router renders below it when the app set no
+    // base of its own (the request handler's and exportStatic's `basePath`).
+    this.base = base;
+    // The nonce of a Content Security Policy the render's scripts carry
+    // (a renderer's `nonce` option, stream.js startRender).
+    /** @type {string | undefined} */
+    this.nonce = undefined;
+    /** @type {any} */
+    this.actionState = undefined;
+    this.owner = owner;
+    this._disposeOwner = disposeOwner;
+    // The root each other copy of what-core in the process holds its work in
+    // for this render (rootFor), by that copy's engine.
+    /** @type {Map<any, unknown> | null} */
+    this._foreign = null;
+    this._released = false;
+  }
+
+  get head() {
+    return this._head ??= beginHeadCollection();
+  }
+
+  get resources() {
+    return this._resources ??= new Map();
+  }
+
+  get owned() {
+    return this._owned ??= new Map();
+  }
+
+  get caught() {
+    return this._caught ??= new Map();
+  }
+
+  get islandStores() {
+    return this._islandStores ??= new Map();
+  }
+
+  get response() {
+    return this._response ??= createResponse(this.base);
+  }
+
+  get signal() {
+    return (this._controller ??= new AbortController()).signal;
+  }
+
+  /** @param {unknown} [reason] */
+  abort(reason) {
+    (this._controller ??= new AbortController()).abort(reason ?? abortError('The render was aborted.'));
+  }
+
+  // The root `other`, a copy of what-core, holds what it creates in this
+  // render with no owner current: this render's own for the copy that made
+  // it, else one of that copy's own, which the release disposes too (made
+  // after the release, it is disposed at once, as the render's own is).
+  /** @param {any} other */
+  rootFor(other) {
+    if (other === _engine) return this.owner;
+    const foreign = this._foreign ??= new Map();
+    let root = foreign.get(other);
+    if (root === undefined) {
+      root = other.root();
+      foreign.set(other, root);
+      if (this._released) other.dispose(root);
+    }
+    return root;
+  }
+
+  release() {
+    if (this._released) return;
+    this._released = true;
+    if (this._unlink !== null) this._unlink();
+    if (this._disposeOwner !== null) this._disposeOwner();
+    if (this._foreign !== null) {
+      for (const [other, root] of this._foreign) other.dispose(root);
+    }
+  }
+}
+
 /**
  * @param {unknown} loaderData
  * @param {{ signal?: AbortSignal | null, request?: any, response?: any }} [options]
  */
 export function createRenderContext(loaderData, { signal, request, response: given } = {}) {
-  const response = given || createResponse();
-  const controller = new AbortController();
+  const base = given ? given._base : _base();
   const external = signal || (request && request.signal) || null;
-  /** @type {(() => void) | null} */
-  let unlink = null;
-  if (external) {
-    if (external.aborted) {
-      controller.abort(external.reason);
-    } else {
-      const follow = () => controller.abort(external.reason);
-      external.addEventListener('abort', follow, { once: true });
-      unlink = () => external.removeEventListener('abort', follow);
-    }
-  }
   /** @type {any} */
   let owner = null;
-  /** @type {() => void} */
-  let disposeOwner = () => {};
+  /** @type {(() => void) | null} */
+  let disposeOwner = null;
   __outsideServerContext(() => createRoot((dispose) => {
     owner = getOwner();
     disposeOwner = dispose;
   }));
-  // The root each other copy of what-core in the process holds its work in
-  // for this render (rootFor), by that copy's engine.
-  /** @type {Map<any, unknown>} */
-  const foreign = new Map();
-  let released = false;
-  return {
-    head: beginHeadCollection(),
-    loaderData,
-    resources: new Map(),
-    owned: new Map(),
-    // The error records of the <ErrorBoundary>s that showed their fallback
-    // for a value that failed, by the boundary's owner path (stream.js).
-    caught: new Map(),
-    islandStores: new Map(),
-    signal: controller.signal,
-    request,
-    response,
-    // The base the render's app is served below, the one its response
-    // redirects below: what-router renders below it when the app set no
-    // base of its own (the request handler's and exportStatic's `basePath`).
-    base: response._base,
-    // The nonce of a Content Security Policy the render's scripts carry
-    // (a renderer's `nonce` option, stream.js startRender).
-    /** @type {string | undefined} */
-    nonce: undefined,
-    owner,
-    /** @param {unknown} [reason] */
-    abort(reason) {
-      controller.abort(reason ?? abortError('The render was aborted.'));
-    },
-    // The root `other`, a copy of what-core, holds what it creates in this
-    // render with no owner current: this render's own for the copy that made
-    // it, else one of that copy's own, which the release disposes too (made
-    // after the release, it is disposed at once, as the render's own is).
-    /** @param {any} other */
-    rootFor(other) {
-      if (other === _engine) return owner;
-      let root = foreign.get(other);
-      if (root === undefined) {
-        root = other.root();
-        foreign.set(other, root);
-        if (released) other.dispose(root);
-      }
-      return root;
-    },
-    release() {
-      if (released) return;
-      released = true;
-      if (unlink) unlink();
-      disposeOwner();
-      for (const [other, root] of foreign) other.dispose(root);
-    },
-  };
+  return new RenderContext(loaderData, request, base, given, external, owner, disposeOwner);
 }
 
 function abortError(message) {
@@ -182,12 +229,17 @@ export function errorRecord(error) {
  */
 export function resourcePayload(ctx, sent) {
   const out = {};
-  collect(ctx.resources, 'resources', 'errors', out, sent, false);
-  collect(ctx.owned, 'owned', 'ownedErrors', out, sent, true);
-  for (const [path, record] of ctx.caught) {
-    if (sent && sent.has(record)) continue;
-    if (sent) sent.add(record);
-    (out.caught ||= {})[path] = record;
+  const resources = ctx._resources !== undefined ? ctx._resources : ctx.resources;
+  if (resources) collect(resources, 'resources', 'errors', out, sent, false);
+  const owned = ctx._owned !== undefined ? ctx._owned : ctx.owned;
+  if (owned) collect(owned, 'owned', 'ownedErrors', out, sent, true);
+  const caught = ctx._caught !== undefined ? ctx._caught : ctx.caught;
+  if (caught) {
+    for (const [path, record] of caught) {
+      if (sent && sent.has(record)) continue;
+      if (sent) sent.add(record);
+      (out.caught ||= {})[path] = record;
+    }
   }
   return out;
 }

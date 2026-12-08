@@ -18,6 +18,7 @@ import {
   _loadedQueries,
   _signalKeyed,
   isVNode,
+  __DEV__,
 } from 'what-core/internal';
 import { childNamespace } from 'what-core/internal/markup-rules';
 import { serializeState } from './serialize.js';
@@ -33,6 +34,8 @@ import {
   tagInfo,
   VOID_ELEMENTS,
   _componentProps,
+  OWN_PROPS,
+  NO_CHILDREN,
   _boundaryFallback,
   _rawText,
   _isTextContent,
@@ -70,25 +73,22 @@ import {
 // <script> or <style> holds raw text, and nothing else.
 /** @type {'svg' | 'math' | 'foreign' | null} */
 let _ns = null;
+/** @type {any} Active server render context cached for the synchronous render. */
+let _root = null;
 
 function renderIn(render, child, ns, notHtml) {
-  if (ns === _ns) return render(child, notHtml);
   const outer = _ns;
   _ns = ns;
   try {
-    return render(child, notHtml);
+    return render(child, ns, notHtml);
   } finally {
     _ns = outer;
   }
 }
 
-// What compiled markup (ssr-runtime.js) renders its children with; `notHtml`
-// is its word that the child is no Html (compiled.js).
-const renderStringIn = (child, ns, notHtml) => renderIn(_renderString, child, ns, notHtml);
 // The pending hydration key of the component renderToHydratableString is
 // rendering (compiled.js). Compiled markup settles it through the same object.
 let HK = createHydrationKeys();
-const renderHydratableIn = (child, ns, notHtml) => renderIn(_renderHydratable, child, ns, notHtml);
 
 // An element's children, in the namespace its tag gives them.
 // A select carries its scope down to its options (html.js Options): `field`
@@ -137,19 +137,30 @@ export function renderToHydratableString(vnode) {
   // globals. Every
   // other consumer of the context checks `typeof document` itself before reading
   // it, so a scope existing on the client changes nothing for them.
-  if (!getServerContext()) return renderInOwnContext(() => renderToHydratableString(vnode));
+  const root = getServerContext();
+  if (!root) {
+    const ctx = createRenderContext(undefined);
+    const prevRoot = _root;
+    const prevHK = HK;
+    _root = ctx;
+    HK = createHydrationKeys();
+    try {
+      return runWithServerContext(ctx, () => _renderHydratable(vnode));
+    } finally {
+      _root = prevRoot;
+      HK = prevHK;
+      ctx.release();
+    }
+  }
+  const prevRoot = _root;
+  const prevHK = HK;
+  _root = root;
   HK = createHydrationKeys();
-  return _renderHydratable(vnode);
-}
-
-// A synchronous render that brings its own context releases it when it
-// returns, which disposes every effect and computed its components created.
-function renderInOwnContext(render, response) {
-  const ctx = createRenderContext(undefined, response ? { response } : undefined);
   try {
-    return runWithServerContext(ctx, render);
+    return _renderHydratable(vnode);
   } finally {
-    ctx.release();
+    _root = prevRoot;
+    HK = prevHK;
   }
 }
 
@@ -183,12 +194,91 @@ function renderRegionValue(value) {
   return Array.isArray(value) ? renderArray(value, arrayKeys(value)) : _renderHydratable(value);
 }
 
-// `notHtml` true: the caller found `vnode` is no Html (renderIn).
-function _renderHydratable(vnode, notHtml) {
-  if (vnode == null || vnode === false || vnode === true) return '';
-
-  // Text. A number's string form has nothing to escape. An option collecting
-  // its text (html.js Options) sees it.
+// `ns` when passed by compiled markup (compiled.js) switches namespace if it
+// differs from `_ns`; `notHtml` true says the caller found `vnode` is no Html.
+function _renderHydratable(vnode, ns, notHtml) {
+  if (ns !== undefined && ns !== _ns) return renderIn(_renderHydratable, vnode, ns, notHtml);
+  if (typeof vnode === 'object') {
+    if (vnode === null) return '';
+    if (isVNode(vnode)) {
+      if (typeof vnode.key === 'function') return _renderHydratable(_signalKeyed(vnode));
+      const tag = vnode.tag;
+      if (typeof tag === 'function') {
+        const ctx = _beginComponentSSR(tag);
+        const site = /** @type {any} */ (vnode)._site;
+        if (!_assignOwnerPath(ctx, ctx._parentCtx, _root, site)) {
+          try {
+            const output = !__DEV__ && vnode.children === OWN_PROPS
+              ? (vnode.children = NO_CHILDREN, tag(vnode.props))
+              : _runComponentSync(ctx, callComponent, vnode);
+            return renderHydratableOutput(output, site);
+          } catch (e) {
+            return navigatedFrom(e);
+          } finally {
+            _endComponentSSR(ctx);
+          }
+        }
+        const outer = HK.key;
+        const key = /** @type {string} */ (ctx._ownerPath);
+        HK.key = key;
+        try {
+          const output = !__DEV__ && vnode.children === OWN_PROPS
+            ? (vnode.children = NO_CHILDREN, tag(vnode.props))
+            : _runComponentSync(ctx, callComponent, vnode);
+          return renderHydratableOutput(output, site);
+        } catch (e) {
+          return navigatedFrom(e);
+        } finally {
+          _endComponentSSR(ctx);
+          if (HK.key === key) HK.key = outer;
+        }
+      }
+      // Throws for a name no element may have.
+      const info = tagInfo(tag, vnode);
+      if (info.kind === TAG_SKIPPED) return '';
+      if (info.kind === TAG_BOUNDARY) {
+        const saved = saveKeys();
+        const found = _saveSelect();
+        try {
+          return out(BOUNDARY_OPEN) + renderChildren(vnode.children, _renderHydratable) + out(BOUNDARY_CLOSE);
+        } catch (e) {
+          _claimThrow(e);
+          const suspended = e && typeof e.then === 'function';
+          if (suspended && vnode.tag === '__errorBoundary') throw e;
+          if (!suspended && vnode.tag === '__suspense') throw e;
+          restoreKeys(saved);
+          _restoreSelect(found);
+          const open = out(BOUNDARY_FALLBACK);
+          return open + _renderHydratable(_boundaryFallback(vnode, suspended ? null : e)) + out(BOUNDARY_CLOSE);
+        }
+      }
+      const { props, children } = vnode;
+      if (_ns === null && info.kind <= TAG_VOID) {
+        const open = out(props ? startTag(info, props) : info.start);
+        if (info.kind === TAG_VOID) return open;
+        const rawInner = _resolveInnerHTML(props);
+        if (rawInner != null) return open + out(String(rawInner)) + out(info.close);
+        return open + renderChildren(children, _renderHydratable) + out(info.close);
+      }
+      if (tag === 'option') {
+        const option = _renderOption(props, out, () => optionContent(props, children, _renderHydratable));
+        if (option !== null) return option;
+      }
+      const field = _field(tag, props);
+      const open = out(`<${tag}${renderAttrs(field ? field.props : props || {})}>`);
+      if (VOID_ELEMENTS.has(tag)) return open;
+      const rawInner = _resolveInnerHTML(props);
+      if (rawInner != null) return open + out(String(rawInner)) + out(`</${tag}>`);
+      const lead = _afterOpen(tag, _ns);
+      if (_isTextContent(tag, _ns)) return open + lead + out(_rawText(tag, children, _ns, field)) + out(`</${tag}>`);
+      return open + lead + renderElementChildren(tag, props, children, _renderHydratable, field) + out(`</${tag}>`);
+    }
+    if (Array.isArray(vnode)) return renderArray(vnode, '');
+    if (notHtml !== true && isHtml(vnode)) return vnode.render(_renderHydratable, HK, _ns);
+    const text = _plainText(vnode);
+    if (sink.text !== null) sink.text += String(vnode);
+    return out(text);
+  }
   if (typeof vnode === 'string') {
     if (sink.text !== null) sink.text += vnode;
     return out(escapeHtml(vnode));
@@ -197,119 +287,46 @@ function _renderHydratable(vnode, notHtml) {
     if (sink.text !== null) sink.text += vnode;
     return out(String(vnode));
   }
-
-  // Signal — unwrap
-  if (typeof vnode === 'function' && vnode._signal) {
-    const open = out(REGION_OPEN);
-    return open + renderRegionValue(vnode()) + out(REGION_CLOSE);
-  }
-
-  // Reactive function child. Keyed lists insert DOM on the client, so SSR
-  // reads their rows instead. Both go through the same navigation handler.
   if (typeof vnode === 'function') {
-    const saved = saveKeys();
+    if (vnode._signal) {
+      HK.key = null;
+      const value = vnode();
+      if (typeof value === 'number') {
+        if (sink.text !== null) sink.text += value;
+        return REGION_OPEN + value + REGION_CLOSE;
+      }
+      if (typeof value === 'string') {
+        if (sink.text !== null) sink.text += value;
+        return REGION_OPEN + escapeHtml(value) + REGION_CLOSE;
+      }
+      if (value == null || value === false || value === true) return REGION_OPEN + REGION_CLOSE;
+      return REGION_OPEN + renderRegionValue(value) + REGION_CLOSE;
+    }
+    const saved = HK.key;
     try {
       const value = vnode._mapArray ? _mapArrayToArray(vnode) : vnode();
-      const open = out(REGION_OPEN);
-      return open + renderRegionValue(value) + out(REGION_CLOSE);
+      HK.key = null;
+      if (typeof value === 'number') {
+        if (sink.text !== null) sink.text += value;
+        return REGION_OPEN + value + REGION_CLOSE;
+      }
+      if (typeof value === 'string') {
+        if (sink.text !== null) sink.text += value;
+        return REGION_OPEN + escapeHtml(value) + REGION_CLOSE;
+      }
+      if (value == null || value === false || value === true) return REGION_OPEN + REGION_CLOSE;
+      return REGION_OPEN + renderRegionValue(value) + REGION_CLOSE;
     } catch (e) {
       if (!_claimThrow(e)) throw e;
-      restoreKeys(saved);
-      return out(REGION_OPEN + REGION_CLOSE);
+      HK.key = saved;
+      HK.key = null;
+      return REGION_OPEN + REGION_CLOSE;
     }
   }
-
-  // Array — wrap in list markers
-  if (Array.isArray(vnode)) return renderArray(vnode, '');
-
-  // A vnode is asked first: no object is both a vnode and compiled markup.
-  if (!isVNode(vnode)) {
-    if (notHtml !== true && isHtml(vnode)) return vnode.render(renderHydratableIn, HK, _ns);
-    const text = _plainText(vnode);
-    if (sink.text !== null) sink.text += String(vnode);
-    return out(text);
-  }
-
-  // A key that is a signal: the reactive child the client builds the vnode
-  // in (what-core render.js _signalKeyed).
-  if (typeof vnode.key === 'function') return _renderHydratable(_signalKeyed(vnode));
-
-  // Component — its owner path is its hydration key, placed on the first
-  // element of its output (compiled.js has the rule) as the output is written.
-  // A built-in the compiler lowers away has none (hydration-data.js).
-  const tag = vnode.tag;
-  if (typeof tag === 'function') {
-    const ctx = _beginComponentSSR(tag);
-    const site = /** @type {any} */ (vnode)._site;
-    if (!_assignOwnerPath(ctx, ctx._parentCtx, getServerContext(), site)) {
-      try {
-        return renderHydratableOutput(_runComponentSync(ctx, callComponent, vnode), site);
-      } catch (e) {
-        return navigatedFrom(e);
-      } finally {
-        _endComponentSSR(ctx);
-      }
-    }
-    const outer = HK.key;
-    const key = /** @type {string} */ (ctx._ownerPath);
-    HK.key = key;
-    try {
-      return renderHydratableOutput(_runComponentSync(ctx, callComponent, vnode), site);
-    } catch (e) {
-      return navigatedFrom(e);
-    } finally {
-      _endComponentSSR(ctx);
-      if (HK.key === key) HK.key = outer;
-    }
-  }
-
-  // Throws for a name no element may have.
-  const info = tagInfo(tag, vnode);
-  if (info.kind === TAG_SKIPPED) return '';
-
-  // Boundary markers render their subtree between <!--b--> and <!--/b-->,
-  // never themselves; <!--b!--> opens one that shows its fallback.
-  if (info.kind === TAG_BOUNDARY) {
-    const saved = saveKeys();
-    const found = _saveSelect();
-    try {
-      return out(BOUNDARY_OPEN) + renderChildren(vnode.children, _renderHydratable) + out(BOUNDARY_CLOSE);
-    } catch (e) {
-      _claimThrow(e);
-      const suspended = e && typeof e.then === 'function';
-      if (suspended && vnode.tag === '__errorBoundary') throw e; // belongs to <Suspense>
-      if (!suspended && vnode.tag === '__suspense') throw e;     // belongs to <ErrorBoundary>
-      restoreKeys(saved);
-      _restoreSelect(found);
-      const open = out(BOUNDARY_FALLBACK);
-      return open + _renderHydratable(_boundaryFallback(vnode, suspended ? null : e)) + out(BOUNDARY_CLOSE);
-    }
-  }
-
-  // Element
-  const { props, children } = vnode;
-  if (_ns === null && info.kind <= TAG_VOID) {
-    const open = out(props ? startTag(info, props) : info.start);
-    if (info.kind === TAG_VOID) return open;
-    const rawInner = _resolveInnerHTML(props);
-    if (rawInner != null) return open + out(String(rawInner)) + out(info.close);
-    return open + renderChildren(children, _renderHydratable) + out(info.close);
-  }
-  if (tag === 'option') {
-    const option = _renderOption(props, out, () => optionContent(props, children, _renderHydratable));
-    if (option !== null) return option;
-  }
-  const field = _field(tag, props);
-  const open = out(`<${tag}${renderAttrs(field ? field.props : props || {})}>`);
-
-  // Void elements
-  if (VOID_ELEMENTS.has(tag)) return open;
-
-  const rawInner = _resolveInnerHTML(props);
-  if (rawInner != null) return open + out(String(rawInner)) + out(`</${tag}>`);
-  const lead = _afterOpen(tag, _ns);
-  if (_isTextContent(tag, _ns)) return open + lead + out(_rawText(tag, children, _ns, field)) + out(`</${tag}>`);
-  return open + lead + renderElementChildren(tag, props, children, _renderHydratable, field) + out(`</${tag}>`);
+  if (vnode === undefined || vnode === false || vnode === true) return '';
+  const text = _plainText(vnode);
+  if (sink.text !== null) sink.text += String(vnode);
+  return out(text);
 }
 
 // An option's content in a select scope: its raw inner HTML, else its children.
@@ -370,12 +387,12 @@ function callComponent(vnode) {
 // the markup is asked first. Either order renders the same.
 function renderStringOutput(output, site) {
   if (site === undefined) return _renderString(output);
-  return isHtml(output) ? output.render(renderStringIn, null, _ns) : _renderString(output, true);
+  return isHtml(output) ? output.render(_renderString, null, _ns) : _renderString(output, _ns, true);
 }
 
 function renderHydratableOutput(output, site) {
   if (site === undefined) return _renderHydratable(output);
-  return isHtml(output) ? output.render(renderHydratableIn, HK, _ns) : _renderHydratable(output, true);
+  return isHtml(output) ? output.render(_renderHydratable, HK, _ns) : _renderHydratable(output, _ns, true);
 }
 
 // --- Render to String ---
@@ -387,18 +404,96 @@ export function renderToString(vnode, options) {
   ensureServerRuntime();
   // See renderToHydratableString: the scope is established by "no scope yet",
   // not by "no document".
-  if (!getServerContext()) return renderInOwnContext(() => _renderString(vnode), options && options.response);
-  return _renderString(vnode);
+  const root = getServerContext();
+  if (!root) {
+    const response = options && options.response;
+    const ctx = createRenderContext(undefined, response ? { response } : undefined);
+    const prevRoot = _root;
+    _root = ctx;
+    try {
+      return runWithServerContext(ctx, () => _renderString(vnode));
+    } finally {
+      _root = prevRoot;
+      ctx.release();
+    }
+  }
+  const prevRoot = _root;
+  _root = root;
+  try {
+    return _renderString(vnode);
+  } finally {
+    _root = prevRoot;
+  }
 }
 
 // The recursion behind renderToString. Separate from the public entry so the
 // render-context lookup above runs once per render, not once per node.
-// `notHtml` true: the caller found `vnode` is no Html (renderIn).
-function _renderString(vnode, notHtml) {
-  if (vnode == null || vnode === false || vnode === true) return '';
-
-  // Text. A number's string form has nothing to escape. An option collecting
-  // its text (html.js Options) sees it.
+// `ns` when passed by compiled markup (compiled.js) switches namespace if it
+// differs from `_ns`; `notHtml` true says the caller found `vnode` is no Html.
+function _renderString(vnode, ns, notHtml) {
+  if (ns !== undefined && ns !== _ns) return renderIn(_renderString, vnode, ns, notHtml);
+  if (typeof vnode === 'object') {
+    if (vnode === null) return '';
+    if (isVNode(vnode)) {
+      const tag = vnode.tag;
+      if (typeof tag === 'function') {
+        const ctx = _beginComponentSSR(tag);
+        const site = /** @type {any} */ (vnode)._site;
+        _assignOwnerPath(ctx, ctx._parentCtx, _root, site);
+        try {
+          const output = !__DEV__ && vnode.children === OWN_PROPS
+            ? (vnode.children = NO_CHILDREN, tag(vnode.props))
+            : _runComponentSync(ctx, callComponent, vnode);
+          return renderStringOutput(output, site);
+        } catch (e) {
+          return navigatedFrom(e);
+        } finally {
+          _endComponentSSR(ctx);
+        }
+      }
+      const info = tagInfo(tag, vnode);
+      if (info.kind === TAG_SKIPPED) return '';
+      if (info.kind === TAG_BOUNDARY) {
+        const found = _saveSelect();
+        try {
+          return renderChildren(vnode.children, _renderString);
+        } catch (e) {
+          _claimThrow(e);
+          const suspended = e && typeof e.then === 'function';
+          if (suspended && vnode.tag === '__errorBoundary') throw e;
+          if (!suspended && vnode.tag === '__suspense') throw e;
+          _restoreSelect(found);
+          return _renderString(_boundaryFallback(vnode, suspended ? null : e));
+        }
+      }
+      const { props, children } = vnode;
+      if (_ns === null && info.kind <= TAG_VOID) {
+        const open = props ? startTag(info, props) : info.start;
+        if (info.kind === TAG_VOID) return open;
+        const rawInner = _resolveInnerHTML(props);
+        if (rawInner != null) return open + String(rawInner) + info.close;
+        return open + renderChildren(children, _renderString) + info.close;
+      }
+      if (tag === 'option') {
+        const option = _renderOption(props, asIs, () => optionContent(props, children, _renderString));
+        if (option !== null) return option;
+      }
+      const field = _field(tag, props);
+      const attrs = renderAttrs(field ? field.props : props || {});
+      const open = `<${tag}${attrs}>`;
+      if (VOID_ELEMENTS.has(tag)) return open;
+      const rawInner = _resolveInnerHTML(props);
+      if (rawInner != null) return `${open}${String(rawInner)}</${tag}>`;
+      const lead = _afterOpen(tag, _ns);
+      if (_isTextContent(tag, _ns)) return `${open}${lead}${_rawText(tag, children, _ns, field)}</${tag}>`;
+      return `${open}${lead}${renderElementChildren(tag, props, children, _renderString, field)}</${tag}>`;
+    }
+    if (Array.isArray(vnode)) return renderChildren(vnode, _renderString);
+    if (notHtml !== true && isHtml(vnode)) return vnode.render(_renderString, null, _ns);
+    const text = _plainText(vnode);
+    if (sink.text !== null) sink.text += String(vnode);
+    return text;
+  }
   if (typeof vnode === 'string') {
     if (sink.text !== null) sink.text += vnode;
     return escapeHtml(vnode);
@@ -407,106 +502,40 @@ function _renderString(vnode, notHtml) {
     if (sink.text !== null) sink.text += vnode;
     return String(vnode);
   }
-
-  // Signal — unwrap by calling it
-  if (typeof vnode === 'function' && vnode._signal) {
-    return _renderString(vnode());
-  }
-
-  // Reactive function child or keyed list, as in _renderHydratable.
   if (typeof vnode === 'function') {
+    if (vnode._signal) {
+      const value = vnode();
+      if (typeof value === 'number') {
+        if (sink.text !== null) sink.text += value;
+        return '' + value;
+      }
+      if (typeof value === 'string') {
+        if (sink.text !== null) sink.text += value;
+        return escapeHtml(value);
+      }
+      if (value == null || value === false || value === true) return '';
+      return _renderString(value);
+    }
     try {
-      return _renderString(vnode._mapArray ? _mapArrayToArray(vnode) : vnode());
+      const value = vnode._mapArray ? _mapArrayToArray(vnode) : vnode();
+      if (typeof value === 'number') {
+        if (sink.text !== null) sink.text += value;
+        return '' + value;
+      }
+      if (typeof value === 'string') {
+        if (sink.text !== null) sink.text += value;
+        return escapeHtml(value);
+      }
+      if (value == null || value === false || value === true) return '';
+      return _renderString(value);
     } catch (e) {
       return navigatedFrom(e);
     }
   }
-
-  // Array
-  if (Array.isArray(vnode)) return renderChildren(vnode, _renderString);
-
-  // A vnode is asked first: no object is both a vnode and compiled markup.
-  if (!isVNode(vnode)) {
-    if (notHtml !== true && isHtml(vnode)) return vnode.render(renderStringIn, null, _ns);
-    const text = _plainText(vnode);
-    if (sink.text !== null) sink.text += String(vnode);
-    return text;
-  }
-
-  // Component
-  //
-  // Run it under a component frame (an owner). Calling it bare left no
-  // component current, so every context-dependent hook threw and the render
-  // failed outright rather than degrading. The frame has to stay current while
-  // the result is rendered, because useContext resolves by walking owners.
-  const tag = vnode.tag;
-  if (typeof tag === 'function') {
-    const ctx = _beginComponentSSR(tag);
-    const site = /** @type {any} */ (vnode)._site;
-    _assignOwnerPath(ctx, ctx._parentCtx, getServerContext(), site);
-    try {
-      return renderStringOutput(_runComponentSync(ctx, callComponent, vnode), site);
-    } catch (e) {
-      return navigatedFrom(e);
-    } finally {
-      _endComponentSSR(ctx);
-    }
-  }
-
-  // Throws for a name no element may have.
-  const info = tagInfo(tag, vnode);
-  if (info.kind === TAG_SKIPPED) return '';
-
-  // Boundary markers render their subtree, never themselves.
-  //
-  // <Suspense>: if a child suspends (throws a thenable), show the fallback, since
-  // a synchronous render cannot await. renderToStringAsync / renderToStream await
-  // the pending resources and re-render with real content.
-  //
-  // <ErrorBoundary>: if a child throws a real error, show the fallback. Before
-  // this branch existed the error propagated out of renderToString and killed the
-  // whole page response, which is precisely the failure an ErrorBoundary exists
-  // to prevent.
-  if (info.kind === TAG_BOUNDARY) {
-    const found = _saveSelect();
-    try {
-      return renderChildren(vnode.children, _renderString);
-    } catch (e) {
-      _claimThrow(e);
-      const suspended = e && typeof e.then === 'function';
-      if (suspended && vnode.tag === '__errorBoundary') throw e; // belongs to <Suspense>
-      if (!suspended && vnode.tag === '__suspense') throw e;     // belongs to <ErrorBoundary>
-      _restoreSelect(found);
-      return _renderString(_boundaryFallback(vnode, suspended ? null : e));
-    }
-  }
-
-  // Element. One whose name asks for no further rule (html.js TAG_PLAIN) is
-  // written straight from its tag's record.
-  const { props, children } = vnode;
-  if (_ns === null && info.kind <= TAG_VOID) {
-    const open = props ? startTag(info, props) : info.start;
-    if (info.kind === TAG_VOID) return open;
-    const rawInner = _resolveInnerHTML(props);
-    if (rawInner != null) return open + String(rawInner) + info.close;
-    return open + renderChildren(children, _renderString) + info.close;
-  }
-  if (tag === 'option') {
-    const option = _renderOption(props, asIs, () => optionContent(props, children, _renderString));
-    if (option !== null) return option;
-  }
-  const field = _field(tag, props);
-  const attrs = renderAttrs(field ? field.props : props || {});
-  const open = `<${tag}${attrs}>`;
-
-  // Void elements
-  if (VOID_ELEMENTS.has(tag)) return open;
-
-  const rawInner = _resolveInnerHTML(props);
-  if (rawInner != null) return `${open}${String(rawInner)}</${tag}>`;
-  const lead = _afterOpen(tag, _ns);
-  if (_isTextContent(tag, _ns)) return `${open}${lead}${_rawText(tag, children, _ns, field)}</${tag}>`;
-  return `${open}${lead}${renderElementChildren(tag, props, children, _renderString, field)}</${tag}>`;
+  if (vnode === undefined || vnode === false || vnode === true) return '';
+  const text = _plainText(vnode);
+  if (sink.text !== null) sink.text += String(vnode);
+  return text;
 }
 
 const asIs = (html) => html;

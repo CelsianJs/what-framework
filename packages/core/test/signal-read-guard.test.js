@@ -300,7 +300,7 @@ describe('the production tier carries no guard', () => {
       const source = (fn) => Function.prototype.toString.call(fn);
       process.stdout.write(JSON.stringify({
         dev: __DEV__,
-        own: [count, doubled].map((fn) => Object.hasOwn(Object.getPrototypeOf(fn), 'toString')),
+        own: [count, doubled].map((fn) => fn.toString !== Function.prototype.toString),
         same: \`\${count}\` === source(count) && count + 1 === source(count) + '1' && \`\${doubled}\` === source(doubled),
         reported: getDiagnostics().events.length,
       }));
