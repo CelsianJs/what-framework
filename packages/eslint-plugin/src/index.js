@@ -200,4 +200,20 @@ plugin.configs.compiler = {
   },
 };
 
+// Standalone override for build-time/SSR-only pages in islands projects.
+// Pages under src/pages/ run once at build/SSR time, so read-once checks do
+// not apply there while interactive islands under src/islands/ keep them on.
+// Usage: export default [what.configs.recommended, what.configs.serverOnly];
+plugin.configs.serverOnly = {
+  name: 'what/server-only',
+  files: ['src/pages/**/*.{js,jsx,ts,tsx}'],
+  languageOptions: baseLanguageOptions,
+  plugins: { what: plugin },
+  rules: {
+    'what/no-prop-read-once': 'off',
+    'what/no-state-read-once': 'off',
+    'what/no-cleanup-reads-live': 'off',
+  },
+};
+
 export default plugin;

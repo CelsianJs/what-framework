@@ -62,6 +62,12 @@ export interface WhatRules {
   'no-optimistic-snapshot': WhatRuleModule;
   /** A computed that returns a promise is async or takes { signal }, so it starts when created (autofix). */
   'prefer-async-computed': WhatRuleModule;
+  /** A component runs once, so a return decided by a prop never updates without a reactive branch. */
+  'no-prop-read-once': WhatRuleModule;
+  /** A component runs once, so a return or derived value decided by state in the body never updates. */
+  'no-state-read-once': WhatRuleModule;
+  /** A useEffect cleanup reading live prop or state sees the next value instead of the run's value. */
+  'no-cleanup-reads-live': WhatRuleModule;
 }
 
 /**
@@ -103,6 +109,13 @@ export interface WhatConfigs {
    * the compiler-lowered control-flow tags are declared as globals.
    */
   compiler: WhatFlatConfig;
+  /**
+   * Override for build-time/SSR-only pages in islands projects: turns off
+   * read-once rules under `src/pages/` while keeping them enabled under
+   * `src/islands/`. Append after `recommended` or `strict`:
+   * `export default [what.configs.recommended, what.configs.serverOnly];`.
+   */
+  serverOnly: WhatFlatConfig;
 }
 
 export interface WhatPlugin {

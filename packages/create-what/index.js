@@ -328,7 +328,17 @@ function generateEslintConfig(template) {
     : template === 'islands'
       ? `  // 'recommended' preset: this project's JSX uses the automatic runtime, not
   // the What compiler, so reactive text has to be written as a function.
-  what.configs.recommended,`
+  what.configs.recommended,
+  // Pages under src/pages/ run once at build/SSR time and ship static HTML,
+  // so read-once rules do not apply there (src/islands/ keeps them enabled).
+  {
+    files: ['src/pages/**/*.{js,jsx,ts,tsx}'],
+    rules: {
+      'what/no-prop-read-once': 'off',
+      'what/no-state-read-once': 'off',
+      'what/no-cleanup-reads-live': 'off',
+    },
+  },`
       : `  // 'compiler' preset: this project uses the What compiler (via Vite), which
   // handles event casing and reactive JSX wrapping automatically.
   what.configs.compiler,`;

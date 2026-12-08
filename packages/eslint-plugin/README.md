@@ -31,6 +31,7 @@ a TypeScript parser layered on top, such as typescript-eslint.
 |---|---|
 | `what.configs.compiler` | For projects compiled with what-compiler, as a create-what SPA is: turns off the rules the compiler makes unnecessary (`reactive-jsx-children`, `signal-call-in-jsx`) and the read-once rules it reports itself at build time (`no-prop-read-once`, `no-state-read-once`, `no-cleanup-reads-live`), and declares `For`, `Show`, `Switch` and `Match` as globals, since the compiler lowers them without an import |
 | `what.configs.recommended` | For JSX without the compiler (the automatic runtime, as the islands template uses) and `h()` code: most rules warn; `no-moved-imports`, `no-effect-self-write` and `no-set-in-computed` are errors |
+| `what.configs.serverOnly` | Override for islands projects (`[what.configs.recommended, what.configs.serverOnly]`): turns off `no-prop-read-once`, `no-state-read-once` and `no-cleanup-reads-live` on build-time/SSR-only pages under `src/pages/**/*.{js,jsx,ts,tsx}` while keeping all rules enabled on `src/islands/**` |
 | `what.configs.strict` | Every rule `recommended` turns on, as an error, plus `prefer-set` and `signal-debug-name` as warnings |
 
 Rules that match a catalogue code carry it in `meta.docs.code`.
@@ -655,6 +656,16 @@ count.set(5);
   'what/no-optimistic-snapshot': 'warn',
   'what/prefer-async-computed': 'warn',
   'what/no-prop-read-once': 'off',  // what-compiler reports these at build time
+  'what/no-state-read-once': 'off',
+  'what/no-cleanup-reads-live': 'off',
+})
+```
+
+### serverOnly
+
+```js
+({
+  'what/no-prop-read-once': 'off',
   'what/no-state-read-once': 'off',
   'what/no-cleanup-reads-live': 'off',
 })
