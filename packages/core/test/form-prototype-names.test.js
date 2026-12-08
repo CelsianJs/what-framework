@@ -121,12 +121,15 @@ for (const name of ['constructor', 'toString', 'valueOf']) {
   });
 }
 
-describe('a field named __proto__', () => {
+describe('a field named __proto__ or prototype', () => {
   it('writes nothing into the values or Object.prototype', async () => {
     const form = useForm({ defaultValues: { owner: 'Ann' } });
     typed(form, '__proto__', 'yes');
     form.setValue('__proto__', { polluted: 'yes' });
     typed(form, 'a.__proto__.polluted', 'yes');
+    typed(form, 'constructor.prototype.polluted', 'yes');
+    form.setValue('a.constructor.prototype.polluted', 'yes');
+    typed(form, 'prototype.polluted', 'yes');
     const values = form.formState.values;
     await form.handleSubmit(() => {})();
     const leaked = ({}).polluted;
@@ -134,5 +137,18 @@ describe('a field named __proto__', () => {
     assert.equal(leaked, undefined);
     assert.deepEqual(values, { owner: 'Ann' });
     assert.equal(Object.getPrototypeOf(values), Object.prototype);
+    assert.equal(Object.hasOwn(values, 'prototype'), false);
+  });
+
+  it('cloning defaultValues parsed from JSON ignores own __proto__ keys', () => {
+    const raw = JSON.parse('{"owner":"Ann","__proto__":{"polluted":"yes"}}');
+    const form = useForm({ defaultValues: raw });
+    const values = form.formState.values;
+    const leaked = ({}).polluted;
+    delete Object.prototype.polluted;
+    assert.equal(leaked, undefined);
+    assert.equal(Object.hasOwn(values, '__proto__'), false);
+    assert.equal(Object.getPrototypeOf(values), Object.prototype);
+    assert.deepEqual(values, { owner: 'Ann' });
   });
 });

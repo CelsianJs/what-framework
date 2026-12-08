@@ -68,16 +68,23 @@ export function formBodyType(contentType) {
   return type === 'application/x-www-form-urlencoded' ? 'urlencoded' : type === 'multipart/form-data' ? 'multipart' : null;
 }
 
+const UNSAFE_HEADER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function lowerHeaders(headers) {
-  if (!headers) return {};
-  // Headers (fetch) -> object
+  const out = Object.create(null);
+  if (!headers) return out;
+  // Headers (fetch) -> null-prototype object
   if (typeof headers.forEach === 'function' && typeof headers.get === 'function') {
-    const out = {};
-    headers.forEach((v, k) => { out[k.toLowerCase()] = v; });
+    headers.forEach((v, k) => {
+      const lower = k.toLowerCase();
+      if (!UNSAFE_HEADER_KEYS.has(lower)) out[lower] = v;
+    });
     return out;
   }
-  const out = {};
-  for (const k in headers) out[k.toLowerCase()] = headers[k];
+  for (const k of Object.keys(headers)) {
+    const lower = k.toLowerCase();
+    if (!UNSAFE_HEADER_KEYS.has(lower)) out[lower] = headers[k];
+  }
   return out;
 }
 
@@ -254,7 +261,9 @@ async function callAction(reqLike, id, args, callOptions, callHeaders, base) {
 function withActionHeaders(response, answer) {
   /** @type {Record<string, any>} */
   const out = {};
-  response.headers.forEach((value, name) => { if (name !== 'set-cookie') out[name] = value; });
+  response.headers.forEach((value, name) => {
+    if (name !== 'set-cookie' && !UNSAFE_HEADER_KEYS.has(name)) out[name] = value;
+  });
   const cookies = response.headers.getSetCookie();
   if (cookies.length > 0) out['set-cookie'] = cookies;
   return Object.assign(out, answer);
@@ -279,7 +288,7 @@ async function runFormPost(policy, reqLike, form, actionId) {
   // The token travels in the `_csrf` (or `what-csrf-token`) field; map it to
   // the header slot handleActionRequest checks. The header wins when both are
   // present.
-  const formHeaders = { ...headers };
+  const formHeaders = Object.assign(Object.create(null), headers);
   const bodyToken = form._csrf ?? form['what-csrf-token'];
   if (bodyToken && !formHeaders['x-csrf-token']) formHeaders['x-csrf-token'] = String(bodyToken);
   // A same-origin post with no token is a form on a cached page.

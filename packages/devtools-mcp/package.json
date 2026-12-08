@@ -29,7 +29,7 @@
     "TOOL-PIPELINES.md"
   ],
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "ws": "^8.23.0",
     "zod": "^4.5.4",
     "what-core": "^0.15.1"

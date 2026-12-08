@@ -78,8 +78,10 @@ function _mergeRegistration(props, registered) {
 const isIndex = (segment) => /^\d+$/.test(segment);
 
 function isContainer(value) {
-  return Array.isArray(value) || (value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype);
+  return Array.isArray(value) || (!!value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype);
 }
+
+const isUnsafeKey = (key) => key === '__proto__' || key === 'prototype';
 
 // Plain objects and arrays copied all the way down; anything else (a File,
 // a Date, a FileList) kept as it is.
@@ -87,7 +89,7 @@ function clone(value) {
   if (Array.isArray(value)) return value.map(clone);
   if (!isContainer(value)) return value;
   const out = {};
-  for (const key in value) out[key] = clone(value[key]);
+  for (const key in value) if (!isUnsafeKey(key)) out[key] = clone(value[key]);
   return out;
 }
 
@@ -103,17 +105,19 @@ const getIn = (obj, path) => path.split('.').reduce(own, obj);
 
 // Writes into an object getAllValues built, making an array where the next
 // segment is an index and an object anywhere else. A path through
-// `__proto__` writes nothing: it would write into Object.prototype, the
-// prototype of every object (React Hook Form's set refuses it too).
+// `__proto__` or `prototype` writes nothing: it would write into
+// Object.prototype or shadow prototype chains (React Hook Form's set refuses
+// it too). Intermediate lookups use own() + isContainer() so traversal never
+// walks inherited prototype properties such as `constructor`.
 function setIn(obj, path, value) {
   const segments = path.split('.');
-  if (segments.includes('__proto__')) return;
+  if (segments.some(isUnsafeKey)) return;
   const last = segments.length - 1;
   let cur = obj;
   for (let i = 0; i < last; i++) {
     const segment = segments[i];
-    if (typeof (cur[segment] ?? 0) !== 'object') cur[segment] = isIndex(segments[i + 1]) ? [] : {};
-    cur = cur[segment];
+    const next = own(cur, segment);
+    cur = isContainer(next) ? next : (cur[segment] = isIndex(segments[i + 1]) ? [] : {});
   }
   cur[segments[last]] = value;
 }

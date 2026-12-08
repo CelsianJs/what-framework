@@ -203,6 +203,50 @@ console.log(
 }
 
 // ---------------------------------------------------------------------------
+// Published dependency floors stay at or above root security overrides
+//
+// Downstream consumers do not inherit the monorepo root's `overrides`, so a
+// security bump applied only in root `overrides` leaves published packages
+// resolving vulnerable ranges on npm. Enforce that every maintained public
+// package declares at least the minimum version pinned in root `overrides`.
+// ---------------------------------------------------------------------------
+
+{
+  const parseSemverFloor = (range) => {
+    const match = /^\s*(?:[\^~>=<]*)\s*(\d+)\.(\d+)\.(\d+)/.exec(String(range || ''));
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  };
+  const compareSemver = (a, b) => {
+    for (let i = 0; i < 3; i += 1) {
+      if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return 0;
+  };
+  const rootOverrides = JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'utf8')).overrides || {};
+  const floorDrifts = [];
+  for (const manifestPath of allowedPublicPackageJson) {
+    if (manifestPath === 'packages/mcp-server/package.json') continue; // frozen deprecated 0.12.4
+    const pkg = JSON.parse(readFileSync(resolve(repoRoot, manifestPath), 'utf8'));
+    for (const section of ['dependencies', 'optionalDependencies']) {
+      for (const [dep, range] of Object.entries(pkg[section] || {})) {
+        if (typeof rootOverrides[dep] !== 'string') continue;
+        const overrideFloor = parseSemverFloor(rootOverrides[dep]);
+        const declaredFloor = parseSemverFloor(range);
+        if (overrideFloor && declaredFloor && compareSemver(declaredFloor, overrideFloor) < 0) {
+          floorDrifts.push(`${manifestPath} ${section}.${dep} is "${range}", below root override "${rootOverrides[dep]}"`);
+        }
+      }
+    }
+  }
+  if (floorDrifts.length) {
+    console.error('\n[publish-surface] Published dependency ranges below root security overrides:');
+    for (const item of floorDrifts) console.error(`  - ${item}`);
+    process.exit(1);
+  }
+  console.log('[publish-surface] OK: maintained public package dependency floors match or exceed root security overrides.');
+}
+
+// ---------------------------------------------------------------------------
 // Dist-content allowlist
 //
 // scripts/build.js cleans dist/ on every run, so after a build the ONLY files
