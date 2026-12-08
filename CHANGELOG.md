@@ -2,7 +2,14 @@
 
 All notable changes to What Framework will be documented in this file.
 
-## [Unreleased]
+## [0.16.0] - 2026-12-08
+
+### Added
+
+- **Lightweight island loader (`what-server/islands-lite`):** standalone ~1.8 KB gzipped zero-core island loader supporting `client:load`, `client:idle`, `client:visible`, and `client:media`, plus resilient retry/backoff for transient chunk load errors (`ENG-9156`) and strict `<Island as>` element allow-listing.
+- **Rust/OXC native JSX compiler (`what-compiler-native`, private/opt-in):** NAPI-RS native compiler using OXC with full differential parity testing against `what-compiler/babel` in CI (`compiler-native` job), transparent JS fallback, and a publish guard against accidentally shipping host-local `.node` binaries.
+- **Release-versioned documentation at [whatfw.com](https://whatfw.com):** canonical unprefixed `v0.16` docs, `/v/0.16` canonical alias, frozen `v0.15` and `v0.14` archives with `noindex, follow` and outdated-version banners, per-version search indexes, and versioned `/llms.txt` / `/llms-full.txt` feeds.
+- **Gold Standard security, packaging, and test hardening:** `check-cycles`, `check-secrets`, `check-node-floor`, `eslint-plugin-what` dynamic peer range checks, refreshed `benchmarks.whatfw.com` and `whatfw.com` landing metrics (`5.36KB` compiled counter, `8,600+` passing tests, `26` MCP tools).
 
 ### Fixed
 

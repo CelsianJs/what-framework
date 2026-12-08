@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>mount() · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.15.1</span></a>
+      <div class="nav-links">
+        <a href="../learn/">Learn</a>
+        <a href="./" class="active">Reference</a>
+        <a href="../tutorial/">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Reactivity</div>
+        <ul class="sidebar-links">
+          <li><a href="./signal.html">signal()</a></li>
+          <li><a href="./computed.html">computed()</a></li>
+          <li><a href="./effect.html">effect()</a></li>
+          <li><a href="./batch.html">batch()</a></li>
+          <li><a href="./untrack.html">untrack()</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Rendering</div>
+        <ul class="sidebar-links">
+          <li><a href="./h.html">h() (Advanced)</a></li>
+          <li><a href="./mount.html" class="active">mount()</a></li>
+          <li><a href="./Show.html">&lt;Show&gt;</a></li>
+          <li><a href="./For.html">&lt;For&gt;</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Diagnostics</div>
+        <ul class="sidebar-links">
+          <li><a href="./errors.html">Error codes</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>mount()</h1>
+          <p class="subtitle">Mount a component tree into a DOM container.</p>
+
+<pre><code><span class="keyword">const</span> unmount = <span class="function">mount</span>(element, container)</code></pre>
+
+          <h2 id="parameters">Parameters</h2>
+          <table>
+            <thead>
+              <tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>element</code></td>
+                <td><code>VNodeChild</code></td>
+                <td>A component element, typically created by JSX. A real DOM node, a string, a number, an array or a thunk is also accepted. For advanced use, can also be created via <a href="./h.html">h()</a>.</td>
+              </tr>
+              <tr>
+                <td><code>container</code></td>
+                <td><code>Element | string</code></td>
+                <td>The DOM element to mount into. If a string is provided, it is used as a CSS selector passed to <code>document.querySelector()</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h2 id="returns">Returns</h2>
+          <p>An <code>unmount</code> function that disposes all reactive effects and clears the container.</p>
+
+          <table>
+            <thead>
+              <tr><th>Return</th><th>Type</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>unmount</code></td>
+                <td><code>() =&gt; void</code></td>
+                <td>Disposes the root the tree was built in, and with it everything the tree created: its components, their effects (<code>useEffect</code>, <code>onMount</code> and a bare <code>effect()</code> alike), computeds, bindings, list rows and <code>onCleanup</code> callbacks. Then empties the container element.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h2 id="usage">Usage</h2>
+
+          <h3>Basic Mount</h3>
+<pre><code><span class="keyword">import</span> { mount } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">function</span> <span class="function">App</span>() {
+  <span class="keyword">return</span> &lt;h1&gt;Hello, World!&lt;/h1&gt;;
+}
+
+<span class="function">mount</span>(&lt;App /&gt;, <span class="string">'#app'</span>);</code></pre>
+
+          <h3>With a DOM Element</h3>
+<pre><code><span class="keyword">const</span> container = document.getElementById(<span class="string">'root'</span>);
+<span class="function">mount</span>(&lt;App /&gt;, container);</code></pre>
+
+          <h3>Unmounting</h3>
+<pre><code><span class="keyword">const</span> unmount = <span class="function">mount</span>(&lt;App /&gt;, <span class="string">'#app'</span>);
+
+<span class="comment">// Later: clean up everything</span>
+unmount();</code></pre>
+
+          <h3>Re-mounting</h3>
+<pre><code><span class="comment">// mount() automatically cleans up any previous mount</span>
+<span class="comment">// in the same container before rendering the new tree.</span>
+<span class="function">mount</span>(&lt;AppV1 /&gt;, <span class="string">'#app'</span>);
+
+<span class="comment">// This disposes AppV1 and mounts AppV2</span>
+<span class="function">mount</span>(&lt;AppV2 /&gt;, <span class="string">'#app'</span>);</code></pre>
+
+          <h3>Typical Entry Point</h3>
+<pre><code><span class="comment">// src/main.jsx: the standard entry point</span>
+<span class="keyword">import</span> { mount } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+<span class="keyword">import</span> { App } <span class="keyword">from</span> <span class="string">'./App'</span>;
+
+<span class="function">mount</span>(&lt;App /&gt;, document.getElementById(<span class="string">'app'</span>));</code></pre>
+
+          <h2 id="how-it-works">How It Works</h2>
+          <ol>
+            <li>Disposes the tree already mounted or hydrated in the container, if there is one</li>
+            <li>Clears the container's content</li>
+            <li>Builds the element tree into real DOM nodes inside a new root, the owner of everything the tree creates</li>
+            <li>Appends the resulting DOM to the container</li>
+          </ol>
+          <p>The returned <code>unmount</code> function reverses this: it disposes that root, which disposes every component, effect, binding and cleanup the tree created, then empties the container. Components are owners, so a bare <code>effect()</code> in a component body goes with its component like everything else.</p>
+
+          <h2 id="notes">Notes</h2>
+          <ul>
+            <li><code>mount()</code> clears the container before rendering. Existing content is removed.</li>
+            <li>If a previous component tree was mounted or hydrated in the same container, it is disposed before the new tree is created: its components, their effects (a bare <a href="./effect.html">effect()</a> in a component body included) and their <code>onCleanup</code> callbacks.</li>
+            <li>The string selector form uses <code>document.querySelector()</code>. Make sure the element exists in the DOM before calling <code>mount()</code>. If the selector matches nothing, <code>mount()</code> throws <code>TypeError: Cannot set properties of null (setting 'textContent')</code> from inside the DOM layer, which points at the framework rather than at your selector.</li>
+            <li>This is the primary entry point for What applications. Every app calls <code>mount()</code> once in its entry file.</li>
+            <li>For a server-rendered page use <code>hydrate(element, container)</code> from <code>what-framework</code> instead. It reuses the server's DOM rather than clearing it. The server half is <code>renderToString</code> / <code>renderToHydratableString</code> / <code>renderToStream</code> from <code>what-framework/server</code>. See the <a href="../learn/ssr.html">SSR guide</a>.</li>
+          </ul>
+
+          <div class="page-nav">
+            <a href="./h.html">
+              <span class="label">Previous</span>
+              <span class="title">h() (Advanced)</span>
+            </a>
+            <a href="./Show.html" class="next">
+              <span class="label">Next</span>
+              <span class="title">&lt;Show&gt;</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

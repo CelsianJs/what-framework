@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>&lt;For&gt; · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.15.1</span></a>
+      <div class="nav-links">
+        <a href="../learn/">Learn</a>
+        <a href="./" class="active">Reference</a>
+        <a href="../tutorial/">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Reactivity</div>
+        <ul class="sidebar-links">
+          <li><a href="./signal.html">signal()</a></li>
+          <li><a href="./computed.html">computed()</a></li>
+          <li><a href="./effect.html">effect()</a></li>
+          <li><a href="./batch.html">batch()</a></li>
+          <li><a href="./untrack.html">untrack()</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Rendering</div>
+        <ul class="sidebar-links">
+          <li><a href="./h.html">h() (Advanced)</a></li>
+          <li><a href="./mount.html">mount()</a></li>
+          <li><a href="./Show.html">&lt;Show&gt;</a></li>
+          <li><a href="./For.html" class="active">&lt;For&gt;</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Diagnostics</div>
+        <ul class="sidebar-links">
+          <li><a href="./errors.html">Error codes</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>&lt;For&gt;</h1>
+          <p class="subtitle">List rendering over a reactive array. When the compiler runs it lowers to <code>mapArray</code>; without it, the list is rebuilt on every change.</p>
+
+<pre><code>&lt;<span class="function">For</span> each={list}&gt;
+  {(item, index) =&gt; &lt;Item /&gt;}
+&lt;/<span class="function">For</span>&gt;</code></pre>
+
+          <h2 id="props">Props</h2>
+          <table>
+            <thead>
+              <tr><th>Prop</th><th>Type</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>each</code></td>
+                <td><code>T[] | (() =&gt; T[])</code></td>
+                <td>The array to iterate over: the signal itself, a thunk, or an array. Compiled JSX makes <code>each={items()}</code> and <code>each={items().filter(f)}</code> follow the signal too.</td>
+              </tr>
+              <tr>
+                <td><code>key</code></td>
+                <td><code>(item: T) =&gt; string | number</code></td>
+                <td>Optional, compiled path only. Identifies rows so they can be moved instead of rebuilt. With a <code>key</code>, the render function receives a signal <em>accessor</em> rather than the raw item. The runtime <code>For</code> ignores this prop.</td>
+              </tr>
+              <tr>
+                <td><code>fallback</code></td>
+                <td><code>Element | null</code></td>
+                <td>Optional. What to render in place of the rows when the array is empty or <code>null</code>. Honoured on both paths, and it composes with <code>key</code>.</td>
+              </tr>
+              <tr>
+                <td><code>children</code></td>
+                <td><code>(item, index: number) =&gt; VNodeChild</code></td>
+                <td>A render function returning the content for one row. <code>index</code> is captured when the row is created and is not refreshed when rows move. <code>item</code> is the raw value, unless a <code>key</code> is set on a compiled <code>&lt;For&gt;</code>, in which case it is an accessor you call.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h2 id="returns">Returns</h2>
+          <p>A reactive region. <code>For</code> returns a thunk that the renderer installs as a fine-grained effect; you never handle the return value yourself. On the compiled path the <code>&lt;For&gt;</code> tag is erased entirely and replaced with a <code>mapArray</code> inserter.</p>
+
+          <h2 id="usage">Usage</h2>
+
+          <h3>Basic List</h3>
+<pre><code><span class="keyword">import</span> { For, signal } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">const</span> items = <span class="function">signal</span>([
+  { id: <span class="number">1</span>, name: <span class="string">'Apple'</span> },
+  { id: <span class="number">2</span>, name: <span class="string">'Banana'</span> },
+  { id: <span class="number">3</span>, name: <span class="string">'Cherry'</span> },
+]);
+
+&lt;ul&gt;
+  &lt;For each={items}&gt;
+    {item =&gt; (
+      &lt;li&gt;{item.name}&lt;/li&gt;
+    )}
+  &lt;/For&gt;
+&lt;/ul&gt;</code></pre>
+
+          <h3>Empty State</h3>
+          <p>A <code>fallback</code> prop on <code>&lt;For&gt;</code> replaces the rows while the array is empty or <code>null</code>, on both paths:</p>
+<pre><code><span class="keyword">import</span> { For } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+&lt;ul&gt;
+  &lt;For each={items} fallback={&lt;li&gt;No items yet.&lt;/li&gt;}&gt;
+    {item =&gt; &lt;li&gt;{item.name}&lt;/li&gt;}
+  &lt;/For&gt;
+&lt;/ul&gt;</code></pre>
+
+          <h3>With Reactive Updates</h3>
+<pre><code><span class="keyword">const</span> todos = <span class="function">signal</span>([]);
+
+<span class="comment">// Add a todo</span>
+todos.set(t =&gt; [...t, { id: Date.now(), text: <span class="string">'New item'</span> }]);
+
+<span class="comment">// Remove a todo</span>
+todos.set(t =&gt; t.filter(item =&gt; item.id !== targetId));
+
+<span class="comment">// The list updates automatically</span>
+&lt;For each={todos}&gt;
+  {todo =&gt; (
+    &lt;div&gt;
+      &lt;span&gt;{todo.text}&lt;/span&gt;
+      &lt;button onClick={() =&gt; removeTodo(todo.id)}&gt;Delete&lt;/button&gt;
+    &lt;/div&gt;
+  )}
+&lt;/For&gt;</code></pre>
+
+          <h3>Primitive Lists</h3>
+<pre><code><span class="keyword">const</span> tags = <span class="function">signal</span>([<span class="string">'react'</span>, <span class="string">'vue'</span>, <span class="string">'what'</span>]);
+
+&lt;For each={tags}&gt;
+  {tag =&gt; &lt;span className=<span class="string">"tag"</span>&gt;{tag}&lt;/span&gt;}
+&lt;/For&gt;</code></pre>
+
+          <h3>Keyed Lists</h3>
+<pre><code><span class="comment">// Compiled path only. The key goes on &lt;For&gt; itself, and the</span>
+<span class="comment">// render function then receives an accessor, not the raw item.</span>
+&lt;For each={todos} key={todo =&gt; todo.id}&gt;
+  {todo =&gt; &lt;li&gt;{() =&gt; todo().text}&lt;/li&gt;}
+&lt;/For&gt;</code></pre>
+
+          <h2 id="auto-keys">Keys</h2>
+          <p>A <code>key</code> prop on the element the render function returns does nothing. The runtime render path never reads <code>vnode.key</code>, and the compiler strips <code>key</code> from an element it lowers into a template. Only two spellings actually key a list, and both require the compiler:</p>
+          <ul>
+            <li><code>{() =&gt; items().map(item =&gt; &lt;li key={item.id}&gt;…&lt;/li&gt;)}</code>, which the compiler auto-lowers to a keyed <code>mapArray</code> in raw mode (the render function keeps the raw item). This is the recommended form, and a dev build prints a compiler advisory pointing at it for any file that uses a <code>&lt;For&gt;</code>.</li>
+            <li><code>&lt;For each={items} key={item =&gt; item.id}&gt;</code>, which keys in accessor mode: the item arrives as a signal getter, so an item that is replaced but keeps its key updates in place instead of recreating its DOM.</li>
+          </ul>
+          <p>Without the compiler there is no keyed reconciliation at all. Every row is disposed and rebuilt on every list change, so focus is lost, an open <code>&lt;details&gt;</code> closes, and CSS transitions restart. This is tracked for 0.13.7.</p>
+
+          <h2 id="how-it-works">How It Works</h2>
+          <p>There are two paths, and they are not identical.</p>
+          <p><strong>Uncompiled</strong> (plain <code>h()</code> or the automatic JSX runtime): <code>For</code> runs as an ordinary component and returns a reactive thunk. On each run it reads <code>each</code>, returns <code>fallback</code> if the list is empty or null, and otherwise maps every item through the render function with the raw item and its index. There is no reconciliation: the whole region is rebuilt.</p>
+          <p><strong>Compiled</strong>: the babel plugin erases the <code>&lt;For&gt;</code> tag and emits <code>mapArray(each, renderFn, { key })</code>, an inserter that diffs the list in place. With a <code>key</code> it identifies rows by key; without one it identifies them by item reference, so a replaced object is a new row. Either way it skips the common prefix and suffix and then positions the remainder with a Longest Increasing Subsequence pass, moving only the rows that actually have to move.</p>
+          <p>A <code>fallback</code> adds a memoised emptiness test alongside that same inserter rather than wrapping it, so the list is still built once and rows are still reconciled across an empty-and-refill cycle.</p>
+
+          <h2 id="notes">Notes</h2>
+          <ul>
+            <li>The <code>children</code> of <code>&lt;For&gt;</code> must be a single render function, not JSX elements. The runtime <code>For</code> warns and renders the fallback; the compiler warns at build time and falls back to <code>h()</code>, which puts a literal <code>&lt;for&gt;</code> element in the page.</li>
+            <li>Do not derive anything user-visible from <code>index</code>. It is a snapshot taken when the row was created, so a row number computed from it goes stale as soon as anything is inserted above it.</li>
+            <li>A reactive <code>.map()</code> with a <code>key</code> prop is the default What idiom for lists. Reach for <code>&lt;For&gt;</code> when you want the signal-wrapped item accessors that keyed mode provides.</li>
+            <li><code>&lt;For&gt;</code> does render on the server as of 0.13.7, and uncompiled its rows are reused on hydration: the row nodes on screen are the ones the server sent, and a <code>fallback</code> standing in for an empty list is reused too. Compiled, the tag is gone by then (it lowers to a list inserter), and that inserter builds its own rows rather than claiming the server's, so every row is discarded and rebuilt. This is <em>not</em> a <code>&lt;For&gt;</code>-only caveat: the recommended <code>.map()</code> with a <code>key</code> prop lowers to the same inserter and pays the same cost, keyed or not. What you lose is only the reuse. The rows come out with the right count, the right order and the right text, nothing warns (there is no hydration mismatch to report), and the markup around the list is still claimed normally, so the cost is confined to the rows themselves. Reusing them needs list boundary markers in the server HTML, tracked for 0.13.7.</li>
+          </ul>
+
+          <div class="page-nav">
+            <a href="./Show.html">
+              <span class="label">Previous</span>
+              <span class="title">&lt;Show&gt;</span>
+            </a>
+            <div></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

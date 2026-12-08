@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tutorial: Adding State · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.15.1</span></a>
+      <div class="nav-links">
+        <a href="../learn/">Learn</a>
+        <a href="../reference/">Reference</a>
+        <a href="./" class="active">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Tutorial</div>
+        <ul class="sidebar-links">
+          <li><a href="./">Overview</a></li>
+          <li><a href="./setup.html">Setup</a></li>
+          <li><a href="./the-board.html">Building the Board</a></li>
+          <li><a href="./state.html" class="active">Adding State</a></li>
+          <li><a href="./taking-turns.html">Taking Turns</a></li>
+          <li><a href="./winner.html">Declaring a Winner</a></li>
+          <li><a href="./time-travel.html">Adding Time Travel</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>Adding State</h1>
+          <p class="subtitle">Use signals to track the game state and make squares interactive.</p>
+
+          <h2 id="intro-signals">Introducing Signals</h2>
+          <p>Right now our squares don't remember anything. We need <strong>state</strong>: data that changes over time and updates the UI.</p>
+
+          <p>In What Framework, we use <strong>signals</strong> for state. A signal is a container for a value that can change. When the value changes, any part of the UI that uses it updates automatically.</p>
+
+<pre><code><span class="keyword">import</span> { signal } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">function</span> <span class="function">Counter</span>() {
+  <span class="comment">// Create a signal with initial value</span>
+  <span class="keyword">const</span> count = <span class="function">signal</span>(<span class="number">0</span>);
+
+  <span class="keyword">return</span> (
+    &lt;div&gt;
+      &lt;p&gt;Count: {count()}&lt;/p&gt;
+      <span class="comment">{/* Update signals in event handlers */}</span>
+      &lt;button onClick={() =&gt; count.set(count() + <span class="number">1</span>)}&gt;+1&lt;/button&gt;
+      &lt;button onClick={() =&gt; count.set(<span class="number">0</span>)}&gt;Reset&lt;/button&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+          <p><code>signal(0)</code> creates the signal. <code>count()</code> reads it. <code>count.set(value)</code> updates it, and calling the signal with an argument is the same write, so <code>count(value)</code> and <code>count(c =&gt; c + 1)</code> also work (that is the form the generated starter file uses). Updates belong in an <strong>event handler</strong> or an <strong>effect</strong>, because that is where something actually changes.</p>
+
+          <div class="callout callout-warning">
+            <p class="callout-title">Components run once</p>
+            <p>A What component body runs <strong>exactly once</strong>. There is no re-render, so a <code>.set()</code> sitting in the body is just a one-time assignment that happens before the first paint: harmless, but pointless. Give <code>signal()</code> the value you wanted instead.</p>
+<pre><code><span class="comment">// Pointless: the body runs once, so just start at 1</span>
+<span class="keyword">function</span> <span class="function">Odd</span>() {
+  <span class="keyword">const</span> count = <span class="function">signal</span>(<span class="number">0</span>);
+  count.set(<span class="number">1</span>);
+  <span class="keyword">return</span> &lt;p&gt;{count()}&lt;/p&gt;;
+}
+
+<span class="comment">// Better: update in response to events</span>
+<span class="keyword">function</span> <span class="function">Works</span>() {
+  <span class="keyword">const</span> count = <span class="function">signal</span>(<span class="number">0</span>);
+  <span class="keyword">return</span> &lt;button onClick={() =&gt; count.set(<span class="number">1</span>)}&gt;Set&lt;/button&gt;;
+}</code></pre>
+            <p>The write that really does bite is one inside a <code>computed()</code>. That function re-runs whenever its dependencies change, so a write in there can feed itself. In development What reports <code>ERR_SIGNAL_WRITE_IN_COMPUTED</code> when it sees one.</p>
+          </div>
+
+          <h2 id="board-state">Adding State to the Board</h2>
+          <p>Let's create a signal to hold the state of all 9 squares:</p>
+
+          <div class="code-header">src/main.jsx</div>
+<pre><code><span class="keyword">import</span> <span class="string">'./styles.css'</span>;
+<span class="keyword">import</span> { mount, signal } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">function</span> <span class="function">Square</span>({ value, onClick }) {
+  <span class="keyword">return</span> (
+    &lt;button className=<span class="string">"square"</span> onClick={onClick}&gt;
+      {value}
+    &lt;/button&gt;
+  );
+}
+
+<span class="keyword">function</span> <span class="function">Board</span>() {
+  <span class="comment">// Array of 9 squares, each null (empty) initially</span>
+  <span class="keyword">const</span> squares = <span class="function">signal</span>(Array(<span class="number">9</span>).fill(<span class="keyword">null</span>));
+
+  <span class="keyword">function</span> <span class="function">handleClick</span>(i) {
+    <span class="comment">// Create a copy of the squares array</span>
+    <span class="keyword">const</span> next = [...squares()];
+    <span class="comment">// Mark this square as "X"</span>
+    next[i] = <span class="string">'X'</span>;
+    <span class="comment">// Update the signal</span>
+    squares.set(next);
+  }
+
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"board"</span>&gt;
+      {<span class="function">() =&gt;</span> squares().map((value, i) =&gt; (
+        &lt;Square
+          key={i}
+          value={value}
+          onClick={() =&gt; handleClick(i)}
+        /&gt;
+      ))}
+    &lt;/div&gt;
+  );
+}
+
+<span class="keyword">function</span> <span class="function">Game</span>() {
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"game"</span>&gt;
+      &lt;h1&gt;Tic-Tac-Toe&lt;/h1&gt;
+      &lt;Board /&gt;
+    &lt;/div&gt;
+  );
+}
+
+mount(&lt;<span class="function">Game</span> /&gt;, <span class="string">'#app'</span>);</code></pre>
+
+          <p>Try clicking squares now. Each one you click shows an "X"!</p>
+
+          <h2 id="reactive-rendering">Understanding Reactive Rendering</h2>
+          <p>Notice this line in the Board:</p>
+
+<pre><code>&lt;div className=<span class="string">"board"</span>&gt;
+  {<span class="function">() =&gt;</span> squares().map((value, i) =&gt; (
+    &lt;Square key={i} value={value} onClick={() =&gt; handleClick(i)} /&gt;
+  ))}
+&lt;/div&gt;</code></pre>
+
+          <p>The arrow function <code>() =></code> is important. It tells What to:</p>
+          <ol>
+            <li>Track that this part of the UI depends on <code>squares</code></li>
+            <li>Re-run this function whenever <code>squares</code> changes</li>
+            <li>Update only this part of the DOM</li>
+          </ol>
+
+          <div class="callout callout-warning">
+            <p class="callout-title">Common Mistake</p>
+            <p>Writing <code>{squares().map(...)}</code> without the arrow still works <em>here</em>, because the What compiler wraps any JSX expression that reads a signal for you. It does not work in code the compiler never sees, such as hand-written <code>h()</code> calls in a buildless app, where an unwrapped read is evaluated once and never updates again. Writing the arrow yourself keeps the binding reactive either way.</p>
+          </div>
+
+          <h2 id="immutability">Why Copy the Array?</h2>
+          <p>In <code>handleClick</code>, we create a copy of the array instead of modifying it directly:</p>
+
+<pre><code><span class="comment">// Good - create a copy</span>
+<span class="keyword">const</span> next = [...squares()];
+next[i] = <span class="string">'X'</span>;
+squares.set(next);</code></pre>
+
+          <p>Changing the array the signal already holds does not work:</p>
+
+<pre><code><span class="comment">// Mutating in place: What won't detect this change</span>
+<span class="keyword">const</span> current = squares();
+current[i] = <span class="string">'X'</span>;</code></pre>
+
+          <p>This is called <strong>immutability</strong>. When you create a new array, What knows something changed. If you mutate the existing array, it looks like the same object and What won't update the UI.</p>
+
+          <h2 id="checkpoint">Checkpoint</h2>
+          <p>Test your game:</p>
+          <ul>
+            <li>Click a square, it should show "X"</li>
+            <li>Click another square, it should also show "X"</li>
+            <li>You can fill the whole board with X's</li>
+          </ul>
+
+          <p>But wait... we can only place X's, and we can overwrite squares. Let's fix that next!</p>
+
+          <div class="page-nav">
+            <a href="./the-board.html">
+              <span class="label">Previous</span>
+              <span class="title">Building the Board</span>
+            </a>
+            <a href="./taking-turns.html" class="next">
+              <span class="label">Next</span>
+              <span class="title">Taking Turns</span>
+            </a>
+          </div>
+        </div>
+
+        <aside class="toc">
+          <div class="toc-title">On This Page</div>
+          <ul class="toc-links">
+            <li><a href="#intro-signals">Introducing Signals</a></li>
+            <li><a href="#board-state">Adding State to the Board</a></li>
+            <li><a href="#reactive-rendering">Understanding Reactive Rendering</a></li>
+            <li><a href="#immutability">Why Copy the Array?</a></li>
+            <li><a href="#checkpoint">Checkpoint</a></li>
+          </ul>
+        </aside>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

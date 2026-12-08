@@ -209,7 +209,7 @@
   <div class="container">
     <h1>Performance Benchmarks</h1>
     <p class="subtitle">Source-level What benchmarks on Node.js v26.12.0, development mode.</p>
-    <p class="last-updated">Last updated <time datetime="2026-12-08T20:17:06.545Z">December 8, 2026</time> · v0.15.1 · <code>c2a3fcb8</code></p>
+    <p class="last-updated">Last updated <time datetime="2026-12-08T20:37:17.708Z">December 8, 2026</time> · v0.16.0 · <code>742a56b8</code></p>
 
     <!-- Signals -->
     <div class="benchmark-section">
@@ -225,7 +225,7 @@
         <tbody>
           <tr>
             <td>Signal create</td>
-            <td class="value">4.1M iterations/sec</td>
+            <td class="value">4.8M iterations/sec</td>
             <td class="value">0.2µs</td>
           </tr>
           <tr>
@@ -236,7 +236,7 @@
           <tr>
             <td>Create a signal and write it 100 times (no subscribers)</td>
             <td class="value">1.1M iterations/sec</td>
-            <td class="value">0.9µs</td>
+            <td class="value">1.0µs</td>
           </tr>
           <tr>
             <td>Create a signal and one effect, then write 100 times</td>
@@ -245,13 +245,13 @@
           </tr>
           <tr>
             <td>Create a signal and ten effects, then write 100 times</td>
-            <td class="value">278K iterations/sec</td>
-            <td class="value">0.0036ms</td>
+            <td class="value">300K iterations/sec</td>
+            <td class="value">0.0033ms</td>
           </tr>
           <tr>
             <td>Create a signal and peek 100 times</td>
-            <td class="value">1.3M iterations/sec</td>
-            <td class="value">0.8µs</td>
+            <td class="value">1.8M iterations/sec</td>
+            <td class="value">0.5µs</td>
           </tr>
         </tbody>
       </table>
@@ -272,18 +272,18 @@
         <tbody>
           <tr>
             <td>Computed create + read</td>
-            <td class="value">2.2M iterations/sec</td>
-            <td class="value">0.5µs</td>
+            <td class="value">1.4M iterations/sec</td>
+            <td class="value">0.7µs</td>
           </tr>
           <tr>
             <td>Computed chain (depth 5)</td>
-            <td class="value">429K iterations/sec</td>
-            <td class="value">0.0023ms</td>
+            <td class="value">525K iterations/sec</td>
+            <td class="value">0.0019ms</td>
           </tr>
           <tr>
             <td>Computed diamond dependency</td>
-            <td class="value">666K iterations/sec</td>
-            <td class="value">0.0015ms</td>
+            <td class="value">717K iterations/sec</td>
+            <td class="value">0.0014ms</td>
           </tr>
         </tbody>
       </table>
@@ -303,13 +303,13 @@
         <tbody>
           <tr>
             <td>Effect create + dispose</td>
-            <td class="value">3.0M iterations/sec</td>
-            <td class="value">0.3µs</td>
+            <td class="value">2.7M iterations/sec</td>
+            <td class="value">0.4µs</td>
           </tr>
           <tr>
             <td>Effect with 10 signal deps</td>
-            <td class="value">311K iterations/sec</td>
-            <td class="value">0.0032ms</td>
+            <td class="value">449K iterations/sec</td>
+            <td class="value">0.0022ms</td>
           </tr>
         </tbody>
       </table>
@@ -329,13 +329,13 @@
         <tbody>
           <tr>
             <td>Batch 100 writes, 1 effect</td>
-            <td class="value">395K iterations/sec</td>
-            <td class="value">0.0025ms</td>
+            <td class="value">659K iterations/sec</td>
+            <td class="value">0.0015ms</td>
           </tr>
           <tr>
             <td>Batch 10 signals, 10 writes each</td>
-            <td class="value">164K iterations/sec</td>
-            <td class="value">0.0061ms</td>
+            <td class="value">89K iterations/sec</td>
+            <td class="value">0.0113ms</td>
           </tr>
         </tbody>
       </table>
@@ -355,22 +355,22 @@
         <tbody>
           <tr>
             <td>Create one element VNode</td>
-            <td class="value">18.8M iterations/sec</td>
-            <td class="value">0.1µs</td>
+            <td class="value">6.5M iterations/sec</td>
+            <td class="value">0.2µs</td>
           </tr>
           <tr>
             <td>Nested (3 levels)</td>
-            <td class="value">7.5M iterations/sec</td>
+            <td class="value">8.7M iterations/sec</td>
             <td class="value">0.1µs</td>
           </tr>
           <tr>
             <td>List of 100 items</td>
-            <td class="value">151K iterations/sec</td>
-            <td class="value">0.0066ms</td>
+            <td class="value">164K iterations/sec</td>
+            <td class="value">0.0061ms</td>
           </tr>
           <tr>
             <td>Create a VNode with a component tag</td>
-            <td class="value">20.4M iterations/sec</td>
+            <td class="value">20.2M iterations/sec</td>
             <td class="value">0.0µs</td>
           </tr>
         </tbody>
@@ -391,13 +391,13 @@
         <tbody>
           <tr>
             <td>SSR simple element</td>
-            <td class="value">754K iterations/sec</td>
-            <td class="value">0.0013ms</td>
+            <td class="value">842K iterations/sec</td>
+            <td class="value">0.0012ms</td>
           </tr>
           <tr>
             <td>SSR nested tree</td>
-            <td class="value">509K iterations/sec</td>
-            <td class="value">0.0020ms</td>
+            <td class="value">574K iterations/sec</td>
+            <td class="value">0.0017ms</td>
           </tr>
           <tr>
             <td>SSR list of 100 items</td>
@@ -406,8 +406,8 @@
           </tr>
           <tr>
             <td>SSR component tree (50 items)</td>
-            <td class="value">68K iterations/sec</td>
-            <td class="value">0.0148ms</td>
+            <td class="value">78K iterations/sec</td>
+            <td class="value">0.0129ms</td>
           </tr>
         </tbody>
       </table>
@@ -446,7 +446,7 @@
   </div>
 
   <footer>
-    <a href="https://whatfw.com">What Framework</a> v0.15.1 — <a href="https://react.whatfw.com">React Compat</a> — <a href="https://www.npmjs.com/package/what-framework">npm</a> — <a href="https://github.com/CelsianJs/what-framework">GitHub</a>
+    <a href="https://whatfw.com">What Framework</a> v0.16.0 — <a href="https://react.whatfw.com">React Compat</a> — <a href="https://www.npmjs.com/package/what-framework">npm</a> — <a href="https://github.com/CelsianJs/what-framework">GitHub</a>
   </footer>
 </body>
 </html>
