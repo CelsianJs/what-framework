@@ -5,7 +5,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { h, Head } from 'what-core';
-import { renderToString, renderToStringWithHead } from '../src/index.js';
+import { renderToString, renderToStringWithHead, renderDocument, renderDocumentStream } from '../src/index.js';
 
 describe('SSR head collection', () => {
   it('collects <title> from a Head component', () => {
@@ -77,5 +77,97 @@ describe('SSR head collection', () => {
     const b = renderToStringWithHead(h(() => h('div', {}, 'no head')));
     assert.match(a.head, /<title>A<\/title>/);
     assert.doesNotMatch(b.head, /<title>/, 'second render must start with a fresh sink');
+  });
+});
+
+describe('document viewport meta configuration', () => {
+  const countViewport = (html) => (html.match(/<meta\b[^>]*\bname\s*=\s*["']?viewport["']?/gi) || []).length;
+
+  it('emits the default viewport meta tag when omitted', async () => {
+    const html = await renderDocument({ default: () => h('main', {}, 'hi') });
+    assert.equal(countViewport(html), 1);
+    assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+  });
+
+  it('uses custom options.viewport string and escapes it safely', async () => {
+    const html = await renderDocument(
+      { default: () => h('main', {}, 'hi') },
+      {},
+      { viewport: 'width=device-width, initial-scale=1, viewport-fit=cover' },
+    );
+    assert.equal(countViewport(html), 1);
+    assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">/);
+
+    const escaped = await renderDocument(
+      { default: () => h('main', {}, 'hi') },
+      {},
+      { viewport: 'width=device-width"><script>alert(1)</script>' },
+    );
+    assert.doesNotMatch(escaped, /<script>alert\(1\)<\/script>/);
+  });
+
+  it('omits the default viewport meta tag when options.viewport is false', async () => {
+    const html = await renderDocument(
+      { default: () => h('main', {}, 'hi') },
+      {},
+      { viewport: false },
+    );
+    assert.equal(countViewport(html), 0);
+  });
+
+  it('suppresses the default viewport meta when <Head> provides one (no duplicates)', async () => {
+    function PageWithMetaProp() {
+      return h('div', {},
+        h(Head, { meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' }] }),
+        h('p', {}, 'ok'),
+      );
+    }
+    const html = await renderDocument({ default: PageWithMetaProp });
+    assert.equal(countViewport(html), 1, 'must emit exactly one viewport meta tag');
+    assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">/);
+
+    function PageWithMetaChild() {
+      return h('div', {},
+        h(Head, {}, h('meta', { name: 'viewport', content: 'width=1024' })),
+        h('p', {}, 'ok'),
+      );
+    }
+    const htmlChild = await renderDocument(
+      { default: PageWithMetaChild },
+      {},
+      { viewport: 'width=device-width, initial-scale=1' },
+    );
+    assert.equal(countViewport(htmlChild), 1, '<Head> viewport must replace options.viewport without duplicating');
+    assert.match(htmlChild, /<meta name="viewport" content="width=1024">/);
+  });
+
+  it('suppresses the default viewport meta when options.head already includes one (case-insensitive)', async () => {
+    const html = await renderDocument(
+      { default: () => h('main', {}, 'hi') },
+      {},
+      { head: "<meta NAME='viewport' content='width=device-width, initial-scale=2'>" },
+    );
+    assert.equal(countViewport(html), 1);
+    assert.match(html, /content='width=device-width, initial-scale=2'/);
+
+    // Non-viewport meta with similar prefix must NOT suppress the default viewport
+    const nonMatch = await renderDocument(
+      { default: () => h('main', {}, 'hi') },
+      {},
+      { head: '<meta name="viewport-custom" content="1">' },
+    );
+    assert.match(nonMatch, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+  });
+
+  it('applies the same viewport handling in renderDocumentStream', async () => {
+    const stream = await renderDocumentStream(
+      { default: () => h('main', {}, h(Head, { meta: [{ name: 'viewport', content: 'width=device-width, viewport-fit=cover' }] }), 'hi') },
+      {},
+      { viewport: 'width=device-width, initial-scale=1' },
+    );
+    let html = '';
+    for await (const chunk of stream) html += chunk;
+    assert.equal(countViewport(html), 1);
+    assert.match(html, /viewport-fit=cover/);
   });
 });

@@ -699,8 +699,11 @@ function wrapHtmlDocument({ body, head, payload, options = {} }) {
 }
 
 /**
- * @typedef {{ lang?: string, clientEntry?: string, csrfToken?: string, head?: string, bodyClass?: string, nonce?: string }} DocumentOptions
+ * @typedef {{ lang?: string, clientEntry?: string, csrfToken?: string, head?: string, bodyClass?: string, nonce?: string, viewport?: string | false }} DocumentOptions
  */
+
+const DEFAULT_VIEWPORT = 'width=device-width, initial-scale=1';
+const VIEWPORT_META_RE = /<meta\b[^>]*[\s/]name\s*=\s*(?:"viewport"|'viewport'|viewport(?=[\s/>]))/i;
 
 /** @param {string} head @param {DocumentOptions} options */
 function documentOpen(head, options) {
@@ -710,10 +713,14 @@ function documentOpen(head, options) {
   // the client action() wrapper and plain <form> posts read it from.
   const csrfHead = options.csrfToken ? csrfMetaTag(options.csrfToken) : '';
   const extraHead = csrfHead + (options.head || '');
+  const hasCustomViewport = VIEWPORT_META_RE.test(head || '') || VIEWPORT_META_RE.test(options.head || '');
+  const viewportTag = hasCustomViewport || options.viewport === false
+    ? ''
+    : `<meta name="viewport" content="${escapeHtml(options.viewport ?? DEFAULT_VIEWPORT)}">`;
   const bodyClass = options.bodyClass ? ` class="${escapeHtml(options.bodyClass)}"` : '';
   return (
     `<!DOCTYPE html><html lang="${escapeHtml(lang)}"><head>` +
-    `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `<meta charset="utf-8">${viewportTag}` +
     `${head || ''}${extraHead}</head><body${bodyClass}>`
   );
 }
@@ -785,6 +792,7 @@ export function generateStaticPage(page, data = {}) {
 }
 
 function wrapDocument({ title, meta, body, islands, scripts, styles, mode }) {
+  const hasCustomViewport = Object.keys(meta).some((name) => name.toLowerCase() === 'viewport');
   const metaTags = Object.entries(meta)
     .map(([name, content]) => `<meta name="${escapeHtml(name)}" content="${escapeHtml(content)}">`)
     .join('\n    ');
@@ -806,11 +814,12 @@ function wrapDocument({ title, meta, body, islands, scripts, styles, mode }) {
   const clientScript = mode === 'client' ? `
     <script type="module" src="/@what/client.js"></script>` : '';
 
+  const defaultViewport = hasCustomViewport ? '' : '\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">';
+
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="UTF-8">${defaultViewport}
     ${metaTags}
     <title>${escapeHtml(title)}</title>
     ${styleTags}

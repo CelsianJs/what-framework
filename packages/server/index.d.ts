@@ -357,15 +357,18 @@ export function renderToStringAsync(
   response: RenderResponse;
 }>;
 
-// The six keys wrapHtmlDocument reads. `bodyAttrs`, `scripts` and `styles`
-// were declared here and read by nothing: `styles: ['/app.css']` typechecked,
-// shipped, and produced a page with no stylesheet and no error. (PageConfig's
-// scripts/styles are real; these were not.)
+// Keys wrapHtmlDocument / documentOpen read.
 export interface DocumentOptions {
   /** <html lang>, default 'en'. */
   lang?: string;
   /** Raw markup appended to <head>. */
   head?: string;
+  /**
+   * `<meta name="viewport">` content attribute (default `'width=device-width, initial-scale=1'`).
+   * Pass `false` to omit the default viewport meta tag. Suppressed automatically
+   * when `<Head>` or `options.head` already renders a `<meta name="viewport">` tag.
+   */
+  viewport?: string | false;
   /** class attribute for <body>. */
   bodyClass?: string;
   /** Module script src for the hydration entry. */
