@@ -37,6 +37,12 @@
       "import": "./src/server.js",
       "default": "./src/server.js"
     },
+    "./islands-lite": {
+      "types": "./islands-lite.d.ts",
+      "production": "./dist/islands-lite.min.js",
+      "import": "./src/islands-lite.js",
+      "default": "./src/islands-lite.js"
+    },
     "./actions": {
       "types": "./actions.d.ts",
       "production": "./dist/actions.min.js",
@@ -119,6 +125,7 @@
     "data.d.ts",
     "router.d.ts",
     "server.d.ts",
+    "islands-lite.d.ts",
     "actions.d.ts",
     "ssr-runtime.d.ts",
     "testing.d.ts",

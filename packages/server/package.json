@@ -29,6 +29,15 @@
       "import": "./src/islands.js",
       "default": "./src/islands.js"
     },
+    "./islands-lite": {
+      "types": "./islands-lite.d.ts",
+      "development": "./src/islands-lite.js",
+      "production": "./dist/islands-lite.min.js",
+      "node": "./src/islands-lite.js",
+      "module": "./dist/islands-lite.js",
+      "import": "./src/islands-lite.js",
+      "default": "./src/islands-lite.js"
+    },
     "./ssr-runtime": {
       "types": "./ssr-runtime.d.ts",
       "development": "./src/ssr-runtime.js",
@@ -63,6 +72,7 @@
     "index.d.ts",
     "node.d.ts",
     "islands.d.ts",
+    "islands-lite.d.ts",
     "actions.d.ts",
     "form.d.ts",
     "ssr-runtime.d.ts"

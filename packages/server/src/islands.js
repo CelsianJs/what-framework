@@ -317,28 +317,36 @@ export function Island({
   class: className,
   className: reactClassName,
   style,
+  clientOnly = false,
+  lite = false,
 }) {
   const tag = resolveIslandTag(as);
   const entry = islandRegistry.get(name);
   const resolvedMode = mode || entry?.mode || 'idle';
   const resolvedPriority = priority ?? entry?.priority ?? 0;
   const resolvedStores = stores || entry?.stores || [];
-  const ownerPath = getServerContext() ? _currentOwnerPath() : undefined;
+  const isLite = Boolean(lite || clientOnly || resolvedMode === 'light');
+  const ownerPath = !isLite && getServerContext() ? _currentOwnerPath() : undefined;
   const rowPath = ownerPath !== undefined ? _currentRowPath(_renderSalt()) : null;
 
-  // Server: render the host element with data attributes for hydration
+  // Server: render the host element with data attributes for hydration or lite mount
   const { json, vnodes } = serializeIslandProps(props);
   /** @type {Record<string, any>} */
   const markerProps = {
     'data-island': name,
     'data-island-mode': resolvedMode,
     'data-island-props': json,
-    'data-island-priority': resolvedPriority,
-    'data-island-stores': JSON.stringify(resolvedStores),
   };
-  if (vnodes.length > 0) markerProps['data-island-vnodes'] = JSON.stringify(vnodes);
-  if (ownerPath !== undefined) markerProps['data-what-owner'] = ownerPath;
-  if (rowPath !== null) markerProps['data-what-row'] = rowPath;
+  if (isLite) {
+    markerProps['data-island-lite'] = 'true';
+    if (resolvedPriority !== 0) markerProps['data-island-priority'] = resolvedPriority;
+  } else {
+    markerProps['data-island-priority'] = resolvedPriority;
+    markerProps['data-island-stores'] = JSON.stringify(resolvedStores);
+    if (vnodes.length > 0) markerProps['data-island-vnodes'] = JSON.stringify(vnodes);
+    if (ownerPath !== undefined) markerProps['data-what-owner'] = ownerPath;
+    if (rowPath !== null) markerProps['data-what-row'] = rowPath;
+  }
   const resolvedClass = className ?? reactClassName;
   if (resolvedClass !== undefined && resolvedClass !== null && resolvedClass !== false) {
     markerProps.class = resolvedClass;
@@ -415,6 +423,10 @@ export function hydrateIslands(options) {
     // component reference and schedule their own hydration, so they are not in
     // the registry and must not be claimed here.
     if (el.dataset.islandSelf) continue;
+
+    // Client-only light islands (`what-server/islands-lite`) manage their own
+    // lifecycle and must not be claimed by the full hydration runtime.
+    if (el.hasAttribute('data-island-lite') || el.dataset.islandMode === 'light') continue;
 
     // Skip if already hydrated or scheduled (keeps repeated hydrateIslands()
     // calls idempotent and avoids touching islands hydrated by another runtime).

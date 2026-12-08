@@ -8,7 +8,7 @@ export type IslandModuleLoader = () => Promise<{ default?: Component<any> } | Co
 
 export interface IslandOptions {
   /** Hydration mode */
-  mode?: 'static' | 'idle' | 'visible' | 'load' | 'media' | 'action';
+  mode?: 'static' | 'idle' | 'visible' | 'load' | 'media' | 'action' | 'light';
   /** Media query for 'media' mode */
   media?: string;
   /** Priority (higher = hydrate first) */
@@ -38,6 +38,10 @@ export interface IslandProps {
   className?: string;
   /** Inline CSS string or style object applied to the island host element. */
   style?: string | Record<string, string | number | undefined>;
+  /** Mark this island as client-only for `what-server/islands-lite` (skipped by `hydrateIslands()`). */
+  clientOnly?: boolean;
+  /** Alias for `clientOnly` (marks host with `data-island-lite="true"`). */
+  lite?: boolean;
   children?: VNodeChild;
 }
 

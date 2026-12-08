@@ -500,6 +500,12 @@ try {
   writeFileSync(join(consumerDir, 'consumer.ts'), `
     import { Router, type RouteConfig } from 'what-router';
     import { renderToString, type IslandStore } from 'what-server';
+    import { registerLightIsland, mountLightIslands, onMount as onServerLightMount } from 'what-server/islands-lite';
+    import { mountLightIslands as mountFrameworkLightIslands, onLightMount } from 'what-framework/islands-lite';
+    registerLightIsland('canvas', () => (el) => { onServerLightMount(() => () => {}); onLightMount(() => () => {}); void el; }, { mode: 'visible' });
+    const disposeLite: () => void = mountLightIslands();
+    const disposeFwLite: () => void = mountFrameworkLightIslands();
+    void [disposeLite, disposeFwLite];
     // Node-only entry points live behind the package's \`node\` export condition.
     // Importing one here is the check that the condition's declarations are both
     // published AND reachable: export conditions resolve first-match, so a
