@@ -126,3 +126,28 @@ test('warm asks once per window, and never throws', async () => {
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(calls.length, 4);
 });
+
+test('resolveSearchScope isolates archived versions from latest Headband and /search-index.json', () => {
+  const { resolveSearchScope } = load();
+  const docWith = (metas) => ({
+    querySelector: (sel) => {
+      const m = sel.match(/meta\[name="([^"]+)"\]/);
+      return m && metas[m[1]] ? { getAttribute: () => metas[m[1]] } : null;
+    },
+  });
+
+  const latest = JSON.parse(JSON.stringify(resolveSearchScope(
+    docWith({ 'what-search-index': '/search-index.json', 'what-docs-version': '0.15', 'what-docs-status': 'latest' }),
+    { pathname: '/docs/learn/signals' },
+  )));
+  assert.deepEqual(latest, { indexUrl: '/search-index.json', version: '0.15', status: 'latest', useHeadband: true });
+
+  const archived = JSON.parse(JSON.stringify(resolveSearchScope(
+    docWith({ 'what-search-index': '/v/0.14/search-index.json', 'what-docs-version': '0.14', 'what-docs-status': 'archived' }),
+    { pathname: '/v/0.14/learn/signals' },
+  )));
+  assert.deepEqual(archived, { indexUrl: '/v/0.14/search-index.json', version: '0.14', status: 'archived', useHeadband: false });
+
+  const pathFallback = JSON.parse(JSON.stringify(resolveSearchScope(docWith({}), { pathname: '/v/0.14/reference/signal' })));
+  assert.deepEqual(pathFallback, { indexUrl: '/v/0.14/search-index.json', version: '0.14', status: '', useHeadband: false });
+});

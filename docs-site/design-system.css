@@ -146,6 +146,158 @@ code {
 [data-theme="light"] .theme-toggle .icon-sun { display: block; }
 [data-theme="light"] .theme-toggle .icon-moon { display: none; }
 
+/* --- Brand & Version Switcher --- */
+.nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.version-switcher {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.version-switcher summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 3px 7px;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: background-color 0.15s;
+}
+
+.version-switcher summary::-webkit-details-marker {
+  display: none;
+}
+
+.version-switcher summary:hover,
+.version-switcher[open] summary {
+  background: var(--accent-hover);
+}
+
+.version-switcher summary:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.version-switcher.is-archived summary {
+  background: var(--accent-orange);
+}
+
+.version-switcher-caret {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}
+
+.version-switcher[open] .version-switcher-caret {
+  transform: rotate(180deg);
+}
+
+.version-switcher-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 184px;
+  padding: 6px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-lg);
+  list-style: none;
+  z-index: 250;
+}
+
+.version-switcher-menu li {
+  margin: 0;
+}
+
+.version-switcher-menu a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.version-switcher-menu a:hover,
+.version-switcher-menu a:focus-visible {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.version-switcher-menu a[aria-current="true"] {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.version-switcher-tag {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.version-switcher-tag.archived {
+  background: var(--accent-orange-dim);
+  color: var(--accent-orange);
+}
+
+/* --- Outdated Version Banner --- */
+.version-banner {
+  position: fixed;
+  top: var(--header-height, 64px);
+  left: 0;
+  right: 0;
+  min-height: var(--banner-height, 40px);
+  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--accent-orange);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  z-index: 95;
+}
+
+.version-banner a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.version-banner a:hover {
+  color: var(--accent-hover);
+}
+
 /* --- Pill Badge --- */
 .pill {
   display: inline-block;

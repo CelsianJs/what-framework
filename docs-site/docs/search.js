@@ -230,19 +230,39 @@
     return { enabled: enabled, search: search, warm: warm, results: results, marked: marked };
   }
 
+  function resolveSearchScope(doc, loc) {
+    var indexMeta = doc && doc.querySelector ? doc.querySelector('meta[name="what-search-index"]') : null;
+    var versionMeta = doc && doc.querySelector ? doc.querySelector('meta[name="what-docs-version"]') : null;
+    var statusMeta = doc && doc.querySelector ? doc.querySelector('meta[name="what-docs-status"]') : null;
+    var explicitIndex = indexMeta ? String(indexMeta.getAttribute('content') || '').trim() : '';
+    var pathname = loc && typeof loc.pathname === 'string' ? loc.pathname : '';
+    var pathMatch = pathname.match(/^\/v\/(\d+\.\d+)(?:\/|$)/);
+    var version = (versionMeta && String(versionMeta.getAttribute('content') || '').trim()) || (pathMatch ? pathMatch[1] : '');
+    var status = (statusMeta && String(statusMeta.getAttribute('content') || '').trim()) || '';
+    var indexUrl = explicitIndex || (pathMatch ? '/v/' + pathMatch[1] + '/search-index.json' : '/search-index.json');
+    var scopedToVersion = indexUrl !== '/search-index.json' || status === 'archived';
+    return {
+      indexUrl: indexUrl,
+      version: version,
+      status: status,
+      useHeadband: !scopedToVersion,
+    };
+  }
+
   if (typeof document === 'undefined') {
-    // Node (tests): expose the Headband part only.
-    root.__whatDocsSearch = { createHeadband: createHeadband, config: CONFIG };
+    // Node (tests): expose the Headband and scope-resolution helpers.
+    root.__whatDocsSearch = { createHeadband: createHeadband, resolveSearchScope: resolveSearchScope, config: CONFIG };
     return;
   }
   if (root.__whatDocsSearch) return;
   root.__whatDocsSearch = true;
 
-  var headband = createHeadband(CONFIG);
+  var scope = resolveSearchScope(document, typeof location !== 'undefined' ? location : null);
+  var headband = scope.useHeadband ? createHeadband(CONFIG) : createHeadband(null);
 
-  // --- the site's own index: the fallback -------------------------------------
+  // --- the site's own index: version-scoped local search / fallback ----------
 
-  var INDEX_URL = '/search-index.json';
+  var INDEX_URL = scope.indexUrl;
   var index = null;
   var loading = null;
 
@@ -293,13 +313,16 @@
 
   function ensureModal() {
     if (dialog) return;
+    var placeholder = scope.status === 'archived' && scope.version
+      ? 'Search v' + scope.version + ' docs...'
+      : 'Search docs...';
     dialog = document.createElement('dialog');
     dialog.className = 'ws-panel';
     dialog.setAttribute('aria-label', 'Search docs');
     dialog.innerHTML =
       '<div class="ws-input-row">' +
       '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
-      '<input class="ws-input" type="search" placeholder="Search docs..." aria-label="Search docs" autocomplete="off" spellcheck="false" autofocus>' +
+      '<input class="ws-input" type="search" placeholder="' + esc(placeholder) + '" aria-label="Search docs" autocomplete="off" spellcheck="false" autofocus>' +
       '<button type="button" class="ws-close" aria-label="Close search">Close</button>' +
       '</div>' +
       '<ul class="ws-results" aria-label="Search results"></ul>';

@@ -719,6 +719,8 @@ jobs:
         run: npm run -s test:search --prefix docs-site
       - name: Build documentation site
         run: npm run -s build --prefix docs-site
+      - name: Check versioned documentation
+        run: npm run -s check:docs-versions -- --no-build
       - name: Resolve Playwright version (cache key)
         id: playwright-version
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"

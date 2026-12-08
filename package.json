@@ -73,6 +73,8 @@
     "check:error-docs": "node scripts/generate-error-docs.mjs --check",
     "docs:imports": "node scripts/generate-import-changes.mjs",
     "check:import-docs": "node scripts/generate-import-changes.mjs --check",
+    "docs:snapshot": "node scripts/docs-snapshot.mjs",
+    "check:docs-versions": "node docs-site/scripts/check-versions.mjs",
     "check:node-floor": "node scripts/check-node-floor.mjs",
     "check:cycles": "node scripts/check-cycles.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",

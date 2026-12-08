@@ -1,6 +1,7 @@
 # What Framework, full agent guide
 
-> What is a signal-based reactive web framework built for AI agents. Components run once, no re-renders, no virtual DOM. The compiler lowers JSX to fine-grained DOM operations. A live MCP server (26 tools) lets agents inspect a running app, and its `what_fix` tool returns a code, fix, and worked example for any What error code offline. This file inlines the essentials an agent needs to write, debug, and ship correct What code.
+> Release: v0.15.1 (minor line v0.15, released 2026-12-04). Archived v0.14 feed: https://whatfw.com/v/0.14/llms.txt
+> What is a signal-based reactive web framework built for AI agents. Components run once, no re-renders, no virtual DOM. The compiler lowers JSX to fine-grained DOM operations via an optional native Rust/OXC backend with transparent Babel fallback. A live MCP server (26 tools) lets agents inspect a running app, and its `what_fix` tool returns a code, fix, and worked example for any What error code offline. This file inlines the essentials an agent needs to write, debug, and ship correct What code.
 
 ---
 
@@ -73,7 +74,7 @@ export default defineConfig({ plugins: [what()] });
 
 `what-framework` holds the reactivity (`signal`, `computed`, `effect`, `batch`, `untrack`, `flushSync`, `createRoot`), async values (`refresh`, `isPending`, `startTransition`, `useTransition`, `useOptimistic`, `use`, `settled`; an async `computed()`, see docs/ASYNC.md), components and boundaries (`Show`, `For`, `Switch`, `Match`, `Suspense`, `ErrorBoundary`, `Portal`, `lazy`, `memo`; the island component is `Island` from `what-framework/server`, and a JSX `client:*` directive compiles to `_$Island` from `what-framework/render`), the hooks (`useState`, `useSignal`, `useComputed`, `useEffect`, `useMemo`, `useCallback`, `useRef`, `useReducer`, `useId`, `onMount`, `onCleanup`, `createResource`, `useLoaderData`), context (`createContext`, `useContext`; `<Ctx value>` is the provider), stores (`createStore`, `derived`), `Head`, `mount`, `hydrate` (adopts server-rendered markup; returns the unmount function) and the diagnostics read API. The hooks keep React's names and call shapes but hand you accessors; see the next section.
 
-The domain kits are subpaths: `what-framework/form` (useForm, rules, resolvers, bound inputs), `what-framework/data` (useSWR, useQuery, useFetch, the query cache), `what-framework/a11y` (focus, ARIA, announcements), `what-framework/ui` (skeletons, spinners), `what-framework/motion` (spring, tween, useTween, gestures) and `what-framework/dom` (the read/write scheduler, cls, debounce, useLocalStorage). `docs/UPGRADING.md` lists every name that moved in 0.15.
+The domain kits are subpaths: `what-framework/form` (useForm, rules, resolvers, bound inputs), `what-framework/data` (useSWR, useQuery, useFetch, the query cache), `what-framework/a11y` (focus, ARIA, announcements), `what-framework/ui` (skeletons, spinners), `what-framework/motion` (spring, tween, useTween, gestures), `what-framework/dom` (the read/write scheduler, cls, debounce, useLocalStorage), and `what-framework/islands-lite` (`registerLightIsland`, `mountLightIslands`, `onLightMount`, zero-core ~1.8 KB gzipped light island loader). `docs/UPGRADING.md` lists every name that moved in 0.15.
 
 ---
 
@@ -419,6 +420,29 @@ Notes for agents:
 
 ---
 
+## Native Rust/OXC compiler, SSR document options, and islands
+
+- **Native Rust/OXC compiler (`packages/compiler-native`):** `what-compiler/vite` uses the optional Rust/OXC backend automatically for DOM, hydratable DOM, and compiled SSR JSX/TSX lowering with V3 source maps, loading `@babel/core` lazily only when a module falls back. On the 1,121-file mixed corpus it achieves a 100% native hit rate, ~71x single-thread / ~186x batch compile throughput, and ~75-79% RSS reduction with zero-byte-diff bundle parity. Opt out with `WHAT_COMPILER_JS=1` or `what({ native: false })`.
+- **Compiled dist tiers & quality gates:** `what-devtools/panel` ships precompiled `dist/DevPanel.js` / `dist/DevPanel.min.js` tiers (plus `src/DevPanel.d.ts`), `what-react` ships built `production` (`dist/*.min.js`) and `module` (`dist/*.js`) tiers across all 14 subpaths, `what-text` surfaces `ERR_PRETEXT_NOT_INSTALLED` when `@chenglou/pretext` is missing, and all maintained packages enforce zero intra-package circular imports (`npm run check:cycles`) and strict declaration parity (`npm run hygiene:types`).
+- **SSR `DocumentOptions` and route-aware static export:** `renderDocument()` and `renderDocumentStream()` support `viewport` (`string | false`, auto-deduplicated when `<Head>` or `options.head` supplies `<meta name="viewport">`), `htmlAttrs` (merged with `lang`), and `bodyAttrs` (merged with `bodyClass`), with strict attribute-name validation and escaping. `exportStatic()` accepts `documentOptions: (ctx) => DocumentOptions` (`{ path, route, params, pageModule }`), merges route/page-level `documentOptions`, and sets `reqCtx.path` and `reqCtx.route`.
+- **Islands (`<Island>` and `what-framework/islands-lite`):** `<Island>` accepts `as` (validated safe lowercase HTML container tags), `class`/`className`, `style`, and `clientOnly`/`lite`/`mode="light"`. After hydration, `data-island` stays on the host element with `data-island-hydrated="true"` and `hydrateIslands()` is idempotent. For lightweight static-site widgets without `what-core` or `hydrate()`, use `what-framework/islands-lite` (~1.8 KB gzipped vs ~27 KB full islands, 93% smaller).
+- **ESLint islands preset:** `eslint-plugin-what` exports `configs.serverOnly` (auto-wired by `create-what --template=islands`) to turn off `what/no-prop-read-once`, `what/no-state-read-once`, and `what/no-cleanup-reads-live` on build-time/SSR-only `src/pages/**` while keeping them active on `src/islands/**`.
+
+```js
+import { registerLightIsland, mountLightIslands, onLightMount } from 'what-framework/islands-lite';
+
+registerLightIsland('CounterBadge', () => (el, props) => {
+  onLightMount(() => {
+    el.textContent = String(props.initial ?? 0);
+  });
+}, { mode: 'idle' });
+
+const dispose = mountLightIslands({ onlyLite: true });
+dispose();
+```
+
+---
+
 ## React compatibility
 
 `what-react` runs many React ecosystem libraries inside What components. It is a
@@ -435,6 +459,7 @@ npm install what-react
 
 - Repository: https://github.com/CelsianJs/what-framework
 - Docs site: https://whatfw.com/docs
+- Versioned feeds: [v0.15 (Latest)](https://whatfw.com/llms.txt), [v0.15 alias](https://whatfw.com/v/0.15/llms.txt), [v0.14 (Archived)](https://whatfw.com/v/0.14/llms.txt)
 - Agent patterns: https://github.com/CelsianJs/what-framework/blob/main/docs/AGENT-PATTERNS.md
 - MCP DevTools reference: https://github.com/CelsianJs/what-framework/blob/main/docs/MCP-DEVTOOLS.md
 - Compatibility matrix: https://github.com/CelsianJs/what-framework/blob/main/REACT-COMPAT.md
