@@ -263,7 +263,7 @@ All notable changes to What Framework will be documented in this file.
   it measures, and `npm run check:size -- --write-readme` writes the measured
   ones. The README said 9345 B and 5541 B.
 
-## [0.15.1] - Unreleased
+## [0.15.1] - 2026-12-04
 
 - CI installs the packed packages into an empty project by version range,
   with no lockfile and no overrides, on npm 10 (Node 22) and npm 11
@@ -276,7 +276,7 @@ All notable changes to What Framework will be documented in this file.
   with current Babel versions.
 - Improve the plain and mixed SPA starters' accessibility and form examples.
 
-## [0.15.0] - Unreleased
+## [0.15.0] - 2026-11-29
 
 Minor release with breaking changes. All 13 maintained packages move to 0.15.0
 together; deprecated `what-mcp` stays frozen at 0.12.4. React's familiar names

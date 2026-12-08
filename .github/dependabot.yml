@@ -3,6 +3,10 @@ updates:
   # One npm entry covers the whole workspace: the root package.json declares
   # `workspaces: ["packages/*", "benchmark"]`, so Dependabot resolves every
   # package through the root lockfile rather than needing 15 directory entries.
+  # Benchmark and compatibility test fixtures (benchmark/reactivity,
+  # benchmark/krausest, packages/react-compat/test/fixtures/matrix) are
+  # intentionally pinned so historical comparisons and documented library
+  # versions stay reproducible.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
@@ -14,6 +18,13 @@ updates:
       dev-tooling:
         dependency-type: "development"
         update-types: ["minor", "patch"]
+
+  # Rust/OXC native compiler backend (packages/compiler-native).
+  - package-ecosystem: "cargo"
+    directory: "/packages/compiler-native"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
 
   # Every workflow lives in .github/workflows/, so Dependabot sees them all.
   - package-ecosystem: "github-actions"

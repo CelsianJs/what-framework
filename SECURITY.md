@@ -2,9 +2,11 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability, please report it responsibly:
+If you discover a security vulnerability, please report it privately using one of these channels:
 
-**Email:** security@whatfw.com (or 78920650+zvndev@users.noreply.github.com)
+- **GitHub Private Vulnerability Reporting (preferred):** open a private advisory at
+  https://github.com/CelsianJs/what-framework/security/advisories/new
+- **Email:** security@whatfw.com
 
 **Do NOT** open a public GitHub issue for security vulnerabilities.
 
@@ -19,8 +21,11 @@ If you discover a security vulnerability, please report it responsibly:
 | 0.15.x  | Yes       |
 | < 0.15  | No        |
 
-We support the latest published minor. All 14 packages release together at the same version,
-so "0.15.x" applies across the whole `what-*` / `create-what` / `eslint-plugin-what` set.
+We support the latest published minor. The 13 maintained public packages release together at
+the same version, so "0.15.x" applies across `what-core`, `what-router`, `what-server`,
+`what-isr`, `what-compiler`, `what-framework`, `what-text`, `create-what`, `what-react`,
+`what-framework-cli`, `eslint-plugin-what`, `what-devtools`, and `what-devtools-mcp`.
+Deprecated `what-mcp` is frozen at `0.12.4` and no longer receives updates.
 
 ## The Host header
 

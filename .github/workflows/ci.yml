@@ -89,6 +89,18 @@ jobs:
         run: npm ci
       - name: Lint
         run: npm run -s lint
+      - name: Circular import gate
+        run: npm run -s check:cycles
+      - name: Secret scan gate
+        run: npm run -s check:secrets
+  compiler-native:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Run Rust/OXC native compiler unit tests
+        working-directory: packages/compiler-native
+        run: cargo test --lib
   react-compat-libs:
     runs-on: ubuntu-latest
     steps:
@@ -597,6 +609,9 @@ jobs:
 
       - name: Publish surface hygiene
         run: npm run -s hygiene:publish
+
+      - name: Production dependency audit
+        run: npm run -s check:audit
 
       - name: Security audit
         run: npm audit --audit-level=moderate

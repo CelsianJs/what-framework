@@ -40,7 +40,9 @@ representing the project in public.
 
 ## Enforcement
 
-Report unacceptable behaviour to **78920650+zvndev@users.noreply.github.com**.
+Report unacceptable behaviour privately to **conduct@whatfw.com**, or reach the
+maintainers directly through the repository's private security/maintainer
+contact channels at https://github.com/CelsianJs/what-framework.
 Reports are handled privately and promptly. Whoever reports something will not
 be identified without their agreement.
 

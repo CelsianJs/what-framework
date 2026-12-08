@@ -36,7 +36,7 @@ The repo is a monorepo with packages in `packages/`:
 | `what-router` | Client-side routing with file-based routes |
 | `what-server` | SSR, islands architecture, server actions |
 | `what-isr` | Origin-first ISR cache engine |
-| `what-compiler` | JSX compiler (Babel + Vite plugin) |
+| `what-compiler` | JSX compiler (Babel + Vite plugin, with optional Rust/OXC native backend in `packages/compiler-native`) |
 | `what-framework` | Umbrella package re-exporting all of the above |
 | `what-text` | Optional text engine (`@chenglou/pretext`) |
 | `create-what` | Project scaffolder (`npx create-what`) |
@@ -45,7 +45,7 @@ The repo is a monorepo with packages in `packages/`:
 | `eslint-plugin-what` | ESLint rules for What |
 | `what-devtools` | Browser devtools |
 | `what-devtools-mcp` | MCP-based AI debugging bridge |
-| `what-mcp` | MCP documentation server |
+| `what-mcp` | Deprecated and frozen at `0.12.4` (superseded by `what-devtools-mcp`) |
 
 ## Running Tests
 
@@ -60,12 +60,18 @@ Tests use Node's built-in test runner. No external test framework needed.
 
 | Command | What it protects |
 |---|---|
-| `npm run lint` | The framework passes its own ESLint rules |
+| `npm run lint` | The framework passes its own ESLint rules with zero warnings (`--max-warnings=0`) |
 | `npm run typecheck` | The hand-written `.d.ts` files compile |
 | `npm run typecheck:src` | `allowJs` + `checkJs` over every implementation file |
 | `npm run hygiene:types` | Declarations and runtime exports match, both directions |
-| `npm run hygiene:publish` | Export maps resolve, tarballs are complete, packed types typecheck in a clean consumer |
+| `npm run hygiene:publish` | Export maps resolve, dependency floors meet overrides, tarballs are complete, packed types typecheck in a clean consumer |
+| `npm run check:cycles` | No intra-package circular imports in `packages/*/src` |
+| `npm run check:secrets` | Static secret scan across all git-tracked files |
+| `npm run check:audit` | Zero production dependency advisories (`npm audit --omit=dev`) |
+| `npm run check:node-floor` | No source or test uses a Node API newer than `engines.node` |
 | `npm run check:error-codes` | Every thrown `ERR_*` is catalogued |
+| `npm run check:error-docs` | Generated `docs/ERRORS.md` matches the catalogue |
+| `npm run check:import-docs` | Generated upgrade/import tables match their sources |
 | `npm run check:size` | Bundle budgets in `.size-budgets.json` |
 | `npm run test:prod` | The production build renders its smoke fixture |
 | `npm run test:prod:runtime` | After a build, compiled JSX behaves correctly using the production exports |
@@ -197,34 +203,7 @@ Local publish is emergency-only and still requires a fresh `npm run release:veri
 
 ## Adding MCP Tools
 
-The framework ships two MCP servers. When adding tools, follow these patterns:
-
-### Documentation MCP (`packages/mcp-server/`)
-
-The documentation server provides static content. To add a new documentation topic:
-
-1. Add the content string to the `DOCS` object in `packages/mcp-server/src/index.js`
-2. Add a tool entry in the `ListToolsRequestSchema` handler
-3. Add a case in the `CallToolRequestSchema` switch
-
-```js
-// In DOCS object:
-myTopic: `
-## My Topic
-Content here with code examples.
-`,
-
-// In tools list:
-{
-  name: 'what_my_topic',
-  description: 'Learn about my topic',
-  inputSchema: { type: 'object', properties: {}, required: [] },
-},
-
-// In handler switch:
-case 'what_my_topic':
-  return { content: [{ type: 'text', text: DOCS.myTopic }] };
-```
+New MCP tools belong in `packages/devtools-mcp/` (`what-devtools-mcp`). The legacy `packages/mcp-server/` (`what-mcp`) package is deprecated and frozen at `0.12.4`; do not add new tools there.
 
 ### DevTools MCP (`packages/devtools-mcp/`)
 
@@ -346,7 +325,7 @@ When adding a guardrail:
 
 ## Continuous Integration
 
-**`.github/workflows/` is the only CI.** Every workflow (`ci`, `size`,
+**`.github/workflows/` is the only CI.** Every workflow (`ci`, `security`, `size`,
 `benchmarks`, `release-and-deploy`) runs on GitHub-hosted runners. This is a
 public repository, so those minutes are free, and it never uses self-hosted
 runners, because a fork pull request could run code on them. CI ran on Depot CI
