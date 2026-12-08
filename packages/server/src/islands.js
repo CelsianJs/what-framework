@@ -213,6 +213,24 @@ export function hydrateIslandStores(serialized) {
   }
 }
 
+// The payload value each store was last hydrated from. A later
+// hydrateIslands() call (a retry after a failed loader, a rescan) leaves a
+// store alone unless the page carries a new value for it, so it never resets
+// state the client has changed since.
+const appliedStoreData = new Map();
+
+function hydrateNewIslandStores(stores) {
+  const fresh = {};
+  let any = false;
+  for (const [name, data] of Object.entries(stores)) {
+    if (appliedStoreData.get(name) === data) continue;
+    appliedStoreData.set(name, data);
+    fresh[name] = data;
+    any = true;
+  }
+  if (any) hydrateIslandStores(fresh);
+}
+
 // --- Register an island component ---
 
 export function island(name, loader, opts = {}) {
@@ -374,7 +392,7 @@ export function hydrateIslands(options) {
   // First, hydrate any shared stores from the page's hydration data (the
   // #__what_data payload, plus any streamed data elements).
   const payload = __readHydrationData();
-  if (payload && payload.islandStores) hydrateIslandStores(payload.islandStores);
+  if (payload && payload.islandStores) hydrateNewIslandStores(payload.islandStores);
 
   const islands = document.querySelectorAll('[data-island]');
 

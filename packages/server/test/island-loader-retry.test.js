@@ -9,13 +9,22 @@ import { installDOM } from '../../../test-utils/dom.js';
 installDOM();
 const { h } = await import('what-core');
 const { renderToString } = await import('../src/index.js');
-const { Island, island, hydrateIslands, getIslandStatus } = await import('../src/islands.js');
+const { Island, island, hydrateIslands, getIslandStatus, useIslandStore } = await import('../src/islands.js');
+
+// The IntersectionObserver the 'visible' mode makes, driven by the test.
+const observers = [];
+globalThis.IntersectionObserver = window.IntersectionObserver = class {
+  constructor(callback) { this.callback = callback; this.targets = []; observers.push(this); }
+  observe(el) { this.targets.push(el); }
+  disconnect() {}
+  enter() { this.callback(this.targets.map((target) => ({ target, isIntersecting: true })), this); }
+};
 
 const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-function page(name) {
+function page(name, mode = 'load', stores) {
   const host = document.createElement('div');
-  host.innerHTML = renderToString(h(Island, { name, mode: 'load' }, h('b', null, 'server')));
+  host.innerHTML = renderToString(h(Island, { name, mode, stores }, h('b', null, 'server')));
   document.body.append(host);
   return host;
 }
@@ -63,6 +72,23 @@ describe('a registry island whose loader fails', () => {
     host.remove();
   });
 
+  it('is scheduled once when hydrateIslands() runs again before its turn', async () => {
+    let attempts = 0;
+    island('Later', async () => { attempts++; return { default: () => h('b', null, 'client') }; }, { mode: 'visible' });
+    const host = page('Later', 'visible');
+    const el = host.querySelector('[data-island="Later"]');
+    const watching = () => observers.filter((o) => o.targets.includes(el));
+
+    hydrateIslands();
+    hydrateIslands();
+    assert.equal(watching().length, 1, 'one observer for the island, not one per call');
+    watching()[0].enter();
+    await flush();
+    assert.equal(attempts, 1);
+    assert.equal(getIslandStatus().pending, 0);
+    host.remove();
+  });
+
   it('is hydrated once when hydrateIslands() runs again while it loads', async () => {
     let attempts = 0;
     let release;
@@ -105,5 +131,35 @@ describe('a registry island whose loader fails', () => {
     assert.equal(rendered, 0, 'the component never runs');
     assert.deepEqual(hydrated, []);
     assert.equal(getIslandStatus().hydrated, before);
+  });
+});
+
+describe('a hydrateIslands() call that retries an island', () => {
+  it('keeps the shared store state the client changed', async () => {
+    const payload = document.createElement('script');
+    payload.type = 'application/json';
+    payload.id = '__what_data';
+    payload.textContent = JSON.stringify({ islandStores: { basket: { items: 1 } } });
+    document.body.append(payload);
+
+    let attempts = 0;
+    island('Basket', async () => {
+      attempts++;
+      if (attempts === 1) throw new Error('chunk failed to load');
+      return { default: () => h('b', null, 'client') };
+    }, { mode: 'load', stores: ['basket'] });
+    const host = page('Basket', 'load', ['basket']);
+
+    await quietErrors(async () => { hydrateIslands(); await flush(); });
+    const basket = useIslandStore('basket');
+    assert.equal(basket.items, 1, 'the server value is applied');
+    basket.items = 5;
+
+    hydrateIslands();
+    await flush();
+    assert.equal(attempts, 2);
+    assert.equal(basket.items, 5, 'the retry does not reset the store to the server value');
+    host.remove();
+    payload.remove();
   });
 });
