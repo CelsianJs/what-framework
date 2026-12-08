@@ -61,6 +61,27 @@ impl<'a, 'b> SsrLowerer<'a, 'b> {
         self.analysis.destructured_prop_bindings.get(&sid).cloned()
     }
 
+    fn prop_alias_replacement(&self, id: &IdentifierReference<'_>) -> Option<String> {
+        let sid = self.symbol_of(id)?;
+        let info = self.analysis.prop_alias_bindings.get(&sid)?;
+        let mut out = info.props_name.clone();
+        for k in &info.chain {
+            let valid_ident = !k.is_empty()
+                && (k.as_bytes()[0].is_ascii_alphabetic() || k.starts_with('_') || k.starts_with('$'))
+                && k.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$');
+            if valid_ident {
+                out.push('.');
+                out.push_str(k);
+            } else {
+                out.push('[');
+                out.push_str(&js_string_literal(k));
+                out.push(']');
+            }
+        }
+        Some(out)
+    }
+
     fn is_inside_any_jsx(&self, start: u32, end: u32) -> bool {
         self.analysis
             .jsx_spans
@@ -76,8 +97,17 @@ impl<'a, 'b> SsrLowerer<'a, 'b> {
                 dp.param_name.clone(),
             );
         }
+        for &(s, e) in &self.analysis.prop_alias_removals {
+            self.patches.replace(s, e, String::new());
+        }
         for &(s, e) in &self.ts_erasures {
-            if !self.is_inside_any_jsx(s, e) {
+            if !self.is_inside_any_jsx(s, e)
+                && !self
+                    .analysis
+                    .prop_alias_removals
+                    .iter()
+                    .any(|&(rs, re)| s >= rs && e <= re)
+            {
                 self.patches.replace(s, e, String::new());
             }
         }
@@ -193,6 +223,14 @@ impl<'a, 'b> SsrLowerer<'a, 'b> {
     }
 
     fn visit_var_decl(&mut self, v: &'a VariableDeclaration<'a>) -> Result<(), &'static str> {
+        if self
+            .analysis
+            .prop_alias_removals
+            .iter()
+            .any(|&(rs, _)| rs == v.span.start)
+        {
+            return Ok(());
+        }
         for d in &v.declarations {
             if let Some(init) = &d.init {
                 self.visit_expr(init)?;
@@ -236,7 +274,9 @@ impl<'a, 'b> SsrLowerer<'a, 'b> {
                 self.patches.replace(fr.span.start, fr.span.end, code);
             }
             Expression::Identifier(id) => {
-                if let Some((param, key)) = self.destructured_prop_of(id) {
+                if let Some(repl) = self.prop_alias_replacement(id) {
+                    self.patches.replace(id.span.start, id.span.end, repl);
+                } else if let Some((param, key)) = self.destructured_prop_of(id) {
                     self.patches
                         .replace(id.span.start, id.span.end, format!("{param}.{key}"));
                 }
@@ -306,6 +346,14 @@ impl<'a, 'b> SsrLowerer<'a, 'b> {
                         ObjectPropertyKind::ObjectProperty(prop) => {
                             if prop.shorthand {
                                 if let Expression::Identifier(id) = &prop.value {
+                                    if let Some(repl) = self.prop_alias_replacement(id) {
+                                        self.patches.replace(
+                                            prop.span.start,
+                                            prop.span.end,
+                                            format!("{}: {repl}", id.name.as_str()),
+                                        );
+                                        continue;
+                                    }
                                     if let Some((param, key)) = self.destructured_prop_of(id) {
                                         self.patches.replace(
                                             prop.span.start,
@@ -379,6 +427,7 @@ impl<'a, 'b> SsrLowerer<'a, 'b> {
             .any(|&(s, e)| s >= span.start && e <= span.end);
         if !self.analysis.span_has_jsx(span)
             && self.analysis.destructured_prop_bindings.is_empty()
+            && self.analysis.prop_alias_bindings.is_empty()
             && !has_ts
         {
             return Ok(self.source[span.start as usize..span.end as usize].to_string());
@@ -408,7 +457,9 @@ impl<'a, 'b> SsrLowerer<'a, 'b> {
                 patches.replace(fr.span.start, fr.span.end, code);
             }
             Expression::Identifier(id) => {
-                if let Some((param, key)) = self.destructured_prop_of(id) {
+                if let Some(repl) = self.prop_alias_replacement(id) {
+                    patches.replace(id.span.start, id.span.end, repl);
+                } else if let Some((param, key)) = self.destructured_prop_of(id) {
                     patches.replace(id.span.start, id.span.end, format!("{param}.{key}"));
                 }
             }

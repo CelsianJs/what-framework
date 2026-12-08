@@ -25,6 +25,12 @@ pub struct DestructuredPropsInfo {
     pub param_name: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct PropAliasInfo {
+    pub props_name: String,
+    pub chain: Vec<String>,
+}
+
 pub struct AnalysisResult {
     pub has_jsx: bool,
     pub imported_symbols: FxHashSet<SymbolId>,
@@ -34,14 +40,26 @@ pub struct AnalysisResult {
     pub control_flow_aliases: FxHashMap<String, ControlFlowKind>,
     pub signal_symbols: FxHashSet<SymbolId>,
     pub signal_names: FxHashSet<String>,
+    /// `SymbolId` of local `const x = useCustomHook(...)` bindings (`markHookResults`).
+    pub hook_result_symbols: FxHashSet<SymbolId>,
     pub plain_fn_components: FxHashSet<SymbolId>,
     pub static_const_symbols: FxHashSet<SymbolId>,
-    /// `SymbolId` of plain `(props)` component parameter -> component function span.
+    /// `SymbolId` of plain `(props)` component parameter.
     pub props_param_symbols: FxHashSet<SymbolId>,
     /// `SymbolId` of destructured `({ a, b })` local bindings -> `(props_param_name, key)`.
     pub destructured_prop_bindings: FxHashMap<SymbolId, (String, String)>,
     /// Parameter pattern rewrites for simple flat destructured component props.
     pub destructured_params: Vec<DestructuredPropsInfo>,
+    /// Inlined `const id = props.params.id;` aliases (`inlinePropAliases`).
+    pub prop_alias_bindings: FxHashMap<SymbolId, PropAliasInfo>,
+    /// Statement byte spans `(start, end)` to remove for inlined prop alias declarations.
+    pub prop_alias_removals: Vec<(u32, u32)>,
+    /// Byte spans `(start, end)` of `props.a.b` / `destructured.b` reads in component run
+    /// (DOM mode only) to rewrite to `_$propField(props, "a", "b")` (`markPropFieldReads`).
+    pub prop_field_rewrites: FxHashMap<(u32, u32), (String, String, String)>,
+    /// Byte spans `(start, end)` of inlined prop alias identifier reads in component run
+    /// (DOM mode only, chain.len() >= 2) to emit `_$propField(...)` (+ optional tail).
+    pub prop_alias_field_spans: FxHashSet<(u32, u32)>,
     /// Start offsets of `JSXElement` nodes that are direct keyed `.map()` row roots.
     pub row_key_elements: FxHashSet<u32>,
     /// Byte spans of all JSX roots/elements so O(1) range check tells whether an expr holds JSX.
@@ -51,6 +69,19 @@ pub struct AnalysisResult {
 }
 
 impl AnalysisResult {
+    pub fn has_prop_field_in_span(&self, span: Span) -> bool {
+        if self.prop_field_rewrites.is_empty() && self.prop_alias_field_spans.is_empty() {
+            return false;
+        }
+        self.prop_field_rewrites
+            .keys()
+            .any(|&(s, e)| s >= span.start && e <= span.end)
+            || self
+                .prop_alias_field_spans
+                .iter()
+                .any(|&(s, e)| s >= span.start && e <= span.end)
+    }
+
     pub fn span_has_jsx(&self, span: Span) -> bool {
         // Binary search on sorted jsx_spans
         let idx = self.jsx_spans.partition_point(|&(s, _)| s < span.start);
@@ -99,11 +130,16 @@ pub fn analyze_program<'a>(
         control_flow_aliases: FxHashMap::default(),
         signal_symbols: FxHashSet::default(),
         signal_names: FxHashSet::default(),
+        hook_result_symbols: FxHashSet::default(),
         plain_fn_components: FxHashSet::default(),
         static_const_symbols: FxHashSet::default(),
         props_param_symbols: FxHashSet::default(),
         destructured_prop_bindings: FxHashMap::default(),
         destructured_params: Vec::new(),
+        prop_alias_bindings: FxHashMap::default(),
+        prop_alias_removals: Vec::new(),
+        prop_field_rewrites: FxHashMap::default(),
+        prop_alias_field_spans: FxHashSet::default(),
         row_key_elements: FxHashSet::default(),
         jsx_spans: Vec::new(),
         noscript_spans: Vec::new(),
@@ -111,9 +147,12 @@ pub fn analyze_program<'a>(
 
     // 1. Scan top-level imports & check bailout import sources
     let mut signal_creator_locals: FxHashSet<String> = FxHashSet::default();
-    let mut use_effect_locals: FxHashSet<String> = FxHashSet::default();
-    let mut use_context_locals: FxHashSet<String> = FxHashSet::default();
+    let mut what_imported_names: FxHashMap<SymbolId, String> = FxHashMap::default();
+    let mut what_router_imported_names: FxHashMap<SymbolId, String> = FxHashMap::default();
+    let mut use_effect_symbols: FxHashSet<SymbolId> = FxHashSet::default();
+    let mut use_context_symbols: FxHashSet<SymbolId> = FxHashSet::default();
     let mut h_locals: FxHashSet<String> = FxHashSet::default();
+    let mut imports_create_store = false;
 
     for stmt in &program.body {
         if let Statement::ImportDeclaration(decl) = stmt {
@@ -185,6 +224,9 @@ pub fn analyze_program<'a>(
                     if is_what || src == "what-router" || src.starts_with("what-router/") {
                         if let Some(sid) = sym {
                             if let Some(orig) = imported_name {
+                                if src == "what-router" || src.starts_with("what-router/") {
+                                    what_router_imported_names.insert(sid, orig.to_string());
+                                }
                                 if is_core_component(orig)
                                     || matches!(
                                         orig,
@@ -204,14 +246,20 @@ pub fn analyze_program<'a>(
                     if is_what {
                         res.what_imports.insert(local_name.to_string());
                         if let Some(orig) = imported_name {
+                            if let Some(sid) = sym {
+                                what_imported_names.insert(sid, orig.to_string());
+                                if orig == "useEffect" {
+                                    use_effect_symbols.insert(sid);
+                                }
+                                if orig == "useContext" {
+                                    use_context_symbols.insert(sid);
+                                }
+                            }
+                            if orig == "createStore" {
+                                imports_create_store = true;
+                            }
                             if is_signal_creator(orig) {
                                 signal_creator_locals.insert(local_name.to_string());
-                            }
-                            if orig == "useEffect" {
-                                use_effect_locals.insert(local_name.to_string());
-                            }
-                            if orig == "useContext" {
-                                use_context_locals.insert(local_name.to_string());
                             }
                             if orig == "h" {
                                 h_locals.insert(local_name.to_string());
@@ -252,9 +300,12 @@ pub fn analyze_program<'a>(
         state,
         res: &mut res,
         signal_creator_locals: &signal_creator_locals,
-        use_effect_locals: &use_effect_locals,
-        use_context_locals: &use_context_locals,
+        what_imported_names: &what_imported_names,
+        what_router_imported_names: &what_router_imported_names,
+        use_effect_symbols: &use_effect_symbols,
+        use_context_symbols: &use_context_symbols,
         h_locals: &h_locals,
+        imports_create_store,
         constant_string_tags: FxHashMap::default(),
     };
 
@@ -321,9 +372,12 @@ struct ScanCtx<'a, 'b> {
     state: &'b mut CompilerState,
     res: &'b mut AnalysisResult,
     signal_creator_locals: &'b FxHashSet<String>,
-    use_effect_locals: &'b FxHashSet<String>,
-    use_context_locals: &'b FxHashSet<String>,
+    what_imported_names: &'b FxHashMap<SymbolId, String>,
+    what_router_imported_names: &'b FxHashMap<SymbolId, String>,
+    use_effect_symbols: &'b FxHashSet<SymbolId>,
+    use_context_symbols: &'b FxHashSet<SymbolId>,
     h_locals: &'b FxHashSet<String>,
+    imports_create_store: bool,
     constant_string_tags: FxHashMap<SymbolId, String>,
 }
 
@@ -605,49 +659,13 @@ impl<'a, 'b> ScanCtx<'a, 'b> {
         for d in &v.declarations {
             self.record_pattern_names(&d.id);
             if let Some(init) = &d.init {
-                if let Expression::CallExpression(call) = init {
+                let unwrapped = unwrap_expr_ast(init);
+                if let Expression::CallExpression(call) = unwrapped {
                     if self.is_signal_creator_callee(&call.callee) {
                         self.record_signal_binding(&d.id);
-                    } else if in_component {
-                        if let Expression::Identifier(id) = &call.callee {
-                            let cname = id.name.as_str();
-                            // Custom hook call (`const x = useFoo()`) -> triggers `markHookResults`
-                            if self.use_context_locals.contains(cname) || cname == "useContext" {
-                                return Err("use_context_in_component");
-                            }
-                            if cname.starts_with("use")
-                                && cname.chars().nth(3).is_some_and(|c| c.is_ascii_uppercase())
-                                && !is_signal_creator(cname)
-                                && !matches!(
-                                    cname,
-                                    "useEffect"
-                                        | "useLayoutEffect"
-                                        | "useRef"
-                                        | "useCallback"
-                                        | "useId"
-                                        | "useTransition"
-                                        | "useMemo"
-                                )
-                            {
-                                return Err("custom_hook_in_component");
-                            }
-                        }
-                    }
-                }
-                // Check `const x = props.y` alias or `const { ... } = props` destructuring in component
-                if in_component {
-                    if is_props_member_or_ident(init, &self.res.props_param_symbols) {
-                        return Err("prop_alias_or_body_destructure");
-                    }
-                }
-                // Reassigned `let` in component body -> `memoLiveLets`
-                if in_component && v.kind == VariableDeclarationKind::Let {
-                    if let BindingPattern::BindingIdentifier(id) = &d.id {
-                        if let Some(sid) = id.symbol_id.get() {
-                            if self.scoping.symbol_is_mutated(sid) {
-                                return Err("live_let_in_component");
-                            }
-                        }
+                    } else if !self.state.framework_file && v.kind == VariableDeclarationKind::Const
+                    {
+                        self.try_record_hook_result(&d.id, call);
                     }
                 }
                 if let BindingPattern::BindingIdentifier(id) = &d.id {
@@ -661,17 +679,78 @@ impl<'a, 'b> ScanCtx<'a, 'b> {
                     }
                 }
                 self.scan_expr(init, in_component)?;
-            } else if in_component && v.kind == VariableDeclarationKind::Let {
-                if let BindingPattern::BindingIdentifier(id) = &d.id {
-                    if let Some(sid) = id.symbol_id.get() {
-                        if self.scoping.symbol_is_mutated(sid) {
-                            return Err("live_let_in_component");
-                        }
+            }
+        }
+        Ok(())
+    }
+
+    fn try_record_hook_result(&mut self, pat: &'a BindingPattern<'a>, call: &'a CallExpression<'a>) {
+        let BindingPattern::BindingIdentifier(id) = pat else {
+            return;
+        };
+        let Some(sid) = id.symbol_id.get() else {
+            return;
+        };
+        if !self.is_custom_hook_call(call) {
+            return;
+        }
+        self.res.hook_result_symbols.insert(sid);
+    }
+
+    fn is_custom_hook_call(&self, call: &'a CallExpression<'a>) -> bool {
+        let Expression::Identifier(callee) = &call.callee else {
+            return false;
+        };
+        let cname = callee.name.as_str();
+        let Some(rest) = cname.strip_prefix("use") else {
+            return false;
+        };
+        if !rest
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        {
+            return false;
+        }
+        if let Some(ref_id) = callee.reference_id.get() {
+            if let Some(csid) = self.scoping.get_reference(ref_id).symbol_id() {
+                if let Some(orig) = self.what_imported_names.get(&csid) {
+                    if is_unlive_what_hook(orig) || is_signal_creator(orig) {
+                        return false;
+                    }
+                }
+                if let Some(orig) = self.what_router_imported_names.get(&csid) {
+                    if is_unlive_what_hook(orig) {
+                        return false;
                     }
                 }
             }
         }
-        Ok(())
+        true
+    }
+
+    fn is_what_use_context_call(&self, call: &'a CallExpression<'a>) -> bool {
+        let Expression::Identifier(callee) = &call.callee else {
+            return false;
+        };
+        if let Some(ref_id) = callee.reference_id.get() {
+            if let Some(csid) = self.scoping.get_reference(ref_id).symbol_id() {
+                return self.use_context_symbols.contains(&csid);
+            }
+        }
+        false
+    }
+
+    fn is_what_use_effect_call(&self, call: &'a CallExpression<'a>) -> bool {
+        let Expression::Identifier(callee) = &call.callee else {
+            return false;
+        };
+        if let Some(ref_id) = callee.reference_id.get() {
+            if let Some(csid) = self.scoping.get_reference(ref_id).symbol_id() {
+                return self.use_effect_symbols.contains(&csid);
+            }
+        }
+        false
     }
 
     fn record_pattern_names(&mut self, pat: &'a BindingPattern<'a>) {
@@ -715,21 +794,31 @@ impl<'a, 'b> ScanCtx<'a, 'b> {
             return Err("what_react_directive");
         }
 
+        let fn_node_id = f.node_id.get();
+        let is_row = self.is_row_function(fn_node_id);
+        let is_named = self.is_named_component(fn_node_id, f.id.as_ref());
         let has_jsx_in_body = body_contains_jsx(body);
-        let is_component = has_jsx_in_body || (!self.state.framework_file && body_calls_h(body, self.h_locals));
+        let is_component = has_jsx_in_body
+            || (!self.state.framework_file && body_calls_h(body, self.h_locals));
         if !has_jsx_in_body && is_component {
-            // Non-JSX component using h() -> bail out if it has props destructuring/returns
             if !f.params.items.is_empty() {
                 return Err("non_jsx_component");
             }
         }
 
-        if has_jsx_in_body {
-            self.check_component_function(&f.params, &body.statements, None)?;
+        if has_jsx_in_body && !is_row {
+            self.check_component_function(
+                fn_node_id,
+                is_named,
+                f.r#async || f.generator,
+                &f.params,
+                &body.statements,
+                None,
+            )?;
         }
 
         for s in &body.statements {
-            self.scan_stmt(s, has_jsx_in_body)?;
+            self.scan_stmt(s, has_jsx_in_body && !is_row)?;
         }
         Ok(())
     }
@@ -738,7 +827,9 @@ impl<'a, 'b> ScanCtx<'a, 'b> {
         for p in &a.params.items {
             self.record_pattern_names(&p.pattern);
         }
-        let is_map_cb = self.is_arrow_map_callback(a.node_id.get());
+        let fn_node_id = a.node_id.get();
+        let is_row = self.is_row_function(fn_node_id);
+        let is_named = self.is_named_component(fn_node_id, None);
         match &a.body {
             ArrowFunctionBody::FunctionBody(fb) => {
                 if fb
@@ -749,186 +840,1445 @@ impl<'a, 'b> ScanCtx<'a, 'b> {
                     return Err("what_react_directive");
                 }
                 let has_jsx_in_body = body_contains_jsx(fb);
-                if has_jsx_in_body && !is_map_cb {
-                    self.check_component_function(&a.params, &fb.statements, None)?;
+                if has_jsx_in_body && !is_row {
+                    self.check_component_function(
+                        fn_node_id,
+                        is_named,
+                        a.r#async,
+                        &a.params,
+                        &fb.statements,
+                        None,
+                    )?;
                 }
                 for s in &fb.statements {
-                    self.scan_stmt(s, has_jsx_in_body && !is_map_cb)?;
+                    self.scan_stmt(s, has_jsx_in_body && !is_row)?;
                 }
             }
             other => {
                 if let Some(expr) = other.as_expression() {
                     let has_jsx_in_body = expr_contains_jsx(expr);
-                    if has_jsx_in_body && !is_map_cb {
-                        self.check_component_function(&a.params, &[], Some(expr))?;
+                    if has_jsx_in_body && !is_row {
+                        self.check_component_function(
+                            fn_node_id,
+                            is_named,
+                            a.r#async,
+                            &a.params,
+                            &[],
+                            Some(expr),
+                        )?;
                     }
-                    self.scan_expr(expr, has_jsx_in_body && !is_map_cb)?;
+                    self.scan_expr(expr, has_jsx_in_body && !is_row)?;
                 }
             }
         }
         Ok(())
     }
 
-    fn is_arrow_map_callback(&self, node_id: oxc_syntax::node::NodeId) -> bool {
+    /// Exact port of `component-analysis.js:isRowFunction`:
+    /// callback passed to a method call (`.map(...)`, `.then(...)`), or inside a JSX attribute
+    /// (`fallback={...}`, `onClick={...}`), or direct child of `<For>`.
+    fn is_row_function(&self, node_id: oxc_syntax::node::NodeId) -> bool {
         let nodes = self.semantic.nodes();
         let parent = nodes.parent_node(node_id);
         match parent.kind() {
-            oxc_ast::AstKind::CallExpression(call) => {
-                if let Expression::StaticMemberExpression(m) = &call.callee {
-                    matches!(m.property.name.as_str(), "map" | "flatMap")
-                } else {
-                    false
+            oxc_ast::AstKind::CallExpression(call) => matches!(
+                &call.callee,
+                Expression::StaticMemberExpression(_)
+                    | Expression::ComputedMemberExpression(_)
+                    | Expression::ChainExpression(_)
+            ),
+            oxc_ast::AstKind::JSXExpressionContainer(_) => {
+                let gp = nodes.parent_node(parent.id());
+                match gp.kind() {
+                    oxc_ast::AstKind::JSXAttribute(_) => true,
+                    oxc_ast::AstKind::JSXElement(el) => jsx_element_name_str(&el.opening_element.name)
+                        .is_some_and(|n| self.res.control_flow_kind(&n) == Some(ControlFlowKind::For)),
+                    _ => false,
                 }
             }
             _ => false,
         }
     }
 
+    /// Exact port of `live-props.js:isComponentFunction`: componentName starts with `[A-Z]`.
+    fn is_named_component(
+        &self,
+        node_id: oxc_syntax::node::NodeId,
+        fn_id: Option<&BindingIdentifier<'a>>,
+    ) -> bool {
+        if let Some(id) = fn_id {
+            return id
+                .name
+                .as_str()
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_uppercase);
+        }
+        let nodes = self.semantic.nodes();
+        let mut cur = nodes.parent_node(node_id);
+        while matches!(cur.kind(), oxc_ast::AstKind::CallExpression(_)) {
+            cur = nodes.parent_node(cur.id());
+        }
+        if let oxc_ast::AstKind::VariableDeclarator(decl) = cur.kind() {
+            if let BindingPattern::BindingIdentifier(id) = &decl.id {
+                return id
+                    .name
+                    .as_str()
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_uppercase);
+            }
+        }
+        false
+    }
+
+    /// Finds the nearest enclosing function/arrow `NodeId` of `node_id`.
+    fn enclosing_function_node(&self, mut node_id: oxc_syntax::node::NodeId) -> Option<oxc_syntax::node::NodeId> {
+        let nodes = self.semantic.nodes();
+        loop {
+            let parent = nodes.parent_node(node_id);
+            if parent.id() == node_id {
+                return None;
+            }
+            match parent.kind() {
+                oxc_ast::AstKind::Function(_) | oxc_ast::AstKind::ArrowFunctionExpression(_) => {
+                    return Some(parent.id());
+                }
+                oxc_ast::AstKind::Program(_) => return None,
+                _ => node_id = parent.id(),
+            }
+        }
+    }
+
     fn check_component_function(
         &mut self,
+        fn_node_id: oxc_syntax::node::NodeId,
+        is_named: bool,
+        is_async_or_gen: bool,
         params: &'a FormalParameters<'a>,
         stmts: &'a [Statement<'a>],
         arrow_expr_body: Option<&'a Expression<'a>>,
     ) -> Result<(), &'static str> {
-        // Check props parameter
-        if let Some(first_param) = params.items.first() {
-            match &first_param.pattern {
-                BindingPattern::BindingIdentifier(id) => {
-                    if let Some(sid) = id.symbol_id.get() {
-                        if self.scoping.symbol_is_mutated(sid) {
-                            return Err("mutated_props_param");
-                        }
-                        self.res.props_param_symbols.insert(sid);
-                        // Check for `props.a.b` (markPropFieldReads) or `{ ...props }` in object literal
-                        self.check_props_param_uses(sid)?;
-                    }
-                }
-                BindingPattern::ObjectPattern(obj) => {
-                    // Support simple flat destructured props: `({ title, children, onClick })`
-                    // without rest, computed keys, nested patterns, or defaults!
-                    if obj.rest.is_some() {
-                        return Err("props_rest_pattern");
-                    }
-                    let mut prop_keys = FxHashMap::default();
-                    for prop in &obj.properties {
-                        if prop.key.is_expression() {
-                            return Err("props_computed_pattern");
-                        }
-                        let key_name = match &prop.key {
-                            PropertyKey::StaticIdentifier(k) => k.name.as_str().to_string(),
-                            PropertyKey::StaticStringLiteral(s) => {
-                                s.value.as_str().ok_or("lone_surrogate")?.to_string()
-                            }
-                            _ => return Err("props_complex_key"),
-                        };
-                        match &prop.value {
-                            BindingPattern::BindingIdentifier(local) => {
-                                let Some(sid) = local.symbol_id.get() else {
-                                    return Err("props_missing_sym");
-                                };
-                                if self.scoping.symbol_is_mutated(sid) {
-                                    return Err("mutated_destructured_prop");
+        let mut comp_signals: FxHashSet<SymbolId> = FxHashSet::default();
+        let mut comp_hook_results: FxHashSet<SymbolId> = FxHashSet::default();
+        let mut comp_hook_parts: FxHashSet<SymbolId> = FxHashSet::default();
+        let mut comp_context_syms: FxHashSet<SymbolId> = FxHashSet::default();
+        let mut comp_prop_syms: FxHashSet<SymbolId> = FxHashSet::default();
+        let mut comp_live_prop_syms: FxHashSet<SymbolId> = FxHashSet::default();
+        let mut comp_props_param: Option<(SymbolId, String)> = None;
+
+        // 0. Pre-scan direct body statements for signals, custom hooks, useContext, and live lets.
+        for stmt in stmts {
+            if let Statement::VariableDeclaration(v) = stmt {
+                for d in &v.declarations {
+                    if let Some(init) = &d.init {
+                        let unwrapped = unwrap_expr_ast(init);
+                        if let Expression::CallExpression(call) = unwrapped {
+                            if self.is_signal_creator_callee(&call.callee) {
+                                self.record_signal_binding(&d.id);
+                                collect_first_signal_sym(&d.id, &mut comp_signals);
+                            } else if !self.state.framework_file
+                                && v.kind == VariableDeclarationKind::Const
+                            {
+                                if self.is_what_use_context_call(call) {
+                                    collect_pattern_syms(&d.id, &mut comp_context_syms);
+                                } else if self.is_custom_hook_call(call) {
+                                    match &d.id {
+                                        BindingPattern::BindingIdentifier(id) => {
+                                            if let Some(sid) = id.symbol_id.get() {
+                                                self.res.hook_result_symbols.insert(sid);
+                                                comp_hook_results.insert(sid);
+                                            }
+                                        }
+                                        _ => {
+                                            collect_pattern_syms(&d.id, &mut comp_hook_parts);
+                                        }
+                                    }
                                 }
-                                prop_keys.insert(sid, key_name);
                             }
-                            _ => return Err("props_nested_or_default_pattern"),
                         }
                     }
-                    let param_name = self.state.unique_name("_props$");
-                    for (&sid, key) in &prop_keys {
-                        self.res
-                            .destructured_prop_bindings
-                            .insert(sid, (param_name.clone(), key.clone()));
+                    // Exact `memoLiveLets` check: only bail if a `let` in a named component body
+                    // has a direct write at the component's own function level (NOT inside nested
+                    // callbacks like `onCleanup(() => { gone = true })` or `ref={el => { box = el }}`).
+                    if is_named
+                        && !is_async_or_gen
+                        && !self.state.framework_file
+                        && v.kind == VariableDeclarationKind::Let
+                    {
+                        if let BindingPattern::BindingIdentifier(id) = &d.id {
+                            if let Some(sid) = id.symbol_id.get() {
+                                if self.scoping.symbol_is_mutated(sid) {
+                                    let has_body_write = self
+                                        .scoping
+                                        .get_resolved_reference_ids(sid)
+                                        .iter()
+                                        .any(|rid| {
+                                            let r = self.scoping.get_reference(*rid);
+                                            r.is_write()
+                                                && self.enclosing_function_node(r.node_id())
+                                                    == Some(fn_node_id)
+                                        });
+                                    if has_body_write {
+                                        return Err("live_let_in_component");
+                                    }
+                                }
+                            }
+                        }
                     }
-                    self.res.destructured_params.push(DestructuredPropsInfo {
-                        pattern_span: obj.span,
-                        param_name,
-                    });
                 }
-                _ => return Err("props_non_ident_pattern"),
             }
         }
 
-        // Check live-returns conditions:
-        // 1. Expression arrow returning conditional/logical (`(p) => p.ok ? <A/> : <B/>`)
-        if let Some(expr) = arrow_expr_body {
-            if matches!(
-                expr,
-                Expression::ConditionalExpression(_) | Expression::LogicalExpression(_)
-            ) {
-                return Err("live_return_arrow_branch");
+        // 1. Check props parameter (`deferPlacedProps` applies when 1 param, or 2nd param is ident ref)
+        let valid_props_arity = params.items.len() == 1
+            || (params.items.len() == 2
+                && matches!(params.items[1].pattern, BindingPattern::BindingIdentifier(_)));
+        if valid_props_arity {
+            if let Some(first_param) = params.items.first() {
+                match &first_param.pattern {
+                    BindingPattern::BindingIdentifier(id) => {
+                        if let Some(sid) = id.symbol_id.get() {
+                            if self.scoping.symbol_is_mutated(sid) {
+                                return Err("mutated_props_param");
+                            }
+                            self.res.props_param_symbols.insert(sid);
+                            comp_props_param = Some((sid, id.name.as_str().to_string()));
+                            self.process_ident_props_param(
+                                sid,
+                                id.name.as_str(),
+                                fn_node_id,
+                                stmts,
+                                &mut comp_live_prop_syms,
+                            )?;
+                        }
+                    }
+                    BindingPattern::ObjectPattern(obj) => {
+                        if obj.rest.is_some() {
+                            return Err("props_rest_pattern");
+                        }
+                        let mut prop_keys = FxHashMap::default();
+                        for prop in &obj.properties {
+                            if prop.key.is_expression() {
+                                return Err("props_computed_pattern");
+                            }
+                            let key_name = match &prop.key {
+                                PropertyKey::StaticIdentifier(k) => k.name.as_str().to_string(),
+                                PropertyKey::StaticStringLiteral(s) => {
+                                    s.value.as_str().ok_or("lone_surrogate")?.to_string()
+                                }
+                                _ => return Err("props_complex_key"),
+                            };
+                            match &prop.value {
+                                BindingPattern::BindingIdentifier(local) => {
+                                    let Some(sid) = local.symbol_id.get() else {
+                                        return Err("props_missing_sym");
+                                    };
+                                    if self.scoping.symbol_is_mutated(sid) {
+                                        return Err("mutated_destructured_prop");
+                                    }
+                                    prop_keys.insert(sid, key_name);
+                                }
+                                _ => return Err("props_nested_or_default_pattern"),
+                            }
+                        }
+                        let param_name = self.state.unique_name("_props$");
+                        for (&sid, key) in &prop_keys {
+                            comp_prop_syms.insert(sid);
+                            if !is_unreported_prop(key) {
+                                comp_live_prop_syms.insert(sid);
+                            }
+                            self.res
+                                .destructured_prop_bindings
+                                .insert(sid, (param_name.clone(), key.clone()));
+                        }
+                        if !self.state.ssr {
+                            for (&sid, key) in &prop_keys {
+                                if key != "children" {
+                                    self.mark_destructured_prop_field_reads(
+                                        sid,
+                                        &param_name,
+                                        key,
+                                        fn_node_id,
+                                    )?;
+                                }
+                            }
+                        }
+                        self.res.destructured_params.push(DestructuredPropsInfo {
+                            pattern_span: obj.span,
+                            param_name,
+                        });
+                    }
+                    _ => return Err("props_non_ident_pattern"),
+                }
             }
         }
-        // 2. Multiple returns, or `if`/`switch` containing `return`, or returned non-JSX call with object literal (`liveHelperArgs`)
-        let mut return_count = 0usize;
-        for s in stmts {
-            count_direct_returns(s, &mut return_count)?;
+
+        // 2. Check `lowerLiveReturns` & `memoBranchValues` (named non-async component only)
+        if !self.state.framework_file && is_named && !is_async_or_gen {
+            // Collect local `const`s whose initializer reads a live value or `useContext`
+            let mut derived_live_consts: FxHashSet<SymbolId> = FxHashSet::default();
+            for s in stmts {
+                if let Statement::VariableDeclaration(v) = s {
+                    if v.kind != VariableDeclarationKind::Const {
+                        continue;
+                    }
+                    for d in &v.declarations {
+                        let Some(init) = &d.init else { continue; };
+                        if matches!(
+                            unwrap_expr_ast(init),
+                            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+                        ) {
+                            continue;
+                        }
+                        if self.expr_reads_live_return_val(
+                            init,
+                            comp_props_param.as_ref().map(|(s, _)| *s),
+                            &comp_live_prop_syms,
+                            &comp_signals,
+                            &comp_hook_results,
+                            &comp_hook_parts,
+                            &comp_context_syms,
+                            &derived_live_consts,
+                        ) {
+                            collect_pattern_syms(&d.id, &mut derived_live_consts);
+                        }
+                    }
+                }
+            }
+
+            // Expression arrow returning conditional/logical (`const Foo = (p) => p.ok ? <A/> : <B/>`)
+            if let Some(expr) = arrow_expr_body {
+                let inner = unwrap_expr_ast(expr);
+                let test_opt = match inner {
+                    Expression::ConditionalExpression(c) => Some(&c.test),
+                    Expression::LogicalExpression(l) => Some(&l.left),
+                    _ => None,
+                };
+                if let Some(test) = test_opt {
+                    if self.expr_reads_live_return_val(
+                        test,
+                        comp_props_param.as_ref().map(|(s, _)| *s),
+                        &comp_live_prop_syms,
+                        &comp_signals,
+                        &comp_hook_results,
+                        &comp_hook_parts,
+                        &comp_context_syms,
+                        &derived_live_consts,
+                    ) {
+                        return Err("live_return_arrow_branch");
+                    }
+                }
+            }
+
+            // Block body: collect branch tests of statements holding `return`
+            let mut tests: Vec<&'a Expression<'a>> = Vec::new();
+            for s in stmts {
+                if stmt_holds_return(s) {
+                    collect_branch_tests(s, &mut tests);
+                }
+            }
+            for test in tests {
+                if self.expr_reads_live_return_val(
+                    test,
+                    comp_props_param.as_ref().map(|(s, _)| *s),
+                    &comp_live_prop_syms,
+                    &comp_signals,
+                    &comp_hook_results,
+                    &comp_hook_parts,
+                    &comp_context_syms,
+                    &derived_live_consts,
+                ) {
+                    return Err("live_return_branch");
+                }
+            }
         }
-        if return_count > 1 {
-            return Err("live_return_multi");
-        }
-        // If single return is a Conditional/Logical expression in component body (`return cond ? <A/> : <B/>`)
+
+        // Check returned helper call with object literal (`liveHelperArgs`)
         for s in stmts {
             if let Statement::ReturnStatement(r) = s {
-                if let Some(arg) = &r.argument {
-                    if matches!(
-                        arg,
-                        Expression::ConditionalExpression(_) | Expression::LogicalExpression(_)
-                    ) {
-                        return Err("live_return_branch");
+                if let Some(Expression::CallExpression(c)) = r.argument.as_ref() {
+                    if c.arguments
+                        .iter()
+                        .any(|a| matches!(a, Argument::ObjectExpression(_)))
+                    {
+                        return Err("live_helper_args");
                     }
-                    // Returned helper call passing an object literal -> `liveHelperArgs`
-                    if let Expression::CallExpression(c) = arg {
-                        if c.arguments
-                            .iter()
-                            .any(|a| matches!(a, Argument::ObjectExpression(_)))
-                        {
-                            return Err("live_helper_args");
+                }
+            }
+        }
+
+        // 3. Check `keepCleanupValues` (only What `useEffect` in named DOM components whose
+        //    returned cleanup actually reads a component prop or state accessor!)
+        if !self.state.ssr && !self.state.framework_file && is_named && !is_async_or_gen {
+            for s in stmts {
+                if let Statement::ExpressionStatement(es) = s {
+                    if let Expression::CallExpression(call) = &es.expression {
+                        if self.is_what_use_effect_call(call) {
+                            if let Some(first) = call.arguments.first().and_then(|a| a.as_expression())
+                            {
+                                self.check_use_effect_cleanup(
+                                    first,
+                                    comp_props_param.as_ref().map(|(s, _)| *s),
+                                    &comp_prop_syms,
+                                    &comp_signals,
+                                )?;
+                            }
                         }
                     }
                 }
             }
         }
+
+        // 4. Dev-mode diagnostic parity (`warnDerivedPropOnce` / `warnStoreHookRead`)
+        if !self.state.production && !self.state.ssr && !self.state.framework_file && is_named {
+            if self.imports_create_store {
+                return Err("create_store_dev_warn");
+            }
+            // If any non-inlined body `const` computes from a live prop and is referenced in JSX,
+            // bail in dev mode so Babel emits `ERR_PROP_READ_ONCE` (and `_readOnce` records).
+            for s in stmts {
+                if let Statement::VariableDeclaration(v) = s {
+                    if v.kind != VariableDeclarationKind::Const {
+                        continue;
+                    }
+                    if self
+                        .res
+                        .prop_alias_removals
+                        .iter()
+                        .any(|&(rs, _)| rs == v.span.start)
+                    {
+                        continue;
+                    }
+                    for d in &v.declarations {
+                        let Some(init) = &d.init else { continue; };
+                        if matches!(
+                            unwrap_expr_ast(init),
+                            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+                        ) {
+                            continue;
+                        }
+                        if self.expr_reads_prop(
+                            init,
+                            comp_props_param.as_ref().map(|(s, _)| *s),
+                            &comp_live_prop_syms,
+                        ) {
+                            return Err("derived_prop_dev_warn");
+                        }
+                    }
+                }
+            }
+        }
+
         Ok(())
     }
 
-    fn check_props_param_uses(&self, props_sid: SymbolId) -> Result<(), &'static str> {
+    fn process_ident_props_param(
+        &mut self,
+        props_sid: SymbolId,
+        props_name: &str,
+        fn_node_id: oxc_syntax::node::NodeId,
+        stmts: &'a [Statement<'a>],
+        comp_live_prop_syms: &mut FxHashSet<SymbolId>,
+    ) -> Result<(), &'static str> {
+        // First detect simple `const id = props.a.b` aliases (`inlinePropAliases`)
+        let mut inlined_decl_spans: FxHashSet<(u32, u32)> = FxHashSet::default();
+        for stmt in stmts {
+            let Statement::VariableDeclaration(v) = stmt else {
+                continue;
+            };
+            if v.kind != VariableDeclarationKind::Const || v.declarations.len() != 1 {
+                continue;
+            }
+            let decl = &v.declarations[0];
+            let BindingPattern::BindingIdentifier(alias_id) = &decl.id else {
+                continue;
+            };
+            let Some(alias_sid) = alias_id.symbol_id.get() else {
+                continue;
+            };
+            let Some(init) = &decl.init else { continue; };
+            let Some(chain) = self.extract_static_props_chain(init, props_sid) else {
+                continue;
+            };
+            if chain.is_empty() || chain[0] == "children" {
+                continue;
+            }
+            if self.scoping.symbol_is_mutated(alias_sid) {
+                continue;
+            }
+            let ref_ids = self.scoping.get_resolved_reference_ids(alias_sid);
+            if ref_ids.is_empty() {
+                continue;
+            }
+            let nodes = self.semantic.nodes();
+            let mut safe = true;
+            for rid in ref_ids {
+                let r = self.scoping.get_reference(*rid);
+                let parent = nodes.parent_node(r.node_id());
+                if matches!(
+                    parent.kind(),
+                    oxc_ast::AstKind::JSXOpeningElement(_) | oxc_ast::AstKind::JSXClosingElement(_)
+                ) {
+                    safe = false;
+                    break;
+                }
+                if let oxc_ast::AstKind::ComputedMemberExpression(cm) = parent.kind() {
+                    if static_expr_prop_name(&cm.expression).is_none() {
+                        safe = false;
+                        break;
+                    }
+                }
+                // If another `const y = alias.foo` chains off this alias, bail cleanly
+                if matches!(parent.kind(), oxc_ast::AstKind::VariableDeclarator(_)) {
+                    safe = false;
+                    break;
+                }
+            }
+            if !safe {
+                return Err("prop_alias_complex");
+            }
+            inlined_decl_spans.insert((decl.span.start, decl.span.end));
+            self.res
+                .prop_alias_removals
+                .push((v.span.start, v.span.end));
+            if !is_unreported_prop(&chain[0]) {
+                comp_live_prop_syms.insert(alias_sid);
+            }
+            if !self.state.ssr && chain.len() >= 2 {
+                for rid in ref_ids {
+                    let r = self.scoping.get_reference(*rid);
+                    let rnode = r.node_id();
+                    if self.is_node_read_only(rnode) && self.in_component_run(rnode, fn_node_id) {
+                        if let oxc_ast::AstKind::IdentifierReference(ir) = nodes.kind(rnode) {
+                            self.res
+                                .prop_alias_field_spans
+                                .insert((ir.span.start, ir.span.end));
+                        }
+                    }
+                }
+            }
+            self.res.prop_alias_bindings.insert(
+                alias_sid,
+                PropAliasInfo {
+                    props_name: props_name.to_string(),
+                    chain,
+                },
+            );
+        }
+
+        // Now inspect all references to `props_sid`
         let nodes = self.semantic.nodes();
         for ref_id in self.scoping.get_resolved_reference_ids(props_sid) {
             let reference = self.scoping.get_reference(*ref_id);
             let node_id = reference.node_id();
+            // Skip references inside an inlined `const id = props.a.b` declarator
+            if let oxc_ast::AstKind::IdentifierReference(ir) = nodes.kind(node_id) {
+                if inlined_decl_spans
+                    .iter()
+                    .any(|&(s, e)| ir.span.start >= s && ir.span.end <= e)
+                {
+                    continue;
+                }
+            }
             let parent = nodes.parent_node(node_id);
             match parent.kind() {
                 oxc_ast::AstKind::StaticMemberExpression(m) => {
-                    // Check for `props.a.b` -> `markPropFieldReads` (except `props.children` or `.map`/`.length`/method calls)
+                    let key1 = m.property.name.as_str();
+                    if key1 == "children" {
+                        continue;
+                    }
                     let gp = nodes.parent_node(parent.id());
-                    if let oxc_ast::AstKind::StaticMemberExpression(outer) = gp.kind() {
-                        // In Babel `markPropFieldReads`: `props.a.b` where `a !== 'children'` and outer is NOT a CallExpression callee (`props.items.map(...)` or `props.name.slice(...)`)
-                        // Wait: `props.items.length` or `props.user.name`: check if `gp` is a callee of CallExpression!
-                        let ggp = nodes.parent_node(gp.id());
-                        let is_callee = matches!(ggp.kind(), oxc_ast::AstKind::CallExpression(c) if c.callee.span() == outer.span);
-                        if !is_callee && m.property.name.as_str() != "children" {
-                            // `props.a.b` read! Notice in `gen-large.mjs` `props.items.map(...)` and `props.name.slice(...)` ARE callees!
-                            // Only non-callee `props.a.b` triggers `markPropFieldReads` in DOM mode.
-                            if !self.state.ssr {
-                                return Err("prop_field_read");
-                            }
+                    if matches!(gp.kind(), oxc_ast::AstKind::VariableDeclarator(_)) {
+                        return Err("prop_alias_or_body_destructure");
+                    }
+                    let outer_info = match gp.kind() {
+                        oxc_ast::AstKind::StaticMemberExpression(outer)
+                            if outer.object.span() == m.span =>
+                        {
+                            Some((outer.span, outer.property.name.as_str().to_string()))
+                        }
+                        oxc_ast::AstKind::ComputedMemberExpression(outer)
+                            if outer.object.span() == m.span =>
+                        {
+                            static_expr_prop_name(&outer.expression).map(|k2| (outer.span, k2))
+                        }
+                        _ => None,
+                    };
+                    if let Some((outer_span, key2)) = outer_info {
+                        if !self.state.ssr
+                            && self.is_node_read_only(gp.id())
+                            && self.in_component_run(gp.id(), fn_node_id)
+                        {
+                            self.res.prop_field_rewrites.insert(
+                                (outer_span.start, outer_span.end),
+                                (props_name.to_string(), key1.to_string(), key2),
+                            );
+                        }
+                    }
+                }
+                oxc_ast::AstKind::ComputedMemberExpression(m) => {
+                    let Some(key1) = static_expr_prop_name(&m.expression) else {
+                        continue;
+                    };
+                    if key1 == "children" {
+                        continue;
+                    }
+                    let gp = nodes.parent_node(parent.id());
+                    let outer_info = match gp.kind() {
+                        oxc_ast::AstKind::StaticMemberExpression(outer)
+                            if outer.object.span() == m.span =>
+                        {
+                            Some((outer.span, outer.property.name.as_str().to_string()))
+                        }
+                        oxc_ast::AstKind::ComputedMemberExpression(outer)
+                            if outer.object.span() == m.span =>
+                        {
+                            static_expr_prop_name(&outer.expression).map(|k2| (outer.span, k2))
+                        }
+                        _ => None,
+                    };
+                    if let Some((outer_span, key2)) = outer_info {
+                        if !self.state.ssr
+                            && self.is_node_read_only(gp.id())
+                            && self.in_component_run(gp.id(), fn_node_id)
+                        {
+                            self.res.prop_field_rewrites.insert(
+                                (outer_span.start, outer_span.end),
+                                (props_name.to_string(), key1, key2),
+                            );
                         }
                     }
                 }
                 oxc_ast::AstKind::SpreadElement(_) => {
-                    // `{ ...props }` in an object literal triggers `mergesLive`!
-                    // Note: JSXSpreadAttribute `{...props}` is `JSXSpreadAttribute`, NOT `SpreadElement`.
                     return Err("props_object_spread");
                 }
                 oxc_ast::AstKind::VariableDeclarator(_) => {
-                    // `const { a } = props` or `const p = props`
                     return Err("props_body_alias");
                 }
                 _ => {}
             }
         }
         Ok(())
+    }
+
+    fn mark_destructured_prop_field_reads(
+        &mut self,
+        prop_sid: SymbolId,
+        props_param_name: &str,
+        key1: &str,
+        fn_node_id: oxc_syntax::node::NodeId,
+    ) -> Result<(), &'static str> {
+        let nodes = self.semantic.nodes();
+        for ref_id in self.scoping.get_resolved_reference_ids(prop_sid) {
+            let reference = self.scoping.get_reference(*ref_id);
+            let node_id = reference.node_id();
+            let parent = nodes.parent_node(node_id);
+            let outer_info = match parent.kind() {
+                oxc_ast::AstKind::StaticMemberExpression(m) => {
+                    // Only non-optional `StaticMemberExpression` where `node_id` is `m.object`
+                    if m.optional {
+                        None
+                    } else if let oxc_ast::AstKind::IdentifierReference(ir) = nodes.kind(node_id) {
+                        if m.object.span() == ir.span {
+                            Some((m.span, m.property.name.as_str().to_string()))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                }
+                oxc_ast::AstKind::ComputedMemberExpression(m) => {
+                    if m.optional {
+                        None
+                    } else if let oxc_ast::AstKind::IdentifierReference(ir) = nodes.kind(node_id) {
+                        if m.object.span() == ir.span {
+                            static_expr_prop_name(&m.expression).map(|k2| (m.span, k2))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            if let Some((outer_span, key2)) = outer_info {
+                if self.is_node_read_only(parent.id())
+                    && self.in_component_run(parent.id(), fn_node_id)
+                {
+                    self.res.prop_field_rewrites.insert(
+                        (outer_span.start, outer_span.end),
+                        (props_param_name.to_string(), key1.to_string(), key2),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn extract_static_props_chain(&self, expr: &'a Expression<'a>, props_sid: SymbolId) -> Option<Vec<String>> {
+        let mut chain = Vec::new();
+        let mut cur = expr;
+        loop {
+            match cur {
+                Expression::StaticMemberExpression(m) => {
+                    chain.push(m.property.name.as_str().to_string());
+                    cur = &m.object;
+                }
+                Expression::ComputedMemberExpression(m) => {
+                    let k = static_expr_prop_name(&m.expression)?;
+                    chain.push(k);
+                    cur = &m.object;
+                }
+                Expression::Identifier(id) => {
+                    let rid = id.reference_id.get()?;
+                    if self.scoping.get_reference(rid).symbol_id() == Some(props_sid) && !chain.is_empty() {
+                        chain.reverse();
+                        return Some(chain);
+                    }
+                    return None;
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    /// Exact port of `live-props.js:isReadOnly`.
+    fn is_node_read_only(&self, node_id: oxc_syntax::node::NodeId) -> bool {
+        let nodes = self.semantic.nodes();
+        let node_span = nodes.kind(node_id).span();
+        let parent = nodes.parent_node(node_id);
+        match parent.kind() {
+            oxc_ast::AstKind::CallExpression(c) => c.callee.span() != node_span,
+            oxc_ast::AstKind::NewExpression(n) => n.callee.span() != node_span,
+            oxc_ast::AstKind::TaggedTemplateExpression(t) => t.tag.span() != node_span,
+            oxc_ast::AstKind::AssignmentExpression(a) => a.left.span() != node_span,
+            oxc_ast::AstKind::ForInStatement(f) => f.left.span() != node_span,
+            oxc_ast::AstKind::ForOfStatement(f) => f.left.span() != node_span,
+            oxc_ast::AstKind::UpdateExpression(_) => false,
+            oxc_ast::AstKind::UnaryExpression(u) => u.operator != UnaryOperator::Delete,
+            oxc_ast::AstKind::ArrayAssignmentTarget(_)
+            | oxc_ast::AstKind::AssignmentTargetRest(_)
+            | oxc_ast::AstKind::ObjectAssignmentTarget(_)
+            | oxc_ast::AstKind::AssignmentTargetWithDefault(_) => false,
+            _ => true,
+        }
+    }
+
+    /// Exact port of `live-props.js:inComponentRun`:
+    /// outside JSX, or in the value of a prop handed to a Component element (outside any function).
+    fn in_component_run(
+        &self,
+        mut node_id: oxc_syntax::node::NodeId,
+        fn_node_id: oxc_syntax::node::NodeId,
+    ) -> bool {
+        let nodes = self.semantic.nodes();
+        let mut in_function = false;
+        loop {
+            let parent = nodes.parent_node(node_id);
+            if parent.id() == node_id || parent.id() == fn_node_id {
+                return true;
+            }
+            match parent.kind() {
+                oxc_ast::AstKind::Function(_) | oxc_ast::AstKind::ArrowFunctionExpression(_) => {
+                    in_function = true;
+                }
+                oxc_ast::AstKind::JSXExpressionContainer(_) => {
+                    let attr = nodes.parent_node(parent.id());
+                    if in_function {
+                        return false;
+                    }
+                    if let oxc_ast::AstKind::JSXAttribute(a) = attr.kind() {
+                        let raw = attr_raw_name(&a.name);
+                        if raw == "key" || raw == "ref" {
+                            return false;
+                        }
+                        let opening = nodes.parent_node(attr.id());
+                        if let oxc_ast::AstKind::JSXOpeningElement(op) = opening.kind() {
+                            return match &op.name {
+                                JSXElementName::Identifier(id) => !is_lowercase_html_tag(id.name.as_str()),
+                                JSXElementName::IdentifierReference(id) => !is_lowercase_html_tag(id.name.as_str()),
+                                JSXElementName::MemberExpression(_) => true,
+                                _ => false,
+                            };
+                        }
+                    }
+                    return false;
+                }
+                oxc_ast::AstKind::JSXElement(_)
+                | oxc_ast::AstKind::JSXFragment(_)
+                | oxc_ast::AstKind::JSXSpreadAttribute(_)
+                | oxc_ast::AstKind::JSXSpreadChild(_) => return false,
+                oxc_ast::AstKind::Program(_) => return false,
+                _ => {}
+            }
+            node_id = parent.id();
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn expr_reads_live_return_val(
+        &self,
+        expr: &'a Expression<'a>,
+        props_sid: Option<SymbolId>,
+        live_prop_syms: &FxHashSet<SymbolId>,
+        comp_signals: &FxHashSet<SymbolId>,
+        hook_results: &FxHashSet<SymbolId>,
+        hook_parts: &FxHashSet<SymbolId>,
+        context_syms: &FxHashSet<SymbolId>,
+        derived_live_consts: &FxHashSet<SymbolId>,
+    ) -> bool {
+        match expr {
+            Expression::ArrowFunctionExpression(_)
+            | Expression::FunctionExpression(_)
+            | Expression::ClassExpression(_) => false,
+            Expression::Identifier(id) => {
+                if let Some(rid) = id.reference_id.get() {
+                    if let Some(sid) = self.scoping.get_reference(rid).symbol_id() {
+                        return live_prop_syms.contains(&sid)
+                            || context_syms.contains(&sid)
+                            || derived_live_consts.contains(&sid);
+                    }
+                }
+                false
+            }
+            Expression::StaticMemberExpression(m) => {
+                if let Expression::Identifier(obj) = &m.object {
+                    if let Some(rid) = obj.reference_id.get() {
+                        if let Some(sid) = self.scoping.get_reference(rid).symbol_id() {
+                            if Some(sid) == props_sid && !is_unreported_prop(m.property.name.as_str())
+                            {
+                                return true;
+                            }
+                            if hook_results.contains(&sid) || context_syms.contains(&sid) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                self.expr_reads_live_return_val(
+                    &m.object,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                )
+            }
+            Expression::ComputedMemberExpression(m) => {
+                if let Expression::Identifier(obj) = &m.object {
+                    if let Some(rid) = obj.reference_id.get() {
+                        if let Some(sid) = self.scoping.get_reference(rid).symbol_id() {
+                            if Some(sid) == props_sid {
+                                if static_expr_prop_name(&m.expression)
+                                    .is_none_or(|k| !is_unreported_prop(&k))
+                                {
+                                    return true;
+                                }
+                            }
+                            if hook_results.contains(&sid) || context_syms.contains(&sid) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                self.expr_reads_live_return_val(
+                    &m.object,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                ) || self.expr_reads_live_return_val(
+                    &m.expression,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                )
+            }
+            Expression::CallExpression(call) => {
+                if self.is_what_use_context_call(call) {
+                    return true;
+                }
+                match &call.callee {
+                    Expression::Identifier(id) => {
+                        if let Some(rid) = id.reference_id.get() {
+                            if let Some(sid) = self.scoping.get_reference(rid).symbol_id() {
+                                if call.arguments.is_empty() {
+                                    if comp_signals.contains(&sid)
+                                        || hook_results.contains(&sid)
+                                        || hook_parts.contains(&sid)
+                                        || self.res.signal_symbols.contains(&sid)
+                                        || (self.scoping.symbol_flags(sid).is_import()
+                                            && !self.what_imported_names.contains_key(&sid))
+                                    {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Expression::StaticMemberExpression(m) => {
+                        if let Expression::Identifier(obj) = &m.object {
+                            if let Some(rid) = obj.reference_id.get() {
+                                if let Some(sid) = self.scoping.get_reference(rid).symbol_id() {
+                                    if hook_results.contains(&sid)
+                                        || context_syms.contains(&sid)
+                                        || (self.scoping.symbol_flags(sid).is_import()
+                                            && !self.what_imported_names.contains_key(&sid))
+                                    {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                self.expr_reads_live_return_val(
+                    &call.callee,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                ) || call.arguments.iter().any(|a| {
+                    a.as_expression().is_some_and(|e| {
+                        self.expr_reads_live_return_val(
+                            e,
+                            props_sid,
+                            live_prop_syms,
+                            comp_signals,
+                            hook_results,
+                            hook_parts,
+                            context_syms,
+                            derived_live_consts,
+                        )
+                    })
+                })
+            }
+            Expression::ChainExpression(c) => match &c.expression {
+                ChainElement::CallExpression(call) => self.expr_reads_live_return_val(
+                    &call.callee,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                ) || call.arguments.iter().any(|a| {
+                    a.as_expression().is_some_and(|e| {
+                        self.expr_reads_live_return_val(
+                            e,
+                            props_sid,
+                            live_prop_syms,
+                            comp_signals,
+                            hook_results,
+                            hook_parts,
+                            context_syms,
+                            derived_live_consts,
+                        )
+                    })
+                }),
+                ChainElement::StaticMemberExpression(m) => {
+                    if let Expression::Identifier(obj) = &m.object {
+                        if let Some(rid) = obj.reference_id.get() {
+                            if let Some(sid) = self.scoping.get_reference(rid).symbol_id() {
+                                if (Some(sid) == props_sid
+                                    && !is_unreported_prop(m.property.name.as_str()))
+                                    || hook_results.contains(&sid)
+                                    || context_syms.contains(&sid)
+                                {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                    self.expr_reads_live_return_val(
+                        &m.object,
+                        props_sid,
+                        live_prop_syms,
+                        comp_signals,
+                        hook_results,
+                        hook_parts,
+                        context_syms,
+                        derived_live_consts,
+                    )
+                }
+                ChainElement::ComputedMemberExpression(m) => {
+                    self.expr_reads_live_return_val(
+                        &m.object,
+                        props_sid,
+                        live_prop_syms,
+                        comp_signals,
+                        hook_results,
+                        hook_parts,
+                        context_syms,
+                        derived_live_consts,
+                    ) || self.expr_reads_live_return_val(
+                        &m.expression,
+                        props_sid,
+                        live_prop_syms,
+                        comp_signals,
+                        hook_results,
+                        hook_parts,
+                        context_syms,
+                        derived_live_consts,
+                    )
+                }
+                _ => false,
+            },
+            Expression::UnaryExpression(u) => self.expr_reads_live_return_val(
+                &u.argument,
+                props_sid,
+                live_prop_syms,
+                comp_signals,
+                hook_results,
+                hook_parts,
+                context_syms,
+                derived_live_consts,
+            ),
+            Expression::BinaryExpression(b) => {
+                self.expr_reads_live_return_val(
+                    &b.left,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                ) || self.expr_reads_live_return_val(
+                    &b.right,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                )
+            }
+            Expression::LogicalExpression(l) => {
+                self.expr_reads_live_return_val(
+                    &l.left,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                ) || self.expr_reads_live_return_val(
+                    &l.right,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                )
+            }
+            Expression::ConditionalExpression(c) => {
+                self.expr_reads_live_return_val(
+                    &c.test,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                ) || self.expr_reads_live_return_val(
+                    &c.consequent,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                ) || self.expr_reads_live_return_val(
+                    &c.alternate,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                )
+            }
+            Expression::ParenthesizedExpression(p) => self.expr_reads_live_return_val(
+                &p.expression,
+                props_sid,
+                live_prop_syms,
+                comp_signals,
+                hook_results,
+                hook_parts,
+                context_syms,
+                derived_live_consts,
+            ),
+            Expression::TSAsExpression(e) => self.expr_reads_live_return_val(
+                &e.expression,
+                props_sid,
+                live_prop_syms,
+                comp_signals,
+                hook_results,
+                hook_parts,
+                context_syms,
+                derived_live_consts,
+            ),
+            Expression::TSSatisfiesExpression(e) => self.expr_reads_live_return_val(
+                &e.expression,
+                props_sid,
+                live_prop_syms,
+                comp_signals,
+                hook_results,
+                hook_parts,
+                context_syms,
+                derived_live_consts,
+            ),
+            Expression::TSNonNullExpression(e) => self.expr_reads_live_return_val(
+                &e.expression,
+                props_sid,
+                live_prop_syms,
+                comp_signals,
+                hook_results,
+                hook_parts,
+                context_syms,
+                derived_live_consts,
+            ),
+            Expression::TemplateLiteral(t) => t.expressions.iter().any(|e| {
+                self.expr_reads_live_return_val(
+                    e,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                )
+            }),
+            Expression::SequenceExpression(s) => s.expressions.iter().any(|e| {
+                self.expr_reads_live_return_val(
+                    e,
+                    props_sid,
+                    live_prop_syms,
+                    comp_signals,
+                    hook_results,
+                    hook_parts,
+                    context_syms,
+                    derived_live_consts,
+                )
+            }),
+            _ => false,
+        }
+    }
+
+    fn expr_reads_prop(
+        &self,
+        expr: &'a Expression<'a>,
+        props_sid: Option<SymbolId>,
+        live_prop_syms: &FxHashSet<SymbolId>,
+    ) -> bool {
+        let empty = FxHashSet::default();
+        self.expr_reads_live_return_val(
+            expr,
+            props_sid,
+            live_prop_syms,
+            &empty,
+            &empty,
+            &empty,
+            &empty,
+            &empty,
+        )
+    }
+
+    fn check_use_effect_cleanup(
+        &self,
+        cb: &'a Expression<'a>,
+        props_sid: Option<SymbolId>,
+        comp_prop_syms: &FxHashSet<SymbolId>,
+        comp_signals: &FxHashSet<SymbolId>,
+    ) -> Result<(), &'static str> {
+        if props_sid.is_none() && comp_prop_syms.is_empty() && comp_signals.is_empty() {
+            return Ok(());
+        }
+        let returned_exprs: Vec<&'a Expression<'a>> = match unwrap_expr_ast(cb) {
+            Expression::Identifier(_) => return Err("use_effect_cleanup"),
+            Expression::ArrowFunctionExpression(a) => match &a.body {
+                ArrowFunctionBody::FunctionBody(fb) => {
+                    let mut out = Vec::new();
+                    for s in &fb.statements {
+                        collect_direct_return_exprs(s, &mut out);
+                    }
+                    out
+                }
+                other => other.as_expression().into_iter().collect(),
+            },
+            Expression::FunctionExpression(f) => {
+                let mut out = Vec::new();
+                if let Some(fb) = &f.body {
+                    for s in &fb.statements {
+                        collect_direct_return_exprs(s, &mut out);
+                    }
+                }
+                out
+            }
+            _ => return Ok(()),
+        };
+        for ret in returned_exprs {
+            match unwrap_expr_ast(ret) {
+                Expression::ArrowFunctionExpression(cl) => {
+                    if self.arrow_body_reads_cleanup_live(cl, props_sid, comp_prop_syms, comp_signals) {
+                        return Err("use_effect_cleanup");
+                    }
+                }
+                Expression::FunctionExpression(cl) => {
+                    if let Some(fb) = &cl.body {
+                        if fb.statements.iter().any(|s| {
+                            self.stmt_reads_cleanup_live(s, props_sid, comp_prop_syms, comp_signals)
+                        }) {
+                            return Err("use_effect_cleanup");
+                        }
+                    }
+                }
+                Expression::Identifier(_) if !self.state.production => {
+                    return Err("use_effect_cleanup_dev_warn");
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn arrow_body_reads_cleanup_live(
+        &self,
+        a: &'a ArrowFunctionExpression<'a>,
+        props_sid: Option<SymbolId>,
+        comp_prop_syms: &FxHashSet<SymbolId>,
+        comp_signals: &FxHashSet<SymbolId>,
+    ) -> bool {
+        match &a.body {
+            ArrowFunctionBody::FunctionBody(fb) => fb
+                .statements
+                .iter()
+                .any(|s| self.stmt_reads_cleanup_live(s, props_sid, comp_prop_syms, comp_signals)),
+            other => other
+                .as_expression()
+                .is_some_and(|e| self.expr_reads_cleanup_live(e, props_sid, comp_prop_syms, comp_signals)),
+        }
+    }
+
+    fn stmt_reads_cleanup_live(
+        &self,
+        stmt: &'a Statement<'a>,
+        props_sid: Option<SymbolId>,
+        comp_prop_syms: &FxHashSet<SymbolId>,
+        comp_signals: &FxHashSet<SymbolId>,
+    ) -> bool {
+        match stmt {
+            Statement::ExpressionStatement(e) => {
+                self.expr_reads_cleanup_live(&e.expression, props_sid, comp_prop_syms, comp_signals)
+            }
+            Statement::ReturnStatement(r) => r.argument.as_ref().is_some_and(|e| {
+                self.expr_reads_cleanup_live(e, props_sid, comp_prop_syms, comp_signals)
+            }),
+            Statement::VariableDeclaration(v) => v.declarations.iter().any(|d| {
+                d.init.as_ref().is_some_and(|e| {
+                    self.expr_reads_cleanup_live(e, props_sid, comp_prop_syms, comp_signals)
+                })
+            }),
+            Statement::BlockStatement(b) => b
+                .body
+                .iter()
+                .any(|s| self.stmt_reads_cleanup_live(s, props_sid, comp_prop_syms, comp_signals)),
+            Statement::IfStatement(i) => {
+                self.expr_reads_cleanup_live(&i.test, props_sid, comp_prop_syms, comp_signals)
+                    || self.stmt_reads_cleanup_live(
+                        &i.consequent,
+                        props_sid,
+                        comp_prop_syms,
+                        comp_signals,
+                    )
+                    || i.alternate.as_ref().is_some_and(|a| {
+                        self.stmt_reads_cleanup_live(a, props_sid, comp_prop_syms, comp_signals)
+                    })
+            }
+            Statement::TryStatement(t) => {
+                t.block
+                    .body
+                    .iter()
+                    .any(|s| self.stmt_reads_cleanup_live(s, props_sid, comp_prop_syms, comp_signals))
+                    || t.handler.as_ref().is_some_and(|h| {
+                        h.body.body.iter().any(|s| {
+                            self.stmt_reads_cleanup_live(s, props_sid, comp_prop_syms, comp_signals)
+                        })
+                    })
+                    || t.finalizer.as_ref().is_some_and(|f| {
+                        f.body.iter().any(|s| {
+                            self.stmt_reads_cleanup_live(s, props_sid, comp_prop_syms, comp_signals)
+                        })
+                    })
+            }
+            _ => false,
+        }
+    }
+
+    fn expr_reads_cleanup_live(
+        &self,
+        expr: &'a Expression<'a>,
+        props_sid: Option<SymbolId>,
+        comp_prop_syms: &FxHashSet<SymbolId>,
+        comp_signals: &FxHashSet<SymbolId>,
+    ) -> bool {
+        match expr {
+            Expression::Identifier(id) => {
+                if let Some(rid) = id.reference_id.get() {
+                    if let Some(sid) = self.scoping.get_reference(rid).symbol_id() {
+                        return Some(sid) == props_sid || comp_prop_syms.contains(&sid);
+                    }
+                }
+                false
+            }
+            Expression::CallExpression(c) => {
+                if c.arguments.is_empty() {
+                    if let Expression::Identifier(id) = &c.callee {
+                        if let Some(rid) = id.reference_id.get() {
+                            if let Some(sid) = self.scoping.get_reference(rid).symbol_id() {
+                                if comp_signals.contains(&sid) {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+                self.expr_reads_cleanup_live(&c.callee, props_sid, comp_prop_syms, comp_signals)
+                    || c.arguments.iter().any(|a| {
+                        a.as_expression().is_some_and(|e| {
+                            self.expr_reads_cleanup_live(e, props_sid, comp_prop_syms, comp_signals)
+                        })
+                    })
+            }
+            Expression::StaticMemberExpression(m) => {
+                self.expr_reads_cleanup_live(&m.object, props_sid, comp_prop_syms, comp_signals)
+            }
+            Expression::ComputedMemberExpression(m) => {
+                self.expr_reads_cleanup_live(&m.object, props_sid, comp_prop_syms, comp_signals)
+                    || self.expr_reads_cleanup_live(
+                        &m.expression,
+                        props_sid,
+                        comp_prop_syms,
+                        comp_signals,
+                    )
+            }
+            Expression::ChainExpression(c) => match &c.expression {
+                ChainElement::CallExpression(call) => {
+                    self.expr_reads_cleanup_live(&call.callee, props_sid, comp_prop_syms, comp_signals)
+                        || call.arguments.iter().any(|a| {
+                            a.as_expression().is_some_and(|e| {
+                                self.expr_reads_cleanup_live(e, props_sid, comp_prop_syms, comp_signals)
+                            })
+                        })
+                }
+                ChainElement::StaticMemberExpression(m) => {
+                    self.expr_reads_cleanup_live(&m.object, props_sid, comp_prop_syms, comp_signals)
+                }
+                ChainElement::ComputedMemberExpression(m) => {
+                    self.expr_reads_cleanup_live(&m.object, props_sid, comp_prop_syms, comp_signals)
+                        || self.expr_reads_cleanup_live(
+                            &m.expression,
+                            props_sid,
+                            comp_prop_syms,
+                            comp_signals,
+                        )
+                }
+                _ => false,
+            },
+            Expression::ArrowFunctionExpression(a) => {
+                self.arrow_body_reads_cleanup_live(a, props_sid, comp_prop_syms, comp_signals)
+            }
+            Expression::FunctionExpression(f) => f.body.as_ref().is_some_and(|fb| {
+                fb.statements.iter().any(|s| {
+                    self.stmt_reads_cleanup_live(s, props_sid, comp_prop_syms, comp_signals)
+                })
+            }),
+            Expression::BinaryExpression(b) => {
+                self.expr_reads_cleanup_live(&b.left, props_sid, comp_prop_syms, comp_signals)
+                    || self.expr_reads_cleanup_live(&b.right, props_sid, comp_prop_syms, comp_signals)
+            }
+            Expression::LogicalExpression(l) => {
+                self.expr_reads_cleanup_live(&l.left, props_sid, comp_prop_syms, comp_signals)
+                    || self.expr_reads_cleanup_live(&l.right, props_sid, comp_prop_syms, comp_signals)
+            }
+            Expression::ConditionalExpression(c) => {
+                self.expr_reads_cleanup_live(&c.test, props_sid, comp_prop_syms, comp_signals)
+                    || self.expr_reads_cleanup_live(
+                        &c.consequent,
+                        props_sid,
+                        comp_prop_syms,
+                        comp_signals,
+                    )
+                    || self.expr_reads_cleanup_live(
+                        &c.alternate,
+                        props_sid,
+                        comp_prop_syms,
+                        comp_signals,
+                    )
+            }
+            Expression::UnaryExpression(u) => {
+                self.expr_reads_cleanup_live(&u.argument, props_sid, comp_prop_syms, comp_signals)
+            }
+            Expression::ParenthesizedExpression(p) => {
+                self.expr_reads_cleanup_live(&p.expression, props_sid, comp_prop_syms, comp_signals)
+            }
+            Expression::AssignmentExpression(a) => {
+                self.expr_reads_cleanup_live(&a.right, props_sid, comp_prop_syms, comp_signals)
+            }
+            Expression::SequenceExpression(s) => s.expressions.iter().any(|e| {
+                self.expr_reads_cleanup_live(e, props_sid, comp_prop_syms, comp_signals)
+            }),
+            Expression::TemplateLiteral(t) => t.expressions.iter().any(|e| {
+                self.expr_reads_cleanup_live(e, props_sid, comp_prop_syms, comp_signals)
+            }),
+            Expression::ArrayExpression(a) => a.elements.iter().any(|el| {
+                el.as_expression().is_some_and(|e| {
+                    self.expr_reads_cleanup_live(e, props_sid, comp_prop_syms, comp_signals)
+                })
+            }),
+            Expression::ObjectExpression(o) => o.properties.iter().any(|p| match p {
+                ObjectPropertyKind::ObjectProperty(prop) => self.expr_reads_cleanup_live(
+                    &prop.value,
+                    props_sid,
+                    comp_prop_syms,
+                    comp_signals,
+                ),
+                ObjectPropertyKind::SpreadProperty(s) => self.expr_reads_cleanup_live(
+                    &s.argument,
+                    props_sid,
+                    comp_prop_syms,
+                    comp_signals,
+                ),
+                _ => false,
+            }),
+            _ => false,
+        }
     }
 
     fn scan_expr(&mut self, expr: &'a Expression<'a>, in_component: bool) -> Result<(), &'static str> {
@@ -950,20 +2300,6 @@ impl<'a, 'b> ScanCtx<'a, 'b> {
             Expression::ArrowFunctionExpression(a) => self.scan_arrow(a)?,
             Expression::FunctionExpression(f) => self.scan_function(f)?,
             Expression::CallExpression(c) => {
-                // Check `useEffect` with returned cleanup in component -> `keepCleanupValues`
-                if in_component {
-                    if let Expression::Identifier(id) = &c.callee {
-                        let name = id.name.as_str();
-                        if name == "useEffect" || self.use_effect_locals.contains(name) {
-                            if let Some(first) = c.arguments.first().and_then(|a| a.as_expression())
-                            {
-                                if callback_may_return(first) {
-                                    return Err("use_effect_cleanup");
-                                }
-                            }
-                        }
-                    }
-                }
                 // Check `.map()` / `.flatMap()` returning JSX -> mark row key element
                 if let Expression::StaticMemberExpression(m) = &c.callee {
                     if matches!(m.property.name.as_str(), "map" | "flatMap") {
@@ -1371,104 +2707,253 @@ fn body_calls_h(body: &FunctionBody<'_>, h_locals: &FxHashSet<String>) -> bool {
     })
 }
 
-fn count_direct_returns(stmt: &Statement<'_>, count: &mut usize) -> Result<(), &'static str> {
-    match stmt {
-        Statement::ReturnStatement(_) => {
-            *count += 1;
+fn is_unlive_what_hook(name: &str) -> bool {
+    matches!(
+        name,
+        "useRef"
+            | "useCallback"
+            | "useId"
+            | "useEffect"
+            | "useContext"
+            | "useParams"
+            | "useSearch"
+            | "useRoute"
+            | "useNavigate"
+    )
+}
+
+fn is_unreported_prop(name: &str) -> bool {
+    matches!(name, "children" | "params" | "route")
+}
+
+fn unwrap_expr_ast<'a>(mut expr: &'a Expression<'a>) -> &'a Expression<'a> {
+    loop {
+        match expr {
+            Expression::ParenthesizedExpression(p) => expr = &p.expression,
+            Expression::TSAsExpression(e) => expr = &e.expression,
+            Expression::TSSatisfiesExpression(e) => expr = &e.expression,
+            Expression::TSNonNullExpression(e) => expr = &e.expression,
+            _ => return expr,
         }
-        Statement::BlockStatement(b) => {
-            for s in &b.body {
-                count_direct_returns(s, count)?;
+    }
+}
+
+fn collect_first_signal_sym(pat: &BindingPattern<'_>, out: &mut FxHashSet<SymbolId>) {
+    match pat {
+        BindingPattern::BindingIdentifier(id) => {
+            if let Some(sid) = id.symbol_id.get() {
+                out.insert(sid);
             }
         }
-        Statement::IfStatement(i) => {
-            let mut inner = 0;
-            count_direct_returns(&i.consequent, &mut inner)?;
-            if let Some(alt) = &i.alternate {
-                count_direct_returns(alt, &mut inner)?;
-            }
-            if inner > 0 {
-                return Err("live_return_if");
-            }
-        }
-        Statement::SwitchStatement(sw) => {
-            let mut inner = 0;
-            for c in &sw.cases {
-                for s in &c.consequent {
-                    count_direct_returns(s, &mut inner)?;
+        BindingPattern::ArrayPattern(arr) => {
+            if let Some(Some(BindingPattern::BindingIdentifier(id))) =
+                arr.elements.first().map(|el| el.as_binding_pattern())
+            {
+                if let Some(sid) = id.symbol_id.get() {
+                    out.insert(sid);
                 }
-            }
-            if inner > 0 {
-                return Err("live_return_switch");
             }
         }
         _ => {}
     }
-    Ok(())
 }
 
-fn callback_may_return(expr: &Expression<'_>) -> bool {
-    match expr {
-        Expression::ArrowFunctionExpression(a) => match &a.body {
-            ArrowFunctionBody::FunctionBody(fb) => {
-                let mut c = 0;
-                for s in &fb.statements {
-                    if count_any_return(s, &mut c) {
-                        return true;
-                    }
-                }
-                c > 0
+fn collect_pattern_syms(pat: &BindingPattern<'_>, out: &mut FxHashSet<SymbolId>) {
+    match pat {
+        BindingPattern::BindingIdentifier(id) => {
+            if let Some(sid) = id.symbol_id.get() {
+                out.insert(sid);
             }
-            _ => true,
-        },
-        Expression::FunctionExpression(f) => {
-            if let Some(body) = &f.body {
-                let mut c = 0;
-                for s in &body.statements {
-                    if count_any_return(s, &mut c) {
-                        return true;
-                    }
-                }
-                return c > 0;
-            }
-            false
         }
-        Expression::Identifier(_) => true, // local callback reference
+        BindingPattern::ObjectPattern(obj) => {
+            for p in &obj.properties {
+                collect_pattern_syms(&p.value, out);
+            }
+            if let Some(rest) = &obj.rest {
+                collect_pattern_syms(&rest.argument, out);
+            }
+        }
+        BindingPattern::ArrayPattern(arr) => {
+            for el in &arr.elements {
+                if let Some(bp) = el.as_binding_pattern() {
+                    collect_pattern_syms(bp, out);
+                }
+            }
+            if let Some(rest) = &arr.rest {
+                collect_pattern_syms(&rest.argument, out);
+            }
+        }
+        BindingPattern::AssignmentPattern(ap) => collect_pattern_syms(&ap.left, out),
+    }
+}
+
+fn static_expr_prop_name(expr: &Expression<'_>) -> Option<String> {
+    match expr {
+        Expression::StringLiteral(s) => s.value.as_str().map(|v| v.to_string()),
+        Expression::NumericLiteral(n) => Some(n.value.to_string()),
+        _ => None,
+    }
+}
+
+fn stmt_holds_return(stmt: &Statement<'_>) -> bool {
+    match stmt {
+        Statement::ReturnStatement(_) => true,
+        Statement::BlockStatement(b) => b.body.iter().any(stmt_holds_return),
+        Statement::IfStatement(i) => {
+            stmt_holds_return(&i.consequent)
+                || i.alternate.as_ref().is_some_and(stmt_holds_return)
+        }
+        Statement::SwitchStatement(sw) => sw
+            .cases
+            .iter()
+            .any(|c| c.consequent.iter().any(stmt_holds_return)),
+        Statement::ForStatement(f) => stmt_holds_return(&f.body),
+        Statement::ForOfStatement(f) => stmt_holds_return(&f.body),
+        Statement::ForInStatement(f) => stmt_holds_return(&f.body),
+        Statement::WhileStatement(w) => stmt_holds_return(&w.body),
+        Statement::DoWhileStatement(w) => stmt_holds_return(&w.body),
+        Statement::TryStatement(t) => {
+            t.block.body.iter().any(stmt_holds_return)
+                || t.handler
+                    .as_ref()
+                    .is_some_and(|h| h.body.body.iter().any(stmt_holds_return))
+                || t.finalizer
+                    .as_ref()
+                    .is_some_and(|f| f.body.iter().any(stmt_holds_return))
+        }
+        Statement::LabeledStatement(l) => stmt_holds_return(&l.body),
         _ => false,
     }
 }
 
-fn count_any_return(stmt: &Statement<'_>, count: &mut usize) -> bool {
+fn collect_branch_tests<'a>(stmt: &'a Statement<'a>, out: &mut Vec<&'a Expression<'a>>) {
     match stmt {
         Statement::ReturnStatement(r) => {
-            if r.argument.is_some() {
-                *count += 1;
-                return true;
+            if let Some(arg) = &r.argument {
+                match unwrap_expr_ast(arg) {
+                    Expression::ConditionalExpression(c) => out.push(&c.test),
+                    Expression::LogicalExpression(l) => out.push(&l.left),
+                    _ => {}
+                }
             }
-            false
         }
-        Statement::BlockStatement(b) => b.body.iter().any(|s| count_any_return(s, count)),
         Statement::IfStatement(i) => {
-            count_any_return(&i.consequent, count)
-                || i.alternate
-                    .as_ref()
-                    .is_some_and(|a| count_any_return(a, count))
+            if stmt_holds_return(stmt) {
+                out.push(&i.test);
+            }
+            collect_branch_tests(&i.consequent, out);
+            if let Some(alt) = &i.alternate {
+                collect_branch_tests(alt, out);
+            }
         }
-        _ => false,
+        Statement::BlockStatement(b) => {
+            for s in &b.body {
+                collect_branch_tests(s, out);
+            }
+        }
+        Statement::SwitchStatement(sw) => {
+            if stmt_holds_return(stmt) {
+                out.push(&sw.discriminant);
+            }
+            for c in &sw.cases {
+                for s in &c.consequent {
+                    collect_branch_tests(s, out);
+                }
+            }
+        }
+        Statement::ForStatement(f) => {
+            if stmt_holds_return(stmt) {
+                if let Some(t) = &f.test {
+                    out.push(t);
+                }
+            }
+            collect_branch_tests(&f.body, out);
+        }
+        Statement::ForOfStatement(f) => {
+            if stmt_holds_return(stmt) {
+                out.push(&f.right);
+            }
+            collect_branch_tests(&f.body, out);
+        }
+        Statement::ForInStatement(f) => {
+            if stmt_holds_return(stmt) {
+                out.push(&f.right);
+            }
+            collect_branch_tests(&f.body, out);
+        }
+        Statement::WhileStatement(w) => {
+            if stmt_holds_return(stmt) {
+                out.push(&w.test);
+            }
+            collect_branch_tests(&w.body, out);
+        }
+        Statement::DoWhileStatement(w) => {
+            if stmt_holds_return(stmt) {
+                out.push(&w.test);
+            }
+            collect_branch_tests(&w.body, out);
+        }
+        Statement::TryStatement(t) => {
+            for s in &t.block.body {
+                collect_branch_tests(s, out);
+            }
+            if let Some(h) = &t.handler {
+                for s in &h.body.body {
+                    collect_branch_tests(s, out);
+                }
+            }
+            if let Some(f) = &t.finalizer {
+                for s in &f.body {
+                    collect_branch_tests(s, out);
+                }
+            }
+        }
+        Statement::LabeledStatement(l) => collect_branch_tests(&l.body, out),
+        _ => {}
     }
 }
 
-fn is_props_member_or_ident(expr: &Expression<'_>, props_syms: &FxHashSet<SymbolId>) -> bool {
-    match expr {
-        Expression::Identifier(id) => {
-            // Checked via name fallback only if props_syms non-empty
-            let _ = (id, props_syms);
-            false
+fn collect_direct_return_exprs<'a>(stmt: &'a Statement<'a>, out: &mut Vec<&'a Expression<'a>>) {
+    match stmt {
+        Statement::ReturnStatement(r) => {
+            if let Some(arg) = &r.argument {
+                out.push(arg);
+            }
         }
-        Expression::StaticMemberExpression(m) => {
-            matches!(&m.object, Expression::Identifier(id) if id.name.as_str() == "props" && !props_syms.is_empty())
+        Statement::BlockStatement(b) => {
+            for s in &b.body {
+                collect_direct_return_exprs(s, out);
+            }
         }
-        _ => false,
+        Statement::IfStatement(i) => {
+            collect_direct_return_exprs(&i.consequent, out);
+            if let Some(alt) = &i.alternate {
+                collect_direct_return_exprs(alt, out);
+            }
+        }
+        Statement::SwitchStatement(sw) => {
+            for c in &sw.cases {
+                for s in &c.consequent {
+                    collect_direct_return_exprs(s, out);
+                }
+            }
+        }
+        Statement::TryStatement(t) => {
+            for s in &t.block.body {
+                collect_direct_return_exprs(s, out);
+            }
+            if let Some(h) = &t.handler {
+                for s in &h.body.body {
+                    collect_direct_return_exprs(s, out);
+                }
+            }
+            if let Some(f) = &t.finalizer {
+                for s in &f.body {
+                    collect_direct_return_exprs(s, out);
+                }
+            }
+        }
+        _ => {}
     }
 }
 

@@ -65,9 +65,19 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
             self.patches
                 .replace(dp.pattern_span.start, dp.pattern_span.end, dp.param_name.clone());
         }
+        // Remove inlined `const id = props.a.b;` declarations (`inlinePropAliases`)
+        for &(s, e) in &self.analysis.prop_alias_removals {
+            self.patches.replace(s, e, String::new());
+        }
         // Apply top-level TS erasures outside JSX spans
         for &(s, e) in &self.ts_erasures {
-            if !self.is_inside_any_jsx(s, e) {
+            if !self.is_inside_any_jsx(s, e)
+                && !self
+                    .analysis
+                    .prop_alias_removals
+                    .iter()
+                    .any(|&(rs, re)| s >= rs && e <= re)
+            {
                 self.patches.replace(s, e, String::new());
             }
         }
@@ -203,6 +213,14 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
         stmt_start: u32,
         in_stmt_list: bool,
     ) -> Result<(), &'static str> {
+        if self
+            .analysis
+            .prop_alias_removals
+            .iter()
+            .any(|&(rs, _)| rs == v.span.start)
+        {
+            return Ok(());
+        }
         let single = v.declarations.len() == 1;
         for d in &v.declarations {
             if let Some(init) = &d.init {
@@ -374,7 +392,9 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
                 }
             }
             Expression::Identifier(id) => {
-                if let Some((param, key)) = self.destructured_prop_of(id) {
+                if let Some(repl) = self.prop_alias_replacement(id) {
+                    self.patches.replace(id.span.start, id.span.end, repl);
+                } else if let Some((param, key)) = self.destructured_prop_of(id) {
                     self.patches
                         .replace(id.span.start, id.span.end, format!("{param}.{key}"));
                 }
@@ -514,6 +534,14 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
                         ObjectPropertyKind::ObjectProperty(p) => {
                             if p.shorthand {
                                 if let Expression::Identifier(id) = &p.value {
+                                    if let Some(repl) = self.prop_alias_replacement(id) {
+                                        self.patches.replace(
+                                            p.span.start,
+                                            p.span.end,
+                                            format!("{}: {repl}", id.name.as_str()),
+                                        );
+                                        continue;
+                                    }
                                     if let Some((param, key)) = self.destructured_prop_of(id) {
                                         self.patches.replace(
                                             p.span.start,
@@ -540,8 +568,46 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
                     self.visit_expr(e, None, false, false, false)?;
                 }
             }
-            Expression::StaticMemberExpression(m) => self.visit_expr(&m.object, None, false, false, false)?,
+            Expression::StaticMemberExpression(m) => {
+                if let Some((pname, k1, k2)) = self
+                    .analysis
+                    .prop_field_rewrites
+                    .get(&(m.span.start, m.span.end))
+                    .cloned()
+                {
+                    let pf = self.state.helper("_$propField");
+                    self.patches.replace(
+                        m.span.start,
+                        m.span.end,
+                        format!(
+                            "{pf}({pname}, {}, {})",
+                            js_string_literal(&k1),
+                            js_string_literal(&k2)
+                        ),
+                    );
+                    return Ok(());
+                }
+                self.visit_expr(&m.object, None, false, false, false)?;
+            }
             Expression::ComputedMemberExpression(m) => {
+                if let Some((pname, k1, k2)) = self
+                    .analysis
+                    .prop_field_rewrites
+                    .get(&(m.span.start, m.span.end))
+                    .cloned()
+                {
+                    let pf = self.state.helper("_$propField");
+                    self.patches.replace(
+                        m.span.start,
+                        m.span.end,
+                        format!(
+                            "{pf}({pname}, {}, {})",
+                            js_string_literal(&k1),
+                            js_string_literal(&k2)
+                        ),
+                    );
+                    return Ok(());
+                }
                 self.visit_expr(&m.object, None, false, false, false)?;
                 self.visit_expr(&m.expression, None, false, false, false)?;
             }
@@ -590,6 +656,35 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
         self.analysis.destructured_prop_bindings.get(&sid).cloned()
     }
 
+    fn prop_alias_replacement(&mut self, id: &IdentifierReference<'_>) -> Option<String> {
+        let rid = id.reference_id.get()?;
+        let sid = self.semantic.scoping().get_reference(rid).symbol_id()?;
+        let info = self.analysis.prop_alias_bindings.get(&sid)?.clone();
+        if self
+            .analysis
+            .prop_alias_field_spans
+            .contains(&(id.span.start, id.span.end))
+            && info.chain.len() >= 2
+        {
+            let pf = self.state.helper("_$propField");
+            let mut out = format!(
+                "{pf}({}, {}, {})",
+                info.props_name,
+                js_string_literal(&info.chain[0]),
+                js_string_literal(&info.chain[1])
+            );
+            for k in &info.chain[2..] {
+                out.push_str(&format_member_access(k));
+            }
+            return Some(out);
+        }
+        let mut out = info.props_name;
+        for k in &info.chain {
+            out.push_str(&format_member_access(k));
+        }
+        Some(out)
+    }
+
     fn expr_claims_dom(&self, code: &str) -> bool {
         code.contains("_$claim") || code.contains("_$createComponent") || code.contains("_$members")
     }
@@ -634,6 +729,8 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
         if !self.analysis.span_has_jsx(span)
             && self.row_stack.is_empty()
             && self.analysis.destructured_prop_bindings.is_empty()
+            && self.analysis.prop_alias_bindings.is_empty()
+            && !self.analysis.has_prop_field_in_span(span)
             && !has_ts
         {
             return Ok(self.source[span.start as usize..span.end as usize].to_string());
@@ -698,6 +795,24 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
                 patches.replace(fr.span.start, fr.span.end, code);
             }
             Expression::StaticMemberExpression(m) => {
+                if let Some((pname, k1, k2)) = self
+                    .analysis
+                    .prop_field_rewrites
+                    .get(&(m.span.start, m.span.end))
+                    .cloned()
+                {
+                    let pf = self.state.helper("_$propField");
+                    patches.replace(
+                        m.span.start,
+                        m.span.end,
+                        format!(
+                            "{pf}({pname}, {}, {})",
+                            js_string_literal(&k1),
+                            js_string_literal(&k2)
+                        ),
+                    );
+                    return Ok(());
+                }
                 // Keyed row item property read: `item.text` -> `_$item(_item$0, "text").text`
                 // UNLESS `prop == row.key_prop` (constant for the lifetime of the keyed row!)
                 if let Expression::Identifier(obj_id) = &m.object {
@@ -732,7 +847,9 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
                         return Ok(());
                     }
                 }
-                if let Some((param, key)) = self.destructured_prop_of(id) {
+                if let Some(repl) = self.prop_alias_replacement(id) {
+                    patches.replace(id.span.start, id.span.end, repl);
+                } else if let Some((param, key)) = self.destructured_prop_of(id) {
                     patches.replace(id.span.start, id.span.end, format!("{param}.{key}"));
                 }
             }
@@ -833,6 +950,14 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
                                             continue;
                                         }
                                     }
+                                    if let Some(repl) = self.prop_alias_replacement(id) {
+                                        patches.replace(
+                                            prop.span.start,
+                                            prop.span.end,
+                                            format!("{}: {repl}", id.name.as_str()),
+                                        );
+                                        continue;
+                                    }
                                     if let Some((param, key)) = self.destructured_prop_of(id) {
                                         patches.replace(
                                             prop.span.start,
@@ -862,6 +987,24 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
                 }
             }
             Expression::ComputedMemberExpression(m) => {
+                if let Some((pname, k1, k2)) = self
+                    .analysis
+                    .prop_field_rewrites
+                    .get(&(m.span.start, m.span.end))
+                    .cloned()
+                {
+                    let pf = self.state.helper("_$propField");
+                    patches.replace(
+                        m.span.start,
+                        m.span.end,
+                        format!(
+                            "{pf}({pname}, {}, {})",
+                            js_string_literal(&k1),
+                            js_string_literal(&k2)
+                        ),
+                    );
+                    return Ok(());
+                }
                 self.collect_expr_patches(&m.object, patches, false)?;
                 self.collect_expr_patches(&m.expression, patches, false)?;
             }
@@ -1480,7 +1623,7 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
         stmts: &mut Vec<String>,
     ) -> Result<(), &'static str> {
         let attrs = self.effective_attributes(el);
-        // Check spreads
+        // Check spreads (`mergesSpreads` in babel/dom.js:365-382, 815-858)
         let spread_positions: Vec<usize> = attrs
             .iter()
             .enumerate()
@@ -1489,23 +1632,194 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
             })
             .collect();
 
-        if spread_positions.len() >= 2 {
-            // Multiple spreads -> bail for now (very rare, handled cleanly by Babel)
-            return Err("multi_spread_host");
-        }
-        if let Some(&sp_pos) = spread_positions.first() {
-            // Check if any non-template attr precedes the spread -> `mergesSpreads`
+        if let Some(&last_sp) = spread_positions.last() {
+            let mut contested = spread_positions.len() >= 2;
             let mut seen_cl = false;
-            for (_, item) in &attrs[..sp_pos] {
-                if let JSXAttributeItem::Attribute(a) = item {
-                    let raw = attr_raw_name(&a.name);
-                    if raw == "classList" {
-                        seen_cl = true;
-                    }
-                    if raw != "key" && raw != "ref" && !self.is_template_attr(el, tag, a, false, seen_cl) {
-                        return Err("preceding_attr_before_spread");
+            if !contested {
+                for (pos, (_, item)) in attrs[..last_sp].iter().enumerate() {
+                    if let JSXAttributeItem::Attribute(a) = item {
+                        let raw = attr_raw_name(&a.name);
+                        if raw == "classList" {
+                            seen_cl = true;
+                        }
+                        if raw.starts_with("bind:") || raw.contains('|') || raw.contains("__") {
+                            continue;
+                        }
+                        if raw != "key" && raw != "ref" {
+                            let in_tmpl = self.is_template_attr(el, tag, a, false, seen_cl);
+                            let falls_back = attrs[pos + 1..].iter().any(|(_, later)| {
+                                matches!(
+                                    later,
+                                    JSXAttributeItem::SpreadAttribute(sp)
+                                        if self.rcx().is_live_spread(&sp.argument)
+                                )
+                            });
+                            if !in_tmpl || falls_back {
+                                contested = true;
+                                break;
+                            }
+                        }
                     }
                 }
+            }
+            if contested {
+                if attrs.iter().any(|(_, item)| {
+                    matches!(item, JSXAttributeItem::Attribute(a) if {
+                        let r = attr_raw_name(&a.name);
+                        r.starts_with("bind:") || r.contains('|') || r.contains("__")
+                    })
+                }) {
+                    return Err("unmerged_attr_with_spread");
+                }
+                if matches!(tag, "select" | "option" | "optgroup") {
+                    self.state.makes_selects = true;
+                }
+                let mut parts: Vec<String> = Vec::new();
+                let mut cur_lit: Vec<String> = Vec::new();
+                let mut refs: Vec<(String, bool)> = Vec::new();
+                let mut seen_sp_m = false;
+                let mut seen_cl_m = false;
+                let flush_lit = |cur_lit: &mut Vec<String>, parts: &mut Vec<String>| {
+                    if !cur_lit.is_empty() {
+                        parts.push(format!("{{ __proto__: null, {} }}", cur_lit.join(", ")));
+                        cur_lit.clear();
+                    }
+                };
+                for (pos, (_, item)) in attrs.iter().enumerate() {
+                    match item {
+                        JSXAttributeItem::SpreadAttribute(sp) => {
+                            seen_sp_m = true;
+                            flush_lit(&mut cur_lit, &mut parts);
+                            let code = self.emit_expr(&sp.argument, false)?;
+                            parts.push(code);
+                        }
+                        JSXAttributeItem::Attribute(a) => {
+                            let raw = attr_raw_name(&a.name);
+                            if raw == "classList" {
+                                seen_cl_m = true;
+                            }
+                            if raw == "key" {
+                                continue;
+                            }
+                            let in_tmpl = self.is_template_attr(el, tag, a, seen_sp_m, seen_cl_m);
+                            let falls_back = attrs[pos + 1..].iter().any(|(_, later)| {
+                                matches!(
+                                    later,
+                                    JSXAttributeItem::SpreadAttribute(sp)
+                                        if self.rcx().is_live_spread(&sp.argument)
+                                )
+                            });
+                            if in_tmpl && !falls_back {
+                                continue;
+                            }
+                            if raw == "ref" {
+                                if let Some(JSXAttributeValue::ExpressionContainer(ec)) = &a.value {
+                                    if let Some(expr) = ec.expression.as_expression() {
+                                        let mut ref_stmts = Vec::new();
+                                        let code = self.emit_expr(expr, false)?;
+                                        match unwrap_parens(expr) {
+                                            Expression::ArrowFunctionExpression(_)
+                                            | Expression::FunctionExpression(_) => {
+                                                ref_stmts.push(format!("({code})({el_id});"));
+                                            }
+                                            Expression::Identifier(id) => {
+                                                let is_mut_var = self.symbol_of(id).is_some_and(|sid| {
+                                                    let flags = self.semantic.scoping().symbol_flags(sid);
+                                                    !flags.is_const_variable()
+                                                });
+                                                let apply_ref = self.state.helper("_$applyRef");
+                                                if is_mut_var {
+                                                    ref_stmts.push(format!(
+                                                        "{code} = {code} != null && {code}.nodeType > 0 ? {el_id} : {apply_ref}({code}, {el_id});"
+                                                    ));
+                                                } else {
+                                                    ref_stmts.push(format!("{apply_ref}({code}, {el_id});"));
+                                                }
+                                            }
+                                            _ => {
+                                                let apply_ref = self.state.helper("_$applyRef");
+                                                ref_stmts.push(format!("{apply_ref}({code}, {el_id});"));
+                                            }
+                                        }
+                                        for rs in ref_stmts {
+                                            refs.push((rs, pos > last_sp));
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
+                            let key_str = js_prop_key(&raw);
+                            let (val_code, is_live) = match &a.value {
+                                None => ("true".to_string(), false),
+                                Some(JSXAttributeValue::StringLiteral(s)) => {
+                                    let raw_s = s.value.as_str().ok_or("lone_surrogate")?;
+                                    let d = decode_jsx_entities(raw_s)
+                                        .ok_or("unknown_jsx_entity")?;
+                                    (js_string_literal(&d), false)
+                                }
+                                Some(JSXAttributeValue::ExpressionContainer(ec)) => {
+                                    let Some(expr) = ec.expression.as_expression() else {
+                                        continue;
+                                    };
+                                    let inner = unwrap_parens(expr);
+                                    let is_fn = matches!(
+                                        inner,
+                                        Expression::ArrowFunctionExpression(_)
+                                            | Expression::FunctionExpression(_)
+                                    );
+                                    let reactive =
+                                        !is_fn && self.rcx().is_potentially_reactive(expr);
+                                    let mut code = self.emit_expr(expr, true)?;
+                                    if reactive {
+                                        if let Expression::Identifier(id) = inner {
+                                            if self.rcx().is_local_signal_ident(id) {
+                                                code = format!("{code}()");
+                                            }
+                                        }
+                                    }
+                                    (code, reactive)
+                                }
+                                _ => return Err("jsx_attr_value_element"),
+                            };
+                            if is_live {
+                                cur_lit.push(format!("get {key_str}() {{ return {val_code}; }}"));
+                            } else {
+                                cur_lit.push(format!("{key_str}: {val_code}"));
+                            }
+                        }
+                    }
+                }
+                flush_lit(&mut cur_lit, &mut parts);
+                let sources = format!("[{}]", parts.join(", "));
+                let any_live_sp = attrs.iter().any(|(_, item)| {
+                    matches!(
+                        item,
+                        JSXAttributeItem::SpreadAttribute(sp)
+                            if self.rcx().is_live_spread(&sp.argument)
+                    )
+                });
+                let src_arg = if any_live_sp {
+                    format!("() => {sources}")
+                } else {
+                    sources
+                };
+                let target = if is_field_tag(tag) {
+                    let ctrl = self.state.helper("_$controlled");
+                    format!("{ctrl}({el_id})")
+                } else {
+                    el_id.to_string()
+                };
+                let skip_ref = if refs.iter().any(|&(_, after)| after) {
+                    ", [\"ref\"]"
+                } else {
+                    ""
+                };
+                let spreads = self.state.helper("_$spreads");
+                stmts.push(format!("{spreads}({target}, {src_arg}{skip_ref});"));
+                for (rs, _) in refs {
+                    stmts.push(rs);
+                }
+                return Ok(());
             }
         }
 
@@ -1517,8 +1831,11 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
             match item {
                 JSXAttributeItem::SpreadAttribute(sp) => {
                     seen_spread = true;
+                    if matches!(tag, "select" | "option" | "optgroup") {
+                        self.state.makes_selects = true;
+                    }
                     let arg_code = self.emit_expr(&sp.argument, false)?;
-                    let live = self.rcx().is_potentially_reactive(&sp.argument);
+                    let live = self.rcx().is_live_spread(&sp.argument);
                     let target = if is_field_tag(tag) {
                         let ctrl = self.state.helper("_$controlled");
                         format!("{ctrl}({el_id})")
@@ -2475,27 +2792,34 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
         if !is_plain_fn {
             self.state.class_components = true;
         }
+        let is_module_import = match &el.opening_element.name {
+            JSXElementName::IdentifierReference(id) => self
+                .symbol_of(id)
+                .is_some_and(|sid| self.semantic.scoping().symbol_flags(sid).is_import()),
+            _ => false,
+        };
+        let holds_tag = !is_plain_fn && !is_module_import;
+        if holds_tag {
+            self.state.carries_fields = true;
+        }
 
         // Handle `hydrate(<App ... />)` root vnode lowering
         if is_hydrate_root {
-            let is_module_import = match &el.opening_element.name {
-                JSXElementName::IdentifierReference(id) => self
-                    .symbol_of(id)
-                    .is_some_and(|sid| self.semantic.scoping().symbol_flags(sid).is_import()),
-                _ => false,
-            };
-            let holds_tag = !is_plain_fn && !is_module_import;
-            if holds_tag {
-                self.state.carries_fields = true;
-            }
-            let props_code = self.lower_component_props(el)?;
+            let mut prop_memos = Vec::new();
+            let props_code = self.lower_component_props(el, &mut prop_memos)?;
             let children_code = self.lower_component_children(el)?;
             let vnode_fn = self.state.helper(if holds_tag && self.state.hydratable {
                 "_$hcomponentVNode"
             } else {
                 "_$componentVNode"
             });
-            let call = format!("{vnode_fn}({comp_name}, {props_code}, {children_code})");
+            let mut call = format!("{vnode_fn}({comp_name}, {props_code}, {children_code})");
+            if !prop_memos.is_empty() {
+                call = format!(
+                    "(() => {{ const {}; return {call}; }})()",
+                    prop_memos.join(", ")
+                );
+            }
             if self.state.hydratable {
                 let outside = self.state.helper("_$outside");
                 return Ok(format!("{outside}(() => {call})"));
@@ -2510,7 +2834,8 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
             None
         };
 
-        let props_code = self.lower_component_props(el)?;
+        let mut prop_memos = Vec::new();
+        let props_code = self.lower_component_props(el, &mut prop_memos)?;
         let (children_code, has_children) = self.lower_component_children_with_flag(el)?;
         if has_children || props_code.starts_with("_$slots(") {
             self.state.needs_lazy_props = true;
@@ -2535,6 +2860,13 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
             }
         }
 
+        if !prop_memos.is_empty() {
+            call = format!(
+                "(() => {{ const {}; return {call}; }})()",
+                prop_memos.join(", ")
+            );
+        }
+
         if let Some(ka) = keyed_attr {
             let key_str = self.lower_key_attr_value(ka)?;
             let keyed_fn = self.state.helper("_$keyed");
@@ -2543,7 +2875,11 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
         Ok(call)
     }
 
-    fn lower_component_props(&mut self, el: &'a JSXElement<'a>) -> Result<String, &'static str> {
+    fn lower_component_props(
+        &mut self,
+        el: &'a JSXElement<'a>,
+        prop_memos: &mut Vec<String>,
+    ) -> Result<String, &'static str> {
         let attrs = &el.opening_element.attributes;
         if attrs.is_empty() {
             return Ok("null".to_string());
@@ -2629,10 +2965,20 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
                                 continue;
                             }
                             let is_live = self.rcx().is_live_prop_value(&raw, expr);
+                            let reads_hook = is_live && self.rcx().reads_hook_value(expr);
                             let code = self.emit_expr(expr, true)?;
                             if is_live {
                                 cur_has_getter = true;
-                                cur_props.push(format!("get {key_str}() {{ return {code}; }}"));
+                                if reads_hook {
+                                    let memo_name = self.state.unique_name("_prop$");
+                                    let lazy_fn = self.state.helper("_$lazyMemo");
+                                    prop_memos.push(format!("{memo_name} = {lazy_fn}(() => {code})"));
+                                    cur_props.push(format!(
+                                        "get {key_str}() {{ return {memo_name}(); }}"
+                                    ));
+                                } else {
+                                    cur_props.push(format!("get {key_str}() {{ return {code}; }}"));
+                                }
                             } else {
                                 cur_props.push(format!("{key_str}: {code}"));
                             }
@@ -2819,22 +3165,29 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
         setup: &mut Vec<String>,
     ) -> Result<String, &'static str> {
         let mut items = Vec::new();
+        let mut all_plain_host_elements = true;
         for ch in &fr.children {
             match ch {
                 JSXChild::Text(t) => {
                     let norm = normalize_jsx_text(t.value.as_str()).ok_or("unknown_jsx_entity")?;
                     if !norm.is_empty() {
+                        all_plain_host_elements = false;
                         items.push(js_string_literal(&norm));
                     }
                 }
                 JSXChild::Element(ce) => {
+                    if is_component_element(ce) {
+                        all_plain_host_elements = false;
+                    }
                     items.push(self.lower_jsx_element(ce, None, setup, false, true)?);
                 }
                 JSXChild::Fragment(inner) => {
+                    all_plain_host_elements = false;
                     items.push(self.lower_jsx_fragment(inner, setup)?);
                 }
                 JSXChild::ExpressionContainer(ec) => {
                     if let Some(e) = ec.expression.as_expression() {
+                        all_plain_host_elements = false;
                         items.push(self.lower_array_expr_child(e, setup)?);
                     }
                 }
@@ -2845,8 +3198,8 @@ impl<'a, 'b> DomLowerer<'a, 'b> {
             Ok("null".to_string())
         } else if items.len() == 1 {
             Ok(items.into_iter().next().unwrap())
-        } else if self.state.hydratable {
-            // Hydratable multi-child fragment -> bail to Babel for exact `_$members` claim ordering
+        } else if self.state.hydratable && !all_plain_host_elements {
+            // Hydratable multi-child fragment with components/expressions -> bail to Babel for `_$members`
             Err("hydratable_multi_fragment")
         } else {
             Ok(format!("[{}]", items.join(", ")))
@@ -3161,6 +3514,22 @@ fn format_block_return(stmts: &[String], ret_expr: &str) -> String {
     out.push_str(ret_expr);
     out.push_str(";\n}");
     out
+}
+
+fn format_member_access(key: &str) -> String {
+    let valid_ident = !key.is_empty()
+        && (key.as_bytes()[0].is_ascii_alphabetic()
+            || key.starts_with('_')
+            || key.starts_with('$'));
+    if valid_ident
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$')
+    {
+        format!(".{key}")
+    } else {
+        format!("[{}]", js_string_literal(key))
+    }
 }
 
 fn byte_to_line_col(source: &str, byte_off: usize) -> (u32, u32) {

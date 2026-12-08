@@ -53,6 +53,152 @@ impl<'a> ReactCtx<'a> {
             .is_some_and(|sid| self.analysis.destructured_prop_bindings.contains_key(&sid))
     }
 
+    pub fn is_prop_alias_ident(&self, id: &IdentifierReference<'_>) -> bool {
+        self.symbol_of(id)
+            .is_some_and(|sid| self.analysis.prop_alias_bindings.contains_key(&sid))
+    }
+
+    pub fn is_hook_result_ident(&self, id: &IdentifierReference<'_>) -> bool {
+        self.symbol_of(id)
+            .is_some_and(|sid| self.analysis.hook_result_symbols.contains(&sid))
+    }
+
+    /// Exact port of `reactivity.js:isHookResultRead`: walks `.object` through member
+    /// and optional member expressions to root identifier and checks `hook_result_symbols`.
+    pub fn is_hook_result_read(&self, expr: &Expression<'_>) -> bool {
+        let mut cur = unwrap_parens(expr);
+        loop {
+            match cur {
+                Expression::StaticMemberExpression(m) => cur = unwrap_parens(&m.object),
+                Expression::ComputedMemberExpression(m) => cur = unwrap_parens(&m.object),
+                Expression::ChainExpression(c) => match &c.expression {
+                    ChainElement::StaticMemberExpression(m) => cur = unwrap_parens(&m.object),
+                    ChainElement::ComputedMemberExpression(m) => cur = unwrap_parens(&m.object),
+                    _ => return false,
+                },
+                Expression::Identifier(id) => return self.is_hook_result_ident(id),
+                _ => return false,
+            }
+        }
+    }
+
+    /// Exact port of `dom.js:2082` (`readsHookValue`): whether `expr` reads a field or
+    /// calls a method off a hook result outside nested functions.
+    pub fn reads_hook_value(&self, expr: &Expression<'_>) -> bool {
+        match unwrap_parens(expr) {
+            Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => false,
+            e @ (Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_)) => {
+                if self.is_hook_result_read(e) {
+                    return true;
+                }
+                match e {
+                    Expression::StaticMemberExpression(m) => self.reads_hook_value(&m.object),
+                    Expression::ComputedMemberExpression(m) => {
+                        self.reads_hook_value(&m.object) || self.reads_hook_value(&m.expression)
+                    }
+                    _ => false,
+                }
+            }
+            Expression::ChainExpression(c) => match &c.expression {
+                ChainElement::StaticMemberExpression(m) => {
+                    self.is_hook_result_read(expr) || self.reads_hook_value(&m.object)
+                }
+                ChainElement::ComputedMemberExpression(m) => {
+                    self.is_hook_result_read(expr)
+                        || self.reads_hook_value(&m.object)
+                        || self.reads_hook_value(&m.expression)
+                }
+                ChainElement::CallExpression(call) => {
+                    self.is_hook_result_read(&call.callee)
+                        || self.reads_hook_value(&call.callee)
+                        || call
+                            .arguments
+                            .iter()
+                            .any(|a| a.as_expression().is_some_and(|e| self.reads_hook_value(e)))
+                }
+                _ => false,
+            },
+            Expression::CallExpression(call) => {
+                if self.is_hook_result_read(&call.callee) {
+                    return true;
+                }
+                self.reads_hook_value(&call.callee)
+                    || call.arguments.iter().any(|a| match a {
+                        Argument::SpreadElement(s) => self.reads_hook_value(&s.argument),
+                        _ => a.as_expression().is_some_and(|e| self.reads_hook_value(e)),
+                    })
+            }
+            Expression::UnaryExpression(u) => self.reads_hook_value(&u.argument),
+            Expression::BinaryExpression(b) => {
+                self.reads_hook_value(&b.left) || self.reads_hook_value(&b.right)
+            }
+            Expression::LogicalExpression(l) => {
+                self.reads_hook_value(&l.left) || self.reads_hook_value(&l.right)
+            }
+            Expression::ConditionalExpression(c) => {
+                self.reads_hook_value(&c.test)
+                    || self.reads_hook_value(&c.consequent)
+                    || self.reads_hook_value(&c.alternate)
+            }
+            Expression::TemplateLiteral(t) => {
+                t.expressions.iter().any(|e| self.reads_hook_value(e))
+            }
+            Expression::ArrayExpression(a) => a.elements.iter().any(|el| match el {
+                ArrayExpressionElement::SpreadElement(s) => self.reads_hook_value(&s.argument),
+                _ => el.as_expression().is_some_and(|e| self.reads_hook_value(e)),
+            }),
+            Expression::ObjectExpression(o) => o.properties.iter().any(|p| match p {
+                ObjectPropertyKind::ObjectProperty(prop) => {
+                    self.reads_hook_value(&prop.value)
+                        || prop
+                            .key
+                            .as_expression()
+                            .is_some_and(|e| self.reads_hook_value(e))
+                }
+                ObjectPropertyKind::SpreadProperty(s) => self.reads_hook_value(&s.argument),
+                ObjectPropertyKind::MethodProperty(_) => false,
+            }),
+            Expression::NewExpression(n) => {
+                self.reads_hook_value(&n.callee)
+                    || n.arguments
+                        .iter()
+                        .any(|a| a.as_expression().is_some_and(|e| self.reads_hook_value(e)))
+            }
+            Expression::SequenceExpression(s) => {
+                s.expressions.iter().any(|e| self.reads_hook_value(e))
+            }
+            _ => false,
+        }
+    }
+
+    /// Exact port of `dom.js:339-354` (`liveSpread`): determines whether a host element
+    /// JSX spread `{...arg}` uses `_$spreads` (reactive) vs `_$spread` (once).
+    pub fn is_live_spread(&self, arg: &Expression<'_>) -> bool {
+        let inner = unwrap_parens(arg);
+        if matches!(inner, Expression::Identifier(_)) {
+            return false;
+        }
+        if let Expression::CallExpression(call) = inner {
+            if !call.arguments.is_empty() {
+                let is_hook_method = matches!(
+                    &call.callee,
+                    Expression::StaticMemberExpression(m)
+                        if matches!(&m.object, Expression::Identifier(_))
+                            && self.is_hook_result_read(&call.callee)
+                );
+                let callee_live = !is_hook_method && self.is_potentially_reactive(&call.callee);
+                let args_live = call.arguments.iter().any(|a| match a {
+                    Argument::SpreadElement(s) => self.is_potentially_reactive(&s.argument),
+                    _ => a
+                        .as_expression()
+                        .is_some_and(|e| self.is_potentially_reactive(e)),
+                });
+                return callee_live || args_live;
+            }
+        }
+        self.is_potentially_reactive(inner)
+    }
+
     pub fn is_row_item_ident(&self, id: &IdentifierReference<'_>) -> bool {
         if let Some(row) = self.row {
             !row.key_is_whole_item && self.symbol_of(id) == Some(row.item_symbol)
@@ -97,6 +243,7 @@ impl<'a> ReactCtx<'a> {
                 }
                 self.is_local_signal_ident(id)
                     || self.is_destructured_prop_ident(id)
+                    || self.is_prop_alias_ident(id)
                     || self.is_row_item_ident(id)
                     || self.is_imported_ident(id)
             }
@@ -110,7 +257,7 @@ impl<'a> ReactCtx<'a> {
                             return false;
                         }
                     }
-                    if self.is_props_ident(obj_id) {
+                    if self.is_props_ident(obj_id) || self.is_hook_result_ident(obj_id) {
                         return true;
                     }
                     if self.is_static_const_ident(obj_id) {
@@ -122,14 +269,20 @@ impl<'a> ReactCtx<'a> {
                         return false;
                     }
                 }
+                if self.is_hook_result_read(expr) {
+                    return true;
+                }
                 self.is_potentially_reactive(&m.object)
             }
 
             Expression::ComputedMemberExpression(m) => {
                 if let Expression::Identifier(obj_id) = &m.object {
-                    if self.is_props_ident(obj_id) {
+                    if self.is_props_ident(obj_id) || self.is_hook_result_ident(obj_id) {
                         return true;
                     }
+                }
+                if self.is_hook_result_read(expr) {
+                    return true;
                 }
                 self.is_potentially_reactive(&m.object)
                     || self.is_potentially_reactive(&m.expression)
@@ -139,16 +292,22 @@ impl<'a> ReactCtx<'a> {
                 ChainElement::CallExpression(call) => self.is_call_reactive(call),
                 ChainElement::StaticMemberExpression(m) => {
                     if let Expression::Identifier(obj_id) = &m.object {
-                        if self.is_props_ident(obj_id) {
+                        if self.is_props_ident(obj_id) || self.is_hook_result_ident(obj_id) {
                             return true;
                         }
                         if self.is_static_const_ident(obj_id) {
                             return false;
                         }
                     }
+                    if self.is_hook_result_read(expr) {
+                        return true;
+                    }
                     self.is_potentially_reactive(&m.object)
                 }
                 ChainElement::ComputedMemberExpression(m) => {
+                    if self.is_hook_result_read(expr) {
+                        return true;
+                    }
                     self.is_potentially_reactive(&m.object)
                         || self.is_potentially_reactive(&m.expression)
                 }
@@ -293,8 +452,10 @@ impl<'a> ReactCtx<'a> {
         let inner = unwrap_parens(expr);
         match inner {
             Expression::Identifier(id) => {
-                // Destructured props rewritten to `_props.x` become MemberExpressions -> live!
+                // Destructured props, prop aliases, and keyed row items become member/call reads -> live!
                 self.is_destructured_prop_ident(id)
+                    || self.is_prop_alias_ident(id)
+                    || self.is_row_item_ident(id)
             }
             Expression::StringLiteral(_)
             | Expression::NumericLiteral(_)
