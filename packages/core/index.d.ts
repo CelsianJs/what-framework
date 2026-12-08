@@ -382,12 +382,12 @@ export function useId(prefix?: string): string;
  * `refetch(source)` fetches again (it never rejects); `mutate(value)` sets the
  * value now, superseding a fetch in flight.
  */
-export function createResource<T = any, S = any>(
+export function createResource<T = unknown, S = unknown>(
   fetcher: (source: S, ctx: { signal: AbortSignal }) => Promise<T> | T,
   options?: { initialValue?: T; source?: S; key?: string },
 ): [AsyncComputed<T>, {
   loading: () => boolean;
-  error: () => any;
+  error: () => Error | null;
   refetch: (source?: S) => Promise<void>;
   mutate: (value: T | ((current: T | undefined) => T)) => void;
 }];
@@ -520,7 +520,7 @@ export function Head(props: {
 
 // --- Loader Data ---
 
-export function useLoaderData<T = any>(): T | undefined;
+export function useLoaderData<T = unknown>(): T | undefined;
 /**
  * Swap streamed boundaries whose content has arrived into place. Call it from
  * the client entry, before hydrating, on a page streamed with `noScripts`.
@@ -670,7 +670,7 @@ export interface DiagnosticEvent {
   /** Source location 'file:line:col' when the compiler supplied one. */
   loc: string | null;
   subject: DiagnosticSubject | null;
-  data: Record<string, any>;
+  data: Record<string, unknown>;
   /** Repeats of this code on this subject, folded into one event. */
   count: number;
 }

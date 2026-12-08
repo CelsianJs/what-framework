@@ -46,12 +46,12 @@ export function query<T, K extends QueryKey = QueryKey>(
 
 // --- The hooks: React-ecosystem shapes over the same cache ---
 
-export function useFetch<T = any>(url: string | null | (() => string | null | undefined), options?: {
+export function useFetch<T = unknown>(url: string | null | (() => string | null | undefined), options?: {
   method?: string;
   body?: unknown;
   headers?: Record<string, string>;
   /** Applied to the parsed JSON before it is cached. */
-  transform?: (data: any) => T;
+  transform?: (data: unknown) => T;
   /** What data() is before the first response. Default null. */
   initialData?: T | null;
   /** The fetch implementation. Default globalThis.fetch. */
@@ -59,14 +59,14 @@ export function useFetch<T = any>(url: string | null | (() => string | null | un
 }): {
   /** null (or initialData) until the first response lands. */
   data: () => T | null;
-  error: () => any;
+  error: () => Error | null;
   isLoading: () => boolean;
   /** Fetches again; never rejects (a failure shows in error()). */
   refetch: () => Promise<void>;
   mutate: (newData: T) => void;
 };
 
-export interface SWROptions<T> {
+export interface SWROptions<T, K = QueryKey> {
   revalidateOnFocus?: boolean;
   revalidateOnReconnect?: boolean;
   /** Poll every n ms (0: never). */
@@ -86,22 +86,22 @@ export interface SWROptions<T> {
   /** Show the previous key's data while a new key loads. */
   keepPreviousData?: boolean;
   /** Called when a fetch this reader started succeeds. */
-  onSuccess?: (data: T, key: any) => void;
-  onError?: (error: any, key: any) => void;
+  onSuccess?: (data: T, key: K) => void;
+  onError?: (error: unknown, key: K) => void;
 }
 
 /**
  * SWR's shape. A null, false or throwing key (or a function returning one)
  * pauses it. `fetcher(key, { signal })` receives the key as written.
  */
-export function useSWR<T = any, K = any>(
+export function useSWR<T = unknown, K = QueryKey>(
   key: K | null | false | (() => K | null | false | undefined),
   fetcher: (key: K, ctx: { signal: AbortSignal }) => Promise<T> | T,
-  options?: SWROptions<T>,
+  options?: SWROptions<T, K>,
 ): {
   /** The cached value, or fallbackData, or null. */
   data: () => T | null;
-  error: () => any;
+  error: () => unknown;
   /** No data yet, and fetching. */
   isLoading: () => boolean;
   /** Fetching. */
@@ -144,8 +144,8 @@ export interface UseQueryOptions<T, D = T> {
   retryDelay?: (attempt: number) => number;
   /** Called when a fetch this query started lands. */
   onSuccess?: (data: T) => void;
-  onError?: (error: any) => void;
-  onSettled?: (data: T | null, error: any) => void;
+  onError?: (error: unknown) => void;
+  onSettled?: (data: T | null, error: unknown) => void;
   select?: (data: T) => D;
   /** Shown while the entry has no data; a function receives the previous key's data. */
   placeholderData?: D | ((previous: D | undefined) => D | undefined);
@@ -164,9 +164,9 @@ export interface UseQueryOptions<T, D = T> {
 }
 
 /** TanStack Query's shape. data() never suspends; for a value that suspends, use query(). */
-export function useQuery<T = any, D = T>(options: UseQueryOptions<T, D>): {
+export function useQuery<T = unknown, D = T>(options: UseQueryOptions<T, D>): {
   data: () => D | undefined;
-  error: () => any;
+  error: () => unknown;
   status: () => QueryStatus;
   fetchStatus: () => FetchStatus;
   isLoading: () => boolean;
@@ -195,12 +195,12 @@ export interface InfiniteData<T> {
  * the rows are in `data().pages`. The pages are one cache entry; invalidating
  * its key refetches page one and replaces the list.
  */
-export function useInfiniteQuery<T = any>(options: {
+export function useInfiniteQuery<T = unknown, TPageParam = unknown, TSelect = InfiniteData<T>>(options: {
   queryKey: QueryKeySource;
-  queryFn: (ctx: { queryKey: readonly unknown[]; pageParam: any; signal: AbortSignal }) => Promise<T> | T;
-  getNextPageParam?: (lastPage: T, pages: T[]) => unknown;
-  getPreviousPageParam?: (firstPage: T, pages: T[]) => unknown;
-  initialPageParam?: unknown;
+  queryFn: (ctx: { queryKey: readonly unknown[]; pageParam: TPageParam; signal: AbortSignal }) => Promise<T> | T;
+  getNextPageParam?: (lastPage: T, pages: T[]) => TPageParam | null | undefined;
+  getPreviousPageParam?: (firstPage: T, pages: T[]) => TPageParam | null | undefined;
+  initialPageParam?: TPageParam;
   enabled?: boolean | (() => boolean);
   staleTime?: number;
   gcTime?: number;
@@ -208,16 +208,16 @@ export function useInfiniteQuery<T = any>(options: {
   /** Default false: a focus refetch replaces the list with page one. */
   refetchOnWindowFocus?: boolean;
   refetchInterval?: number | false;
-  select?: (data: InfiniteData<T>) => any;
+  select?: (data: InfiniteData<T>) => TSelect;
   retry?: number | boolean | ((failures: number, error: unknown) => boolean);
   retryDelay?: (attempt: number) => number;
   /** Called with the page a fetch this query started returned. */
   onSuccess?: (page: T) => void;
-  onError?: (error: any) => void;
-  onSettled?: (page: T | null, error: any) => void;
+  onError?: (error: unknown) => void;
+  onSettled?: (page: T | null, error: unknown) => void;
 }): {
-  data: () => InfiniteData<T>;
-  error: () => any;
+  data: () => TSelect;
+  error: () => unknown;
   status: () => QueryStatus;
   isLoading: () => boolean;
   isError: () => boolean;
@@ -274,17 +274,17 @@ export function onRevalidate(path: string, callback: () => void): () => void;
  * supersedes it, and it resolves with that one's value. Rejects with a failed
  * fetch's error.
  */
-export function prefetchQuery<T = any, K extends QueryKey = QueryKey>(
+export function prefetchQuery<T = unknown, K extends QueryKey = QueryKey>(
   key: K,
   fetcher: (key: K, ctx: { signal: AbortSignal }) => Promise<T> | T,
   options?: { staleTime?: number; retry?: number },
 ): Promise<T>;
 
 /** Put `updater` (a value, or a function of the current value) in the cache now, for every reader of the key. */
-export function setQueryData<T = any>(key: QueryKey, updater: T | ((prev: T | undefined) => T)): void;
+export function setQueryData<T = unknown>(key: QueryKey, updater: T | ((prev: T | undefined) => T)): void;
 
 /** `undefined` for a key with nothing cached; `null` for one emptied by a hard invalidation. */
-export function getQueryData<T = any>(key: QueryKey): T | null | undefined;
+export function getQueryData<T = unknown>(key: QueryKey): T | null | undefined;
 
 /**
  * Empty the cache (logout): what is in flight is dropped, entries something

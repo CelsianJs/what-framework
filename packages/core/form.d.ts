@@ -6,7 +6,7 @@ import type { Computed, VNode, VNodeChild } from './index.js';
 export interface FieldError {
   type?: string;
   message?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 /**
@@ -35,20 +35,40 @@ export type RegisterProps = {
   name: string;
   onBlur: () => void;
   onFocus: () => void;
-  ref?: any;
+  ref?: ((el: HTMLElement | null) => void) | { current: HTMLElement | null };
   /** text/select/textarea, and the option's own value on a radio. */
-  value?: any;
+  value?: unknown;
   /** checkbox/radio only. */
   checked?: boolean | (() => boolean);
   /** Every control: each edit of a text field or a textarea, as the user types, a select's pick and a checkbox's or a radio's. */
-  onchange?: (e: any) => void;
+  onchange?: (e: Event | { target?: EventTarget | null }) => void;
   /**
    * @deprecated text/select/textarea only: the `onchange` handler, kept for
    * 0.14 code that wires `oninput: register('x').oninput`. Not enumerable, so
    * a spread attaches only `onchange`.
    */
-  oninput?: (e: any) => void;
+  oninput?: (e: Event | { target?: EventTarget | null }) => void;
 };
+
+export interface RegisterOptions {
+  required?: boolean | string;
+  min?: number | { value: number; message: string };
+  max?: number | { value: number; message: string };
+  minLength?: number | { value: number; message: string };
+  maxLength?: number | { value: number; message: string };
+  pattern?: RegExp | { value: RegExp; message: string };
+  validate?: ((value: unknown, values: Record<string, unknown>) => boolean | string | void) | Record<string, (value: unknown, values: Record<string, unknown>) => boolean | string | void>;
+  shouldUnregister?: boolean;
+  value?: unknown;
+  type?: string;
+  [key: string]: unknown;
+}
+
+export interface SetValueOptions {
+  shouldValidate?: boolean;
+  shouldDirty?: boolean;
+  shouldTouch?: boolean;
+}
 
 /** `TValues` is the form's values type, given to useForm or inferred from its defaultValues. */
 export interface FormState<TValues extends object = Record<string, any>> {
@@ -78,7 +98,7 @@ export interface UnregisterOptions {
 /** A form's state as useFieldArray works with it: `useForm().control`. */
 export interface FormControl {
   /** @internal */
-  x: (make: (...args: any[]) => any) => any;
+  x: <R>(make: (...args: unknown[]) => R) => R;
 }
 
 /**
@@ -87,9 +107,9 @@ export interface FormControl {
  * nested. `errors`, `touched` and `dirtyFields` are keyed by the field's name
  * (`'vehicles.0.vin'`), as zodResolver reports a nested issue.
  */
-export interface UseFormReturn<TValues extends object = Record<string, any>> {
+export interface UseFormReturn<TValues extends object = Record<string, unknown>> {
   /** `options.shouldUnregister` forgets the field when the component (or scope) that registered it goes. */
-  register: (name: string, options?: Record<string, any>) => RegisterProps;
+  register: (name: string, options?: RegisterOptions) => RegisterProps;
   /**
    * Forget fields, or every field: their values (and defaults), errors and
    * touched state, each unless the options keep it. A validation of one still
@@ -101,14 +121,14 @@ export interface UseFormReturn<TValues extends object = Record<string, any>> {
     onValid: (values: TValues) => void | Promise<void>,
     onInvalid?: (errors: Record<string, FieldError>) => void,
   ) => (e?: Event) => Promise<void>;
-  setValue: (name: string, value: any, options?: Record<string, any>) => void;
-  getValue: (name: string) => any;
+  setValue: (name: string, value: unknown, options?: SetValueOptions) => void;
+  getValue: (name: string) => unknown;
   setError: (name: string, error: FieldError | null) => void;
   clearError: (name: string) => void;
   clearErrors: () => void;
   /** Back to the defaults, or to `newValues`, which become the defaults that dirtyFields measures from (React Hook Form's reset). */
   reset: (newValues?: Partial<TValues>) => void;
-  watch: (name?: string) => Computed<any>;
+  watch: (name?: string) => Computed<unknown>;
   validate: (fieldName?: string) => Promise<boolean>;
   formState: FormState<TValues>;
 }
@@ -164,47 +184,47 @@ export function useFieldArray<TItem extends object = Record<string, any>>(
   options: { control: FormControl; name: string } | { form: { control: FormControl }; name: string },
 ): UseFieldArrayReturn<TItem>;
 
-export function useField(name: string, options?: {
-  validate?: (value: any) => string | null | Promise<string | null>;
-  defaultValue?: any;
+export function useField<T = string>(name: string, options?: {
+  validate?: (value: T) => string | null | Promise<string | null>;
+  defaultValue?: T;
 }): {
   name: string;
-  value: () => any;
+  value: () => T;
   error: () => string | null;
   isTouched: () => boolean;
   isDirty: () => boolean;
-  setValue: (value: any) => void;
+  setValue: (value: T) => void;
   setError: (error: string | null) => void;
   validate: () => Promise<boolean>;
   reset: () => void;
-  inputProps: () => Record<string, any>;
+  inputProps: () => Record<string, unknown>;
 };
 
 export const rules: {
-  required: (message?: string) => (value: any) => string | void;
-  minLength: (min: number, message?: string) => (value: any) => string | void;
-  maxLength: (max: number, message?: string) => (value: any) => string | void;
-  min: (min: number, message?: string) => (value: any) => string | void;
-  max: (max: number, message?: string) => (value: any) => string | void;
-  pattern: (regex: RegExp, message?: string) => (value: any) => string | void;
-  email: (message?: string) => (value: any) => string | void;
-  url: (message?: string) => (value: any) => string | void;
-  match: (field: string, message?: string) => (value: any, values: Record<string, any>) => string | void;
+  required: (message?: string) => (value: unknown) => string | void;
+  minLength: (min: number, message?: string) => (value: unknown) => string | void;
+  maxLength: (max: number, message?: string) => (value: unknown) => string | void;
+  min: (min: number, message?: string) => (value: unknown) => string | void;
+  max: (max: number, message?: string) => (value: unknown) => string | void;
+  pattern: (regex: RegExp, message?: string) => (value: unknown) => string | void;
+  email: (message?: string) => (value: unknown) => string | void;
+  url: (message?: string) => (value: unknown) => string | void;
+  match: (field: string, message?: string) => (value: unknown, values: Record<string, unknown>) => string | void;
   custom: <T extends (...args: any[]) => any>(validator: T) => T;
 };
 
-export function simpleResolver(ruleMap: Record<string, Array<(value: any, values: Record<string, any>) => string | void>>):
-  (values: Record<string, any>, context?: unknown, options?: ResolverOptions) => Promise<{ values: Record<string, any>; errors: Record<string, FieldError> }>;
+export function simpleResolver(ruleMap: Record<string, Array<(value: unknown, values: Record<string, unknown>) => string | void>>):
+  (values: Record<string, unknown>, context?: unknown, options?: ResolverOptions) => Promise<{ values: Record<string, unknown>; errors: Record<string, FieldError> }>;
 
-export function zodResolver(schema: { parseAsync: (values: any) => Promise<any> }):
-  (values: Record<string, any>) => Promise<{ values: Record<string, any>; errors: Record<string, FieldError> }>;
+export function zodResolver<T extends Record<string, unknown> = Record<string, unknown>>(schema: { parseAsync: (values: unknown) => Promise<T> }):
+  (values: Record<string, unknown>) => Promise<{ values: T; errors: Record<string, FieldError> }>;
 
-export function yupResolver(schema: { validate: (values: any, options?: any) => Promise<any> }):
-  (values: Record<string, any>) => Promise<{ values: Record<string, any>; errors: Record<string, FieldError> }>;
+export function yupResolver<T extends Record<string, unknown> = Record<string, unknown>>(schema: { validate: (values: unknown, options?: Record<string, unknown>) => Promise<T> }):
+  (values: Record<string, unknown>) => Promise<{ values: T; errors: Record<string, FieldError> }>;
 
-export interface BoundFieldProps extends Record<string, any> {
+export interface BoundFieldProps extends Record<string, unknown> {
   /** Pair with an ErrorMessage for the same form state and name. */
-  formState?: FormState;
+  formState?: FormState<any>;
   /** Use the same id as the error message when you supply its id yourself. */
   errorId?: string;
 }
@@ -222,7 +242,7 @@ export function Radio(props: BoundFieldProps): VNode;
 export function ErrorMessage(props: {
   name: string;
   id?: string;
-  formState?: FormState;
+  formState?: FormState<any>;
   errors?: Record<string, FieldError> | (() => Record<string, FieldError>);
   /** Apply the resolved id to the element you return so the field can describe it. */
   render?: (args: { message?: string; type?: string; id?: string }) => VNodeChild;

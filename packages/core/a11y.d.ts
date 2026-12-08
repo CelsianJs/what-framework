@@ -31,22 +31,22 @@ export function useAriaExpanded(initialExpanded?: boolean): {
   toggle: () => void;
   open: () => void;
   close: () => void;
-  buttonProps: () => Record<string, any>;
-  panelProps: () => Record<string, any>;
+  buttonProps: () => Record<string, unknown>;
+  panelProps: () => Record<string, unknown>;
 };
 
-export function useAriaSelected<T = any>(initialSelected?: T): {
+export function useAriaSelected<T = unknown>(initialSelected?: T): {
   selected: () => T;
   select: (value: T) => void;
   isSelected: (value: T) => boolean;
-  itemProps: (value: T) => Record<string, any>;
+  itemProps: (value: T) => Record<string, unknown>;
 };
 
 export function useAriaChecked(initialChecked?: boolean): {
   checked: () => boolean;
   toggle: () => void;
   set: (value: boolean) => void;
-  checkboxProps: () => Record<string, any>;
+  checkboxProps: () => Record<string, unknown>;
 };
 
 export interface RovingTabIndexOptions {
@@ -71,7 +71,7 @@ export interface RovingItemProps {
   tabIndex: () => number;
   onKeyDown: (e: KeyboardEvent) => void;
   onFocus: (e: Event) => void;
-  [prop: string]: any;
+  [prop: string]: unknown;
 }
 
 export function useRovingTabIndex(
@@ -92,8 +92,8 @@ export function useRovingTabIndex(
    * the item is not in the DOM.
    */
   focusItem: (index: number) => Element | null;
-  getItemProps: (index: number, overrides?: Record<string, any>) => RovingItemProps;
-  containerProps: (overrides?: Record<string, any>) => Record<string, any>;
+  getItemProps: (index: number, overrides?: Record<string, unknown>) => RovingItemProps;
+  containerProps: (overrides?: Record<string, unknown>) => Record<string, unknown>;
 };
 
 export function VisuallyHidden(props: { children?: VNodeChild; as?: string }): VNode;
@@ -101,14 +101,14 @@ export function LiveRegion(props: { children?: VNodeChild; priority?: 'polite' |
 export function useIds(count: number, prefix?: string): string[];
 export function useDescribedBy(description: VNodeChild): {
   descriptionId: string;
-  descriptionProps: () => Record<string, any>;
-  describedByProps: () => Record<string, any>;
+  descriptionProps: () => Record<string, unknown>;
+  describedByProps: () => Record<string, unknown>;
   Description: () => VNode;
 };
 export function useLabelledBy(label: VNodeChild): {
   labelId: string;
-  labelProps: () => Record<string, any>;
-  labelledByProps: () => Record<string, any>;
+  labelProps: () => Record<string, unknown>;
+  labelledByProps: () => Record<string, unknown>;
 };
 
 export const Keys: {

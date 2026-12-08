@@ -4,7 +4,7 @@
 // browser and edge consumer six functions their runtime does not have.
 
 export * from './index.js';
-import type { RequestHandlerOptions, RenderRequestContext, DocumentOptions } from './index.js';
+import type { RequestHandlerOptions, RenderRequestContext, DocumentOptions, RouteDefinition, NodeIncomingLike, NodeResponseLike } from './index.js';
 
 
 /**
@@ -19,10 +19,10 @@ import type { RequestHandlerOptions, RenderRequestContext, DocumentOptions } fro
 export function toNodeListener(
   handler: ((request: Request) => Promise<Response> | Response) & { bodyLimit?: number },
   options?: { bodyLimit?: number },
-): (req: any, res: any) => Promise<void>;
+): (req: NodeIncomingLike, res: NodeResponseLike) => Promise<void>;
 
 /** connect/express middleware. Calls next() on a 404 so other routes can answer. */
-export function whatMiddleware(options?: RequestHandlerOptions): (req: any, res: any, next?: () => void) => Promise<void>;
+export function whatMiddleware(options?: RequestHandlerOptions): (req: NodeIncomingLike, res: NodeResponseLike, next?: () => void) => Promise<void>;
 
 /**
  * A ready-to-listen node:http server. Starts `scheduler` and stops it on
@@ -35,10 +35,10 @@ export function whatMiddleware(options?: RequestHandlerOptions): (req: any, res:
 // including the browser and edge ones that never touch this entry point. The
 // runtime value IS an http.Server; this types what callers actually do with it.
 export interface NodeHttpServer {
-  listen(...args: any[]): NodeHttpServer;
+  listen(...args: unknown[]): NodeHttpServer;
   close(callback?: (err?: Error) => void): NodeHttpServer;
   address(): string | { address: string; family: string; port: number } | null;
-  on(event: string, listener: (...args: any[]) => void): NodeHttpServer;
+  on(event: string, listener: (...args: unknown[]) => void): NodeHttpServer;
 }
 
 export function createServer(options?: RequestHandlerOptions & {
@@ -125,9 +125,9 @@ export interface VuraOutputResult {
 export function buildVuraOutput(options: VuraOutputOptions): Promise<VuraOutputResult>;
 
 export interface ExportStaticOptions {
-  routes?: any[];
+  routes?: RouteDefinition[];
   outDir: string;
-  render?: (pageModule: any, reqCtx: RenderRequestContext) => Promise<string> | string;
+  render?: (pageModule: RouteDefinition | Record<string, unknown>, reqCtx: RenderRequestContext) => Promise<string> | string;
   documentOptions?: DocumentOptions;
   /**
    * The path the site is served below (`'/app'`, or `'/app/'` as Vite writes
@@ -176,7 +176,7 @@ export interface SendFileOptions {
  * cannot be read 500 (logged with `console.error`). Range requests are not
  * supported: the whole file is sent.
  */
-export function sendFile(req: any, res: any, file: string, options?: SendFileOptions): void;
+export function sendFile(req: NodeIncomingLike, res: NodeResponseLike, file: string, options?: SendFileOptions): void;
 
 export interface ClientPackage {
   name: string;
