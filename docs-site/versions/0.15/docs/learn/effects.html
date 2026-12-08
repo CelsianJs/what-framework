@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Effects · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.15.1</span></a>
+      <div class="nav-links">
+        <a href="./" class="active">Learn</a>
+        <a href="../reference/">Reference</a>
+        <a href="../tutorial/">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Get Started</div>
+        <ul class="sidebar-links">
+          <li><a href="./">Quick Start</a></li>
+          <li><a href="./coming-from-react.html">Coming from React</a></li>
+          <li><a href="./signals.html">Signals</a></li>
+          <li><a href="./components.html">Components</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Core Concepts</div>
+        <ul class="sidebar-links">
+          <li><a href="./effects.html" class="active">Effects</a></li>
+          <li><a href="./control-flow.html">Control Flow</a></li>
+          <li><a href="./lifecycle.html">Lifecycle</a></li>
+          <li><a href="./context.html">Context</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Data &amp; State</div>
+        <ul class="sidebar-links">
+          <li><a href="./data-fetching.html">Data Fetching</a></li>
+          <li><a href="./forms.html">Forms</a></li>
+          <li><a href="./stores.html">Stores</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Navigation &amp; Caching</div>
+        <ul class="sidebar-links">
+          <li><a href="./routing.html">Routing</a></li>
+          <li><a href="./caching.html">Caching</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Full-Stack</div>
+        <ul class="sidebar-links">
+          <li><a href="./data-loading.html">Data Loading</a></li>
+          <li><a href="./actions.html">Server Actions</a></li>
+          <li><a href="./caching-isr.html">Caching &amp; ISR</a></li>
+          <li><a href="./deployment.html">Deployment</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Advanced</div>
+        <ul class="sidebar-links">
+          <li><a href="./islands.html">Islands</a></li>
+          <li><a href="./ssr.html">Server Rendering</a></li>
+          <li><a href="./animation.html">Animation</a></li>
+          <li><a href="./accessibility.html">Accessibility</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>Effects</h1>
+          <p class="subtitle">Run side effects in response to signal changes. Effects handle everything that isn't just returning UI.</p>
+
+          <h2 id="what-are-effects">What Are Effects?</h2>
+          <p>Effects are functions that run automatically when their dependencies change. They're for side effects: things like:</p>
+          <ul>
+            <li>Fetching data</li>
+            <li>Setting up subscriptions</li>
+            <li>Updating the document title</li>
+            <li>Logging</li>
+            <li>Syncing with external systems</li>
+          </ul>
+
+<pre><code><span class="keyword">import</span> { signal, effect } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">const</span> count = <span class="function">signal</span>(<span class="number">0</span>);
+
+<span class="comment">// Runs immediately, then re-runs when count changes</span>
+<span class="function">effect</span>(() =&gt; {
+  console.log(<span class="string">'Count is now:'</span>, count());
+});
+
+count.set(<span class="number">5</span>);  <span class="comment">// Logs "Count is now: 5" on the next microtask</span></code></pre>
+
+          <h2 id="how-effects-work">How Effects Work</h2>
+          <p>When you create an effect:</p>
+          <ol>
+            <li>The function runs immediately</li>
+            <li>What tracks which signals are read during execution</li>
+            <li>When any of those signals change, the effect is queued and re-runs on the next microtask</li>
+          </ol>
+
+<pre><code><span class="keyword">const</span> a = <span class="function">signal</span>(<span class="number">1</span>);
+<span class="keyword">const</span> b = <span class="function">signal</span>(<span class="number">2</span>);
+
+<span class="function">effect</span>(() =&gt; {
+  console.log(a() + b());  <span class="comment">// Tracks both a and b</span>
+});
+
+a.set(<span class="number">10</span>);
+b.set(<span class="number">20</span>);
+<span class="comment">// Nothing logged yet. One re-run on the next microtask, logging 30</span></code></pre>
+
+          <div class="callout callout-note">
+            <p class="callout-title">When effects run</p>
+            <p>Only the very first run is synchronous. After that a write queues the effect and the queue is drained on the next microtask, so several writes in the same tick produce a single re-run with the final values. Wrap the writes in <code>batch()</code> to have that run happen before the block returns, or call <code>flushSync()</code> to drain the queue on the spot. Both are exported from <code>what-framework</code>.</p>
+            <p>Do not build anything on top of the exact timing. What promotes some single-dependency effects to a faster inline path once their dependency set is proven stable, so an effect that ran on a microtask earlier may run synchronously later. In a test, always <code>await</code> a microtask or call <code>flushSync()</code> before asserting.</p>
+          </div>
+
+          <div class="callout callout-info">
+            <p class="callout-title">No dependency arrays</p>
+            <p>Unlike React's <code>useEffect(fn, [deps])</code>, What effects auto-track. Every signal read inside the function becomes a dependency automatically. You never need to maintain a deps array, and you'll never have stale closure bugs.</p>
+            <p>What's own <code>useEffect</code> auto-tracks the same way. Given a dependency array, it re-runs only for the accessors listed (<code>[count]</code>, never <code>[count()]</code>, which reports <code>ERR_EFFECT_DEP_NOT_FUNCTION</code>), and <code>[]</code> runs it once after mount. If you only need code to run once on mount, <a href="./lifecycle.html"><code>onMount</code></a> says so most directly.</p>
+          </div>
+
+          <h2 id="cleanup">Cleanup Functions</h2>
+          <p>Effects can return a cleanup function that runs before the next execution or when the effect is disposed:</p>
+
+<pre><code><span class="function">effect</span>(() =&gt; {
+  <span class="keyword">const</span> handler = () =&gt; console.log(<span class="string">'resize'</span>);
+  window.addEventListener(<span class="string">'resize'</span>, handler);
+
+  <span class="comment">// Cleanup: remove the listener</span>
+  <span class="keyword">return</span> () =&gt; {
+    window.removeEventListener(<span class="string">'resize'</span>, handler);
+  };
+});</code></pre>
+
+          <p>Common uses for cleanup:</p>
+          <ul>
+            <li>Removing event listeners</li>
+            <li>Clearing timers/intervals</li>
+            <li>Canceling network requests</li>
+            <li>Closing connections</li>
+          </ul>
+
+          <div class="callout callout-info">
+            <p class="callout-title">Effects in a component</p>
+            <p>A component is an owner. An <code>effect()</code> created in its body belongs to it, and is disposed, cleanup included, when the component goes: when a reactive region, a list row or a route lets it go, or when the function <code>mount()</code> returns unmounts the tree. An effect created inside another effect's run belongs to that run the same way, and is disposed before the outer effect runs again.</p>
+<pre><code><span class="keyword">import</span> { effect, onCleanup } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">function</span> <span class="function">Widget</span>({ userId }) {
+  <span class="function">effect</span>(() =&gt; {
+    <span class="keyword">const</span> id = <span class="function">setInterval</span>(() =&gt; console.log(<span class="string">'watching'</span>, userId()), <span class="number">1000</span>);
+    <span class="function">onCleanup</span>(() =&gt; <span class="function">clearInterval</span>(id));  <span class="comment">// before the next run, and when Widget goes</span>
+  });
+
+  <span class="keyword">return</span> &lt;div /&gt;;
+}</code></pre>
+            <p>An effect created outside any owner (at module scope, in an event handler, a timer, or after an <code>await</code>) lives until you call the disposer <code>effect()</code> returns. At module scope that is by design: it lives for the life of the page, and most of the examples below are that kind.</p>
+          </div>
+
+          <h2 id="best-practices">Best Practices</h2>
+          <ul>
+            <li><strong>Keep effects focused.</strong> One effect, one purpose.</li>
+            <li><strong>Always clean up.</strong> If you add a listener, remove it in cleanup.</li>
+            <li><strong>Prefer computed for derived values.</strong> Effects are for side effects only.</li>
+            <li><strong>Don't modify signals you're reading.</strong> An effect that writes a signal it also reads re-triggers itself, and What stops it after 100 rounds and reports <code>ERR_INFINITE_EFFECT</code>. Use <code>peek()</code>, <code>untrack()</code>, or the updater form <code>count.set(c =&gt; c + 1)</code>, none of which subscribe.</li>
+            <li><strong>Dispose effects you create outside an owner.</strong> An effect created in a component body or an effect's run is disposed with it. One created in an event handler, a timer or after an <code>await</code> lives until you call the disposer <code>effect()</code> returns.</li>
+            <li><strong>Use <code>onMount</code> for one-time setup.</strong> Don't use <code>effect</code> when you just need code to run once.</li>
+            <li><strong>Handle errors.</strong> Wrap async code in try/catch.</li>
+          </ul>
+
+          <div class="page-nav">
+            <a href="./components.html">
+              <span class="label">Previous</span>
+              <span class="title">Components</span>
+            </a>
+            <a href="./control-flow.html" class="next">
+              <span class="label">Next</span>
+              <span class="title">Control Flow</span>
+            </a>
+          </div>
+        </div>
+
+        <aside class="toc">
+          <div class="toc-title">On This Page</div>
+          <ul class="toc-links">
+            <li><a href="#what-are-effects">What Are Effects?</a></li>
+            <li><a href="#how-effects-work">How Effects Work</a></li>
+            <li><a href="#cleanup">Cleanup Functions</a></li>
+            <li><a href="#best-practices">Best Practices</a></li>
+          </ul>
+        </aside>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

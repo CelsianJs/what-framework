@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Documentation · What Framework</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="../theme.js"></script>
+  <script src="./copy-code.js"></script>
+  <script src="./search.js" defer></script>
+  <style>
+    /* --- Docs Hub Hero --- */
+    .docs-hero {
+      padding: 80px 48px 60px;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    .docs-hero h1 {
+      font-size: 36px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 12px;
+    }
+    .docs-hero .tagline {
+      font-size: 18px;
+      color: var(--text-secondary);
+      margin-bottom: 28px;
+      line-height: 1.6;
+      max-width: 600px;
+    }
+    .install-block {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 20px;
+      background: var(--bg-raised);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 14px;
+      cursor: pointer;
+      transition: all 0.2s;
+      margin-bottom: 28px;
+    }
+    .install-block:hover {
+      border-color: var(--accent);
+    }
+    .install-block .prompt { color: var(--accent); }
+    .install-block .copy-hint {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: 'Inter', sans-serif;
+    }
+    .hero-actions {
+      display: flex;
+      gap: 12px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 10px 20px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      border-radius: 8px;
+      transition: all 0.2s;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      transform: translateY(-1px);
+    }
+    .btn-secondary {
+      color: var(--text);
+      border: 1px solid var(--border);
+      background: var(--bg-raised);
+    }
+    .btn-secondary:hover {
+      border-color: var(--text-muted);
+      transform: translateY(-1px);
+    }
+
+    /* --- Sections --- */
+    .sections {
+      padding: 0 48px 80px;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+    .section-label {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      padding: 4px 12px;
+      border-radius: 100px;
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      background: var(--bg-raised);
+      margin-bottom: 16px;
+    }
+    .section-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 48px;
+    }
+    .section-card {
+      background: var(--bg-raised);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 24px;
+      text-decoration: none;
+      color: var(--text);
+      transition: all 0.2s;
+    }
+    .section-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+    }
+    .section-card h3 {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .section-card p {
+      font-size: 14px;
+      color: var(--text-secondary);
+      line-height: 1.6;
+      margin: 0;
+    }
+
+    /* --- Quick Links --- */
+    .quick-links {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .quick-link {
+      display: block;
+      padding: 10px 14px;
+      background: var(--bg-raised);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      text-decoration: none;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      font-family: 'JetBrains Mono', monospace;
+      transition: all 0.15s;
+    }
+    .quick-link:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .quick-link-accent {
+      color: var(--accent);
+    }
+
+    @media (max-width: 1024px) {
+      .section-grid { grid-template-columns: 1fr 1fr; }
+      .quick-links { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 768px) {
+      .docs-hero { padding: 60px 24px 40px; }
+      .docs-hero h1 { font-size: 28px; }
+      .sections { padding: 0 24px 60px; }
+      .section-grid { grid-template-columns: 1fr; }
+      .hero-actions { flex-direction: column; }
+      .quick-links { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.15.1</span></a>
+      <div class="nav-links">
+        <a href="./learn/">Learn</a>
+        <a href="./reference/">Reference</a>
+        <a href="./tutorial/">Tutorial</a>
+        <a href="https://playground.whatfw.com">Playground</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="search-placeholder" type="button" aria-label="Search docs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        Search docs...
+        <span class="search-shortcut">/</span>
+      </button>
+      <button class="ai-docs-btn" onclick="document.getElementById('ai-modal').classList.add('active')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a7 7 0 017 7c0 3-2 5.5-4 7l-3 3.5L9 16c-2-1.5-4-4-4-7a7 7 0 017-7z"/><circle cx="12" cy="9" r="1.5" fill="currentColor"/></svg>
+        Ask AI
+        <span class="coming-soon">Soon</span>
+      </button>
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <!-- AI Modal Shell -->
+  <div class="ai-modal-overlay" id="ai-modal" onclick="if(event.target===this)this.classList.remove('active')">
+    <div class="ai-modal">
+      <h3>AI-Powered Search</h3>
+      <p>Ask questions about What Framework in natural language. Powered by Claude.</p>
+      <p style="color: var(--text-muted); font-size: 0.85rem;">Coming soon, we're integrating AI-powered documentation search.</p>
+      <button class="ai-modal-close" onclick="document.getElementById('ai-modal').classList.remove('active')">Close</button>
+    </div>
+  </div>
+
+  <div style="margin-top: 64px;">
+    <section class="docs-hero">
+      <h1>What Framework Documentation</h1>
+      <p class="tagline">Learn to build fast, reactive applications with signals-based state management, fine-grained DOM updates, and islands architecture.</p>
+      <div class="install-block" onclick="navigator.clipboard.writeText('npx create-what my-app').then(() => { var h = this.querySelector('.copy-hint'); h.textContent = 'Copied!'; h.style.color = 'var(--accent)'; setTimeout(() => { h.textContent = 'Click to copy'; h.style.color = ''; }, 2000) })">
+        <span class="prompt">$</span>
+        <span>npx create-what my-app</span>
+        <span class="copy-hint">Click to copy</span>
+      </div>
+      <br>
+      <div class="hero-actions">
+        <a href="./learn/" class="btn btn-primary">Get Started</a>
+        <a href="https://playground.whatfw.com" class="btn btn-secondary">View Demo</a>
+        <a href="./tutorial/" class="btn btn-secondary">Tutorial</a>
+      </div>
+    </section>
+
+    <section class="sections">
+      <span class="section-label">Start Here</span>
+      <div class="section-grid">
+        <a href="./learn/" class="section-card">
+          <h3>Quick Start</h3>
+          <p>Create your first What app and learn the core concepts in under 5 minutes.</p>
+        </a>
+        <a href="./tutorial/" class="section-card">
+          <h3>Tutorial: Tic-Tac-Toe</h3>
+          <p>Build a complete game step by step. Learn signals, components, and state management.</p>
+        </a>
+        <a href="./learn/signals.html" class="section-card">
+          <h3>Signals</h3>
+          <p>Understand fine-grained reactivity, the core mental model behind What Framework.</p>
+        </a>
+        <a href="./learn/coming-from-react.html" class="section-card">
+          <h3>Coming from React</h3>
+          <p>Map the React idioms you already know onto signals, and see which habits to drop.</p>
+        </a>
+      </div>
+
+      <span class="section-label">For AI Agents</span>
+      <div class="section-grid">
+        <a href="/templates/agents" class="section-card">
+          <h3>Build from a Starter</h3>
+          <p>Explore working apps, then read their BUILD.md and in-app build guides for patterns, source maps and real limitations.</p>
+        </a>
+        <a href="/templates/status" class="section-card">
+          <h3>Starter Build Journals</h3>
+          <p>Follow every starter’s actual phase, verification record, implementation lessons and known limitations.</p>
+        </a>
+        <a href="https://github.com/CelsianJs/what-framework/blob/main/docs/AGENT-PATTERNS.md" class="section-card">
+          <h3>Agent Patterns</h3>
+          <p>Ten copy-paste patterns for how agents should write, debug, and maintain What code.</p>
+        </a>
+        <a href="https://github.com/CelsianJs/what-framework/blob/main/docs/MCP-DEVTOOLS.md" class="section-card">
+          <h3>MCP DevTools</h3>
+          <p>The 25-tool MCP server that lets an agent inspect a running app in real time.</p>
+        </a>
+        <a href="/llms.txt" class="section-card">
+          <h3>llms.txt</h3>
+          <p>A machine-readable index of this site for LLMs. See also <a href="/llms-full.txt">llms-full.txt</a>.</p>
+        </a>
+      </div>
+
+      <span class="section-label">Core Concepts</span>
+      <div class="section-grid">
+        <a href="./learn/components.html" class="section-card">
+          <h3>Components</h3>
+          <p>Build reusable UI pieces with props, children, and composition patterns.</p>
+        </a>
+        <a href="./learn/effects.html" class="section-card">
+          <h3>Effects</h3>
+          <p>Run side effects in response to signal changes. Cleanup and dependencies.</p>
+        </a>
+        <a href="./learn/control-flow.html" class="section-card">
+          <h3>Control Flow</h3>
+          <p>&lt;Show&gt;, &lt;For&gt;, &lt;Switch&gt;, cleaner conditional and list rendering.</p>
+        </a>
+        <a href="./learn/lifecycle.html" class="section-card">
+          <h3>Lifecycle</h3>
+          <p>onMount, onCleanup, and component lifecycle patterns.</p>
+        </a>
+        <a href="./learn/context.html" class="section-card">
+          <h3>Context</h3>
+          <p>Share state across your component tree without prop drilling.</p>
+        </a>
+      </div>
+
+      <span class="section-label">Data &amp; State</span>
+      <div class="section-grid">
+        <a href="./learn/data-fetching.html" class="section-card">
+          <h3>Data Fetching</h3>
+          <p>useSWR, useQuery, useInfiniteQuery, fetch, cache, and sync server state with built-in primitives.</p>
+        </a>
+        <a href="./learn/forms.html" class="section-card">
+          <h3>Forms</h3>
+          <p>Build validated forms with useForm, useField, and built-in validation rules. Zod and Yup support.</p>
+        </a>
+        <a href="./learn/stores.html" class="section-card">
+          <h3>Stores</h3>
+          <p>Global state management with reactive stores. Define state, computed values, and actions in one place.</p>
+        </a>
+      </div>
+
+      <span class="section-label">Navigation &amp; Caching</span>
+      <div class="section-grid">
+        <a href="./learn/routing.html" class="section-card">
+          <h3>Routing</h3>
+          <p>Client-side navigation with dynamic params, nested layouts, middleware, and view transitions.</p>
+        </a>
+        <a href="./learn/caching.html" class="section-card">
+          <h3>Caching</h3>
+          <p>SWR caching, query deduplication, cache invalidation, and revalidation on focus or reconnect.</p>
+        </a>
+      </div>
+
+      <span class="section-label">Full-Stack</span>
+      <div class="section-grid">
+        <a href="./learn/data-loading.html" class="section-card">
+          <h3>Data Loading</h3>
+          <p>Route loaders that run on the server, the hydration payload, and useLoaderData.</p>
+        </a>
+        <a href="./learn/actions.html" class="section-card">
+          <h3>Server Actions</h3>
+          <p>Call server functions from the client, with progressive enhancement and CSRF built in.</p>
+        </a>
+        <a href="./learn/caching-isr.html" class="section-card">
+          <h3>Caching &amp; ISR</h3>
+          <p>Origin-first incremental static regeneration, on-demand revalidation, and optional CDN purging.</p>
+        </a>
+        <a href="./learn/deployment.html" class="section-card">
+          <h3>Deployment</h3>
+          <p>Ship to Node, a static host, Vercel, or Cloudflare, and what each target actually supports.</p>
+        </a>
+      </div>
+
+      <span class="section-label">Advanced</span>
+      <div class="section-grid">
+        <a href="./learn/islands.html" class="section-card">
+          <h3>Islands Architecture</h3>
+          <p>Ship zero JS by default. Hydrate interactive components on idle, visible, or interaction.</p>
+        </a>
+        <a href="./learn/ssr.html" class="section-card">
+          <h3>Server Rendering</h3>
+          <p>SSR with streaming, server actions, optimistic updates, and CSRF protection.</p>
+        </a>
+        <a href="./learn/animation.html" class="section-card">
+          <h3>Animation</h3>
+          <p>Physics-based springs, tweens, transitions, and gesture detection built in.</p>
+        </a>
+        <a href="./learn/accessibility.html" class="section-card">
+          <h3>Accessibility</h3>
+          <p>Focus management, ARIA helpers, screen reader announcements, and keyboard navigation.</p>
+        </a>
+      </div>
+
+      <span class="section-label">API Quick Links</span>
+      <div class="quick-links">
+        <a href="./reference/#reactivity" class="quick-link">signal()</a>
+        <a href="./reference/#reactivity" class="quick-link">computed()</a>
+        <a href="./reference/#reactivity" class="quick-link">effect()</a>
+        <a href="./reference/#rendering" class="quick-link">h()</a>
+        <a href="./reference/#rendering" class="quick-link">mount()</a>
+        <a href="./reference/#control-flow" class="quick-link">&lt;Show&gt;</a>
+        <a href="./reference/#control-flow" class="quick-link">&lt;For&gt;</a>
+        <a href="./learn/data-fetching.html" class="quick-link">useSWR()</a>
+        <a href="./learn/data-fetching.html" class="quick-link">useQuery()</a>
+        <a href="./learn/forms.html" class="quick-link">useForm()</a>
+        <a href="./learn/stores.html" class="quick-link">createStore()</a>
+        <a href="./reference/" class="quick-link quick-link-accent">Full Reference &rarr;</a>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

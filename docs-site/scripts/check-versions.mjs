@@ -160,7 +160,8 @@ function checkBuiltSite(manifest, latest, archived) {
 
     const archivedCaching = readBuiltHtml(`/v/${v.id}/learn/caching`);
     assert.ok(
-      archivedCaching.includes(`href="/v/${v.id}/learn/data-fetching#dependent-queries"`),
+      archivedCaching.includes(`href="/v/${v.id}/learn/data-fetching#`) &&
+        !archivedCaching.includes('href="/docs/learn/data-fetching'),
       `/v/${v.id}/learn/caching must prefix internal /docs prose links to /v/${v.id}/`,
     );
   }

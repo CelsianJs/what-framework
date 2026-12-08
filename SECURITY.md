@@ -18,11 +18,11 @@ If you discover a security vulnerability, please report it privately using one o
 ## Supported Versions
 | Version | Supported |
 |---------|-----------|
-| 0.15.x  | Yes       |
-| < 0.15  | No        |
+| 0.16.x  | Yes       |
+| < 0.16  | No        |
 
 We support the latest published minor. The 13 maintained public packages release together at
-the same version, so "0.15.x" applies across `what-core`, `what-router`, `what-server`,
+the same version, so "0.16.x" applies across `what-core`, `what-router`, `what-server`,
 `what-isr`, `what-compiler`, `what-framework`, `what-text`, `create-what`, `what-react`,
 `what-framework-cli`, `eslint-plugin-what`, `what-devtools`, and `what-devtools-mcp`.
 Deprecated `what-mcp` is frozen at `0.12.4` and no longer receives updates.

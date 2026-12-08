@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>API Reference · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.15.1</span></a>
+      <div class="nav-links">
+        <a href="../learn/">Learn</a>
+        <a href="./" class="active">Reference</a>
+        <a href="../tutorial/">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Reactivity</div>
+        <ul class="sidebar-links">
+          <li><a href="#reactivity">signal / computed / effect</a></li>
+          <li><a href="#reactivity">batch / untrack / flushSync</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Rendering</div>
+        <ul class="sidebar-links">
+          <li><a href="#rendering">h / mount / Fragment</a></li>
+          <li><a href="#control-flow">Show / For / Switch</a></li>
+          <li><a href="#control-flow">ErrorBoundary / Suspense</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Hooks</div>
+        <ul class="sidebar-links">
+          <li><a href="#hooks">useState / useEffect / useMemo</a></li>
+          <li><a href="#lifecycle">onMount / onCleanup</a></li>
+          <li><a href="#context">createContext / useContext</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Data &amp; State</div>
+        <ul class="sidebar-links">
+          <li><a href="#data-fetching">query / useQuery / useSWR</a></li>
+          <li><a href="#data-fetching">useInfiniteQuery</a></li>
+          <li><a href="#forms">useForm / useFieldArray / useField</a></li>
+          <li><a href="#stores">createStore / derived</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Advanced</div>
+        <ul class="sidebar-links">
+          <li><a href="#animation">spring / tween / easings</a></li>
+          <li><a href="#accessibility">Focus / ARIA / Keys</a></li>
+          <li><a href="#scheduler">scheduleRead / scheduleWrite</a></li>
+          <li><a href="#ssr">renderToString / Stream</a></li>
+          <li><a href="#server-actions">action / Form</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>API Reference</h1>
+          <p class="subtitle">A tour of the most-used What Framework APIs across 14 modules. For the complete export surface, read the bundled type declarations.</p>
+
+          <h2 id="reactivity">Reactivity</h2>
+          <p>The core primitives for building reactive applications.</p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><a href="./signal.html"><code>signal(value)</code></a></td><td>Create a reactive value. Returns getter function with <code>.set()</code>, <code>.peek()</code>, <code>.subscribe()</code></td></tr>
+              <tr><td><a href="./computed.html"><code>computed(fn)</code></a></td><td>Create a derived value that auto-updates when dependencies change. A function that returns a promise makes an async value: read it in JSX under a <code>&lt;Suspense&gt;</code>; <code>c.pending()</code> says a new value is on its way</td></tr>
+              <tr><td><a href="./effect.html"><code>effect(fn)</code></a></td><td>Run a side effect when dependencies change. Returns dispose function</td></tr>
+              <tr><td><a href="./batch.html"><code>batch(fn)</code></a></td><td>Batch multiple signal writes: the effects they queue run once, synchronously when the outermost batch ends. Returns the callback's value</td></tr>
+              <tr><td><a href="./untrack.html"><code>untrack(fn)</code></a></td><td>Read signals without creating subscriptions</td></tr>
+              <tr><td><code>flushSync()</code></td><td>Force all pending effects to run synchronously</td></tr>
+              <tr><td><code>refresh(c)</code></td><td>Fetch an async computed again now; resolves with the new value</td></tr>
+              <tr><td><code>isPending(fn)</code></td><td>Tracked: whether an async value <code>fn</code> reads is fetching a new value</td></tr>
+              <tr><td><code>startTransition(fn)</code></td><td>Keep what <code>fn</code>'s writes reach as it was until the async values they made fetch have landed, then commit in one step; resolves at the commit</td></tr>
+              <tr><td><code>useTransition()</code></td><td>React's <code>[isPending, startTransition]</code>; <code>isPending()</code> is an accessor</td></tr>
+              <tr><td><code>useOptimistic(state, update?)</code></td><td>React 19's <code>[optimistic, addOptimistic]</code>; call <code>addOptimistic</code> inside <code>startTransition</code></td></tr>
+              <tr><td><code>use(x)</code></td><td>A promise's value (the component suspends until it settles), a context's value, or an accessor read untracked</td></tr>
+              <tr><td><code>settled()</code></td><td>Resolves once nothing is queued, fetching or in a transition: act, then <code>await settled()</code>, then read the DOM</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="rendering">Rendering</h2>
+          <p>Functions for creating and mounting elements.</p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><a href="./h.html"><code>h(tag, props, ...children)</code></a></td><td>Create an element (advanced/internal). JSX is compiled by the optimizer into direct DOM operations</td></tr>
+              <tr><td><a href="./mount.html"><code>mount(element, container)</code></a></td><td>Render an element tree into the DOM. Returns unmount function</td></tr>
+              <tr><td><code>Fragment({ children })</code></td><td>Group children without a wrapper element</td></tr>
+              <tr><td><code>html`...`</code></td><td>Tagged template literal for HTML. No build step required</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="control-flow">Control Flow Components</h2>
+
+          <table>
+            <thead>
+              <tr><th>Component</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><a href="./Show.html"><code>&lt;Show when fallback&gt;</code></a></td><td>Conditionally render children based on a condition</td></tr>
+              <tr><td><a href="./For.html"><code>&lt;For each fallback&gt;</code></a></td><td>Render a list of an accessor or an array, with <code>fallback</code> shown while the list is empty, on both the compiled and the runtime path. With <code>key={(item) =&gt; item.id}</code> each row is built once per key and gets its item as an accessor, <code>item()</code>, that follows an item replaced under the key; without it a row gets the item itself</td></tr>
+              <tr><td><code>&lt;Switch&gt; / &lt;Match when&gt;</code></td><td>Render one of multiple conditions</td></tr>
+              <tr><td><code>&lt;Portal target&gt;</code></td><td>Render children into a different DOM container</td></tr>
+              <tr><td><code>&lt;ErrorBoundary fallback onError&gt;</code></td><td>Catch child render errors, including synchronous throws in reactive JSX children on the server. Without a boundary the synchronous string renderers throw. The streaming engine reports reactive child failures via <code>onError</code> and leaves their regions empty</td></tr>
+              <tr><td><code>&lt;Suspense fallback&gt;</code></td><td>Show the fallback until the async values and lazy components under it have first shown. After that a refresh keeps the content up, and a component that suspends again (<code>lazy()</code>, <code>use(promise)</code>) shows the fallback with the content kept mounted behind it</td></tr>
+              <tr><td><code>memo(Component, areEqual)</code></td><td>No-op pass-through wrapper, kept for React source compatibility. There is no re-render to skip in the run-once model, and <code>areEqual</code> is never called</td></tr>
+              <tr><td><code>lazy(loader)</code></td><td>Code-split a component. Works with Suspense on the client. A failed download's error goes to the error boundary of each render that waited on it; the next render (the boundary's <code>reset</code>) and the next navigation to its route download again, and a loaded component is kept for good. Under SSR <code>renderToStream</code>, <code>renderToStringAsync</code> and <code>renderDocument</code> wait for it; the synchronous <code>renderToString</code> emits the Suspense fallback</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="hooks">Hooks</h2>
+          <p>React-compatible hooks backed by signals.</p>
+
+          <table>
+            <thead>
+              <tr><th>Hook</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>useState(initial)</code></td><td>Returns <code>[Signal&lt;T&gt;, setter]</code>. The first element is the signal itself, not a snapshot: read it with <code>count()</code> and it also carries <code>.peek()</code> and <code>.set()</code>. In JSX pass <code>{count}</code> bare so the binding stays live. Components run once, so the setter drives fine-grained DOM effects, it does not re-run the component</td></tr>
+              <tr><td><code>useSignal(initial)</code></td><td>Returns the raw signal for direct signal() and signal.set() access</td></tr>
+              <tr><td><code>useComputed(fn)</code></td><td>Returns a computed signal (read-only derived value)</td></tr>
+              <tr><td><code>useEffect(fn, deps)</code></td><td>Side effect after mount. Return a function from <code>fn</code> to register cleanup; <code>useEffect</code> itself returns nothing. No <code>deps</code> auto-tracks signals, <code>[]</code> runs once, <code>[a, b]</code> re-runs only for the accessors listed (<code>[count]</code>, never <code>[count()]</code>: a plain value reports <code>ERR_EFFECT_DEP_NOT_FUNCTION</code>)</td></tr>
+              <tr><td><code>useMemo(fn, deps)</code></td><td>Memoized computation. Returns a <code>Computed&lt;T&gt;</code> accessor, not the value, so call it to read: <code>const total = useMemo(() =&gt; a() + b()); total()</code>. <code>deps</code> is accepted for React familiarity and ignored: the computation auto-tracks the signals it reads</td></tr>
+              <tr><td><code>useCallback(fn, deps)</code></td><td>Returns <code>fn</code> unchanged: a component runs once, so the function is already stable. <code>deps</code> is ignored</td></tr>
+              <tr><td><code>useRef(initial)</code></td><td>Mutable ref that doesn't trigger re-renders. Returns { current }</td></tr>
+              <tr><td><code>useReducer(reducer, initial, init)</code></td><td>State with a reducer function. Returns <code>[Signal&lt;S&gt;, dispatch]</code>: the first element is the signal itself, so read it with <code>state()</code> and pass it bare into JSX to keep the binding live. The optional third argument is the lazy initializer, applied to <code>initial</code> once</td></tr>
+              <tr><td><code>useId(prefix)</code></td><td>A unique id string, stable for the component's life (it runs once), as in React</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="lifecycle">Lifecycle</h2>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>onMount(fn)</code></td><td>Run code once after component mounts to the DOM</td></tr>
+              <tr><td><code>onCleanup(fn)</code></td><td>Run when the current owner goes: the component unmounts, or the reactive owner (createRoot, a list row, an effect's run) is disposed</td></tr>
+              <tr><td><code>createResource(fetcher, opts)</code></td><td>Reactive data fetching. Returns [data, { loading, error, refetch, mutate }]: <code>data</code> is an async computed (a read before it lands waits under a <code>&lt;Suspense&gt;</code>), <code>loading()</code> and <code>error()</code> are accessors</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="context">Context</h2>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>createContext(default)</code></td><td>Create a context. The context is its own provider: <code>&lt;Ctx value&gt;</code> and <code>&lt;Ctx.Provider value&gt;</code> are the same. Without a default, reading it with no provider reports ERR_CONTEXT_NOT_PROVIDED in development</td></tr>
+              <tr><td><code>useContext(Context)</code></td><td>Access the nearest context value</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="data-fetching">Data Fetching</h2>
+          <p>One query cache, from <code>what-framework/data</code>: every key is one entry, an async value in the graph, shared by <code>query()</code> and every hook. <a href="../learn/data-fetching.html">Learn more →</a> · <a href="https://github.com/CelsianJs/what-framework/blob/main/docs/DATA.md">DATA.md</a></p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>query(key, fetcher, opts)</code></td><td>The signal-native read: an async value for the entry <code>key</code> names now (a key, or a function of signals returning one). Suspends its <code>&lt;Suspense&gt;</code> on first load, holds a reader while it refetches, keeps the old value with <code>pending()</code> while a new key loads, aborts a key nothing reads, and <code>refresh(q)</code> fetches again. A server render sends it in the data channel under its key, and the hydrating client adopts it with no request. Options: <code>staleTime</code>, <code>gcTime</code>, <code>retry</code>, <code>retryDelay</code>, <code>initialData</code></td></tr>
+              <tr><td><code>useFetch(url, options)</code></td><td>One URL's JSON from the cache: data(), error(), isLoading(), refetch(), mutate(). <code>url</code> may be a function</td></tr>
+              <tr><td><code>useSWR(key, fetcher, opts)</code></td><td>SWR's shape: data() (the value, <code>fallbackData</code>, or null), error(), isLoading(), isValidating(), mutate(), revalidate(). A null, false or throwing key (or a function returning one) pauses it. Options: <code>dedupingInterval</code> (2000), <code>revalidateOnFocus</code>, <code>revalidateOnReconnect</code>, <code>refreshInterval</code>, <code>fallbackData</code>, <code>keepPreviousData</code>. The fetcher receives the key as written</td></tr>
+              <tr><td><code>useQuery(options)</code></td><td>TanStack Query's shape; never suspends. <code>queryFn</code> gets <code>{ queryKey, signal }</code>, with this query's own key. <code>queryKey</code> may be a function of signals, and the query follows it to the new key's entry (a static array is read once). <code>enabled</code> (a boolean, signal or thunk) gates automatic fetching; <code>refetch()</code> is never gated and never answered from the staleTime window. Disabled with nothing cached it reports <code>status() === 'idle'</code>. Options: <code>staleTime</code>, <code>gcTime</code>/<code>cacheTime</code>, <code>select</code>, <code>placeholderData</code>, <code>keepPreviousData</code>, <code>refetchOnWindowFocus</code>, <code>refetchOnReconnect</code>, <code>refetchInterval</code>, <code>retry</code>, <code>retryDelay</code>, callbacks</td></tr>
+              <tr><td><code>useInfiniteQuery(options)</code></td><td>The pages as one cache entry: <code>data()</code> is <code>{ pages, pageParams }</code>. On an empty list <code>fetchNextPage()</code>/<code>fetchPreviousPage()</code> fetch the first page from <code>initialPageParam</code>. Invalidating its key refetches page one and replaces the list</td></tr>
+              <tr><td><code>invalidateQueries(keyOrPredicate, opts)</code></td><td>Mark stale and refetch what is shown (inside a transition, the refetch joins it). An array key matches as a prefix on segment boundaries; <code>{ exact: true }</code> for that key alone, <code>{ hard: true }</code> to empty first, or a predicate that receives each normalized key. A query whose <code>enabled</code> is false is left asleep. Returns a promise of the refetches</td></tr>
+              <tr><td><code>invalidatePath(path)</code> / <code>onRevalidate(path, cb)</code></td><td>Refetch the queries and route data read on <code>path</code>, and run its callbacks. A server action's <code>revalidate</code> calls it inside its transition</td></tr>
+              <tr><td><code>prefetchQuery(key, fetcher, opts)</code></td><td>Fill the cache unless it holds a fresh value; resolves with it</td></tr>
+              <tr><td><code>setQueryData(key, updater)</code></td><td>Land a value in the entry now, for every reader; a fetch in flight for it is dropped</td></tr>
+              <tr><td><code>getQueryData(key)</code></td><td>The cached value (undefined: nothing cached; null: emptied by a hard invalidation)</td></tr>
+              <tr><td><code>clearCache()</code></td><td>Logout: what is in flight is dropped, so no response requested before the clear lands after it. Entries a reader shows stay attached, empty (a hook settles on <code>'idle'</code>, a mounted <code>query()</code> fetches again); the rest are forgotten</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="forms">Forms &amp; Validation</h2>
+          <p>Form state management and validation, imported from <code>what-framework/form</code>. <a href="../learn/forms.html">Learn more →</a></p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>useForm(options)</code></td><td>Complete form management: register, unregister, handleSubmit, validate, control, formState (values, errors, <code>error(name)</code>, touched, isDirty, isValid, isValidating, isSubmitting, isSubmitted, submitCount, dirtyFields). A field's name is a path: <code>register('vehicles.0.vin')</code> is <code>values.vehicles[0].vin</code>; errors stay keyed by the name</td></tr>
+              <tr><td><code>useFieldArray({ control, name })</code></td><td>The items of an array field: <code>fields()</code> (each with an <code>id</code> for its row's key), append, prepend, insert, remove, move, swap, update, replace. An item's values, errors and touched state move with it and go when it is removed (<a href="../learn/forms.html#field-arrays">Field arrays</a>)</td></tr>
+              <tr><td><code>useField(name, opts)</code></td><td>Individual field control: value(), error(), inputProps(). Both <code>inputProps()</code> and <code>register()</code> bind the input's value ONE WAY today: typing updates form state, but a programmatic <code>setValue()</code> or <code>reset()</code> moves the state without moving the DOM input, so a form that writes its own fields has to set <code>el.value</code> itself</td></tr>
+              <tr><td><code>zodResolver(schema)</code></td><td>Zod validation schema adapter</td></tr>
+              <tr><td><code>yupResolver(schema)</code></td><td>Yup validation schema adapter</td></tr>
+              <tr><td><code>rules.required()</code></td><td>Built-in: required, minLength, maxLength, min, max, pattern, email, url, match, custom</td></tr>
+              <tr><td><code>Input / Textarea / Select</code></td><td>Pre-built components that call <code>register()</code> for you. Like a spread <code>register()</code>, the input they produce is uncontrolled</td></tr>
+              <tr><td><code>Checkbox / Radio</code></td><td>Pre-built toggle components. <code>Checkbox</code> takes its initial <code>checked</code> from the field; <code>Radio</code> keeps <code>checked</code> in sync both ways. Radios in a group share one field holding the selected option, so every <code>&lt;Radio&gt;</code> needs its own <code>value</code></td></tr>
+              <tr><td><code>ErrorMessage({ name, formState, errors, render })</code></td><td>Display a field's validation error. It looks the error up in what you hand it, in this order: <code>formState.error(name)</code> (the <code>useForm()</code> shape), then <code>formState.errors[name]</code>, then <code>errors[name]</code> (an object or an accessor). There is no form-context lookup, so <code>ErrorMessage({ name })</code> on its own resolves to null and renders nothing even when the field has an error. It reads the error inside a reactive thunk of its own, so the message appears, changes and goes away with the error. Default output is <code>&lt;span class="what-error" role="alert"&gt;</code>; <code>render({ message, type })</code> replaces it</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="stores">Stores</h2>
+          <p>Global state management. <a href="../learn/stores.html">Learn more →</a></p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>createStore(definition)</code></td><td>Reactive store from a <strong>flat</strong> definition object: plain values become state, <code>derived(state =&gt; ...)</code> functions become computeds, any other function becomes an action bound to the state proxy. Returns a <code>useStore()</code> hook</td></tr>
+              <tr><td><code>derived(fn)</code></td><td>Mark a function as computed inside createStore</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="animation">Animation</h2>
+          <p>Physics and time-based animation primitives, imported from <code>what-framework/motion</code>. <a href="../learn/animation.html">Learn more →</a></p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>spring(initial, opts)</code></td><td>Physics-based spring. Options: stiffness, damping, mass, precision</td></tr>
+              <tr><td><code>tween(from, to, opts)</code></td><td>Time-based easing. Options: duration, easing, onUpdate, onComplete</td></tr>
+              <tr><td><code>easings</code></td><td>Built-in: linear, easeInQuad, easeOutQuad, easeInOutCubic, easeOutBounce, etc.</td></tr>
+              <tr><td><code>useTween(opts)</code></td><td>Eased 0..1 progress: isTransitioning(), progress(), start()</td></tr>
+              <tr><td><code>useGesture(el, handlers)</code></td><td>Multi-touch: onDragStart, onDrag, onDragEnd, onPinch, onSwipe, onTap, onLongPress, plus a boolean <code>preventDefault</code>. Returns the live gesture state: <code>isDragging</code>, <code>currentX</code>, <code>currentY</code>, <code>deltaX</code>, <code>deltaY</code>, <code>velocity</code> as signals (<code>startX</code>/<code>startY</code> are plain numbers rewritten at gesture start)</td></tr>
+              <tr><td><code>useAnimatedValue(initial)</code></td><td>React Native-like: spring(), timing(), interpolate()</td></tr>
+              <tr><td><code>createTransitionClasses(name)</code></td><td>CSS transition class name generator</td></tr>
+              <tr><td><code>cssTransition(el, name, type, ms)</code></td><td>Drive one of those class sets on an element: start class, forced reflow, active class, and after <code>ms</code> the done class. Returns a promise that resolves once the done class has landed</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="accessibility">Accessibility</h2>
+          <p>Focus management, ARIA helpers, and keyboard navigation, imported from <code>what-framework/a11y</code>. <code>useId</code> is a hook on the root entry. <a href="../learn/accessibility.html">Learn more →</a></p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>useFocus()</code></td><td>Track focused element: current(), focus(el), blur()</td></tr>
+              <tr><td><code>useFocusRestore()</code></td><td>Capture and restore focus from trigger elements</td></tr>
+              <tr><td><code>useFocusTrap(ref)</code></td><td>Trap focus in container: activate(), deactivate()</td></tr>
+              <tr><td><code>FocusTrap({ active })</code></td><td>Component wrapper that traps focus</td></tr>
+              <tr><td><code>announce(msg, opts)</code></td><td>Screen reader announcement: priority, timeout</td></tr>
+              <tr><td><code>useAriaExpanded()</code></td><td>Toggle expanded state: buttonProps(), panelProps(). Both return accessor-valued props, so the documented <code>&lt;button {...buttonProps()}&gt;</code> spread keeps <code>aria-expanded</code> in sync as the state changes</td></tr>
+              <tr><td><code>useAriaSelected()</code></td><td>Selection state: itemProps(value), accessor-valued like the rest</td></tr>
+              <tr><td><code>useAriaChecked()</code></td><td>Checkbox state: checkboxProps(), accessor-valued. It also sets <code>role="checkbox"</code>, and whichever role is applied LAST wins. On the <code>h()</code> path that is object order: <code>{ ...checkboxProps(), role: 'switch' }</code> comes out a switch, <code>{ role: 'switch', ...checkboxProps() }</code> comes out a checkbox. In compiled JSX a LITERAL attribute is baked into the cloned template and the spread runs over it afterwards, so neither <code>&lt;div {...checkboxProps()} role="switch"&gt;</code> nor <code>&lt;div role="switch" {...checkboxProps()}&gt;</code> is a switch; a dynamic <code>role={r}</code> written after the spread compiles to a <code>setProp</code> that runs after it and does win</td></tr>
+              <tr><td><code>useRovingTabIndex(count, opts)</code></td><td>Keyboard navigation: getItemProps(i), containerProps(overrides), focusItem(i), setFocusIndex(i), focusIndex(). Arrow/Home/End move real DOM focus and keep exactly one item tabbable. No container role is emitted, pass your own per hook (<code>{ role: 'toolbar' }</code>) or per call (<code>containerProps({ role: 'toolbar' })</code>)</td></tr>
+              <tr><td><code>SkipLink / VisuallyHidden</code></td><td>Skip navigation and screen-reader-only content</td></tr>
+              <tr><td><code>useIds() / useDescribedBy() / useLabelledBy()</code></td><td>Unique IDs and ARIA attribute linking</td></tr>
+              <tr><td><code>Keys / onKey() / onKeys()</code></td><td>Keyboard event constants and handlers</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="scheduler">DOM Scheduling</h2>
+          <p>Imported from <code>what-framework/dom</code>.</p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>scheduleRead(fn)</code></td><td>Queue DOM read. Reads run before writes. Returns cancel function</td></tr>
+              <tr><td><code>scheduleWrite(fn)</code></td><td>Queue DOM write. Returns cancel function</td></tr>
+              <tr><td><code>measure(fn)</code></td><td>Promise-based read: <code>await measure(() => el.offsetHeight)</code></td></tr>
+              <tr><td><code>mutate(fn)</code></td><td>Promise-based write: <code>await mutate(() => { el.style.height = '100px' })</code></td></tr>
+              <tr><td><code>nextFrame()</code></td><td>Promise resolving on next animation frame</td></tr>
+              <tr><td><code>onResize(el, cb)</code></td><td>ResizeObserver helper. Returns unobserve function</td></tr>
+              <tr><td><code>onIntersect(el, cb, opts)</code></td><td>IntersectionObserver helper. Returns disconnect function</td></tr>
+              <tr><td><code>smoothScrollTo(el, opts)</code></td><td>Smooth scroll with easing</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="head">Head Management</h2>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>&lt;Head title meta link&gt;</code></td><td>Set document head tags from any component, through the <code>title</code>, <code>meta</code> and <code>link</code> props or <code>&lt;title&gt;</code>, <code>&lt;meta&gt;</code> and <code>&lt;link&gt;</code> children. Auto-deduplicates. On the server the tags go into the render context's head sink, and <code>renderToString</code> returns the body only: use <code>renderToStringWithHead</code> or <code>renderDocument</code> to get them out</td></tr>
+              <tr><td><code>clearHead()</code></td><td>Remove all What-managed head tags (<code>what-framework/dom</code>)</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="helpers">Helpers &amp; Utilities</h2>
+          <p>Imported from <code>what-framework/dom</code>.</p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>cls(...args)</code></td><td>Conditional class builder: <code>cls('btn', { active: true })</code></td></tr>
+              <tr><td><code>style(obj)</code></td><td>Convert style object to CSS string (for SSR)</td></tr>
+              <tr><td><code>debounce(fn, ms)</code></td><td>Debounce function calls</td></tr>
+              <tr><td><code>throttle(fn, ms)</code></td><td>Throttle function calls</td></tr>
+              <tr><td><code>useMediaQuery(query)</code></td><td>Reactive media query matching. Returns signal</td></tr>
+              <tr><td><code>useLocalStorage(key, init)</code></td><td>Synced localStorage signal</td></tr>
+              <tr><td><code>useClickOutside(ref, handler)</code></td><td>Detect clicks outside element</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="ssr">Server-Side Rendering</h2>
+          <p>From <code>what-framework/server</code>, except <code>hydrate</code>, which is the client half and comes from <code>what-framework</code>. <a href="../learn/ssr.html">Learn more →</a></p>
+
+          <div class="callout">
+            <p class="callout-title">An <code>element</code> below can come from <code>h()</code>, the automatic JSX runtime, or what-compiler's server target</p>
+            <p>The What Vite plugin compiles every module it transforms for the server with what-compiler's server target (<code>generate: "ssr"</code> on the Babel plugin), which lowers JSX to string templates these renderers accept; JSX compiled for the client builds DOM and is refused in a server build (<code>ERR_COMPILED_JSX_IN_SSR</code>). <code>hydrate()</code> adopts the server DOM for an <code>h()</code> tree, and for compiled JSX built with what-compiler's <code>hydratable</code> option, which the Vite plugin turns on (<code>hydratable: 'auto'</code>) for a project that renders on the server; JSX compiled without it is rendered again on the client and reported once as an <code>ERR_HYDRATION_MISMATCH</code> of kind <code>not-hydratable</code>.</p>
+          </div>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>renderToString(element)</code></td><td>Synchronous render to HTML string. Body only: any <code>&lt;Head&gt;</code> tags are dropped</td></tr>
+              <tr><td><code>renderToStringWithHead(element)</code></td><td>Same render, returning <code>{ body, head }</code> with the collected head as HTML</td></tr>
+              <tr><td><code>renderToHydratableString(element)</code></td><td>Render with hydration markers so the client can reuse the server DOM</td></tr>
+              <tr><td><code>renderToStringAsync(element, ctx?, options?)</code></td><td>The settled page as one string. Renders on the streaming engine and waits for everything a stream waits for: a resource inside or outside a <code>&lt;Suspense&gt;</code>, an async component, a <code>lazy()</code> component. Returns <code>{ body, head, loaderData, resources, owned, ctx }</code>: keyed resources are in <code>resources</code>, a resource with no <code>key</code> is in <code>owned</code>, by owner. Rejects with the error that failed the render; <code>options.onError</code> receives the errors the render contains</td></tr>
+              <tr><td><code>renderToStream(element, options?)</code></td><td>Streaming SSR, shell first: returns <code>{ shellReady, allReady, response, pipe, readable, abort }</code>, also async-iterable. Each <code>&lt;Suspense&gt;</code> boundary follows when its data is ready</td></tr>
+              <tr><td><code>renderDocument(pageModule, reqCtx, opts)</code></td><td>The full-stack entry: runs the page's <code>loader</code>, renders through <code>renderToStringAsync</code>, and returns a complete HTML document with the collected head and one <code>&lt;script id="__what_data"&gt;</code> hydration payload (<code>loaderData</code> is <code>null</code> there when the module has no loader). <code>pageModule</code> may be <code>{ default, loader }</code> or a bare component, and <code>reqCtx.params</code> are spread onto it as props beside <code>loaderData</code>. Because it goes through <code>renderToStringAsync</code>, the page it returns is settled: resources, async components and <code>lazy()</code> components included. Options: <code>clientEntry</code> (the only thing that emits a client <code>&lt;script type="module"&gt;</code>), <code>lang</code>, <code>bodyClass</code>, <code>head</code>, <code>csrfToken</code></td></tr>
+              <tr><td><code>generateStaticPage(page, data)</code></td><td>Build-time HTML for a <code>definePage()</code> config. The page component renders inside a component frame, so hooks in its own body (useState, useEffect, onMount, a root Context.Provider) work</td></tr>
+              <tr><td><code>hydrate(element, container, { onHydrationError }?)</code></td><td>Client counterpart to <code>mount()</code>: adopts the server-rendered DOM (no node created where it matches, nothing the server sent fetched again) and returns the unmount function. A mismatch reports <code>ERR_HYDRATION_MISMATCH</code> in development and calls <code>onHydrationError</code> in every build, and only the differing part is rendered again</td></tr>
+              <tr><td><code>definePage(config)</code></td><td>Page config: mode (static/server/client/hybrid), title, meta, islands</td></tr>
+              <tr><td><code>server(Component)</code></td><td>Mark component as server-only (no JS shipped)</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="server-actions">Server Actions</h2>
+          <p>From <code>what-framework/server</code>.</p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>action(fn, options)</code></td><td>Define a server action. On the client a call is a transition (it joins one already running) that posts to the action endpoint, then revalidates inside it, and resolves once the refetches have landed. Options: <code>id</code>, <code>onSuccess</code>, <code>onError</code>, <code>revalidate</code> (paths: purged on the server, refetched through <code>invalidatePath</code> on the client), <code>invalidates</code> (query keys refetched on the client), <code>revalidateTags</code>, <code>timeout</code> (client fetch timeout in ms, default 30000)</td></tr>
+              <tr><td><code>Form</code></td><td><code>&lt;Form action={serverActionOrDispatch} redirect?&gt;</code>: a real form that posts without JavaScript, and on a mounted page runs the action as a transition that <code>useFormStatus()</code> reads</td></tr>
+              <tr><td><code>useOptimistic(state, update?)</code></td><td>The root entry's <code>useOptimistic</code>, re-exported: React 19's <code>[optimistic, addOptimistic]</code>, where <code>optimistic()</code> is an accessor. Call <code>addOptimistic(value)</code> inside <code>startTransition</code>; the overlay drops when that transition commits, or alone when its action rejects</td></tr>
+              <tr><td><code>generateCsrfToken()</code></td><td>Generate CSRF token for server actions</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="routing">Router</h2>
+          <p>From <code>what-framework/router</code>.</p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>Router({ routes, fallback })</code></td><td>Main router component with route config array</td></tr>
+              <tr><td><code>Link({ href, activeClass })</code></td><td>Navigation link with automatic active class</td></tr>
+              <tr><td><code>navigate(to, opts)</code></td><td>Programmatic navigation. Options: replace, state, transition</td></tr>
+              <tr><td><code>useRoute()</code></td><td>Reactive route state: path(), params(), query(), hash()</td></tr>
+              <tr><td><code>guard(check, fallback)</code></td><td>Route guard HOC for auth/permissions</td></tr>
+              <tr><td><code>defineRoutes(config)</code></td><td>Convert route config object to route array</td></tr>
+              <tr><td><code>Redirect({ to })</code></td><td>Redirect component</td></tr>
+              <tr><td><code>enableScrollRestoration()</code></td><td>Restore scroll position on navigation</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="quick-reference">Quick Reference</h2>
+
+          <div class="code-header">All Imports</div>
+<pre><code><span class="comment">// Core: what-framework</span>
+<span class="keyword">import</span> {
+  signal, computed, effect, batch, untrack, flushSync,
+  refresh, isPending, startTransition, useTransition, useOptimistic, use, settled,
+  useActionState, useFormStatus,
+  h, mount, hydrate, Fragment, html,
+  Show, For, Switch, Match, Portal, ErrorBoundary, Suspense,
+  memo, lazy,
+  useState, useSignal, useComputed, useEffect, useMemo,
+  useCallback, useRef, useReducer, useId,
+  onMount, onCleanup, createResource,
+  createContext, useContext,
+  createStore, derived,
+  Head,
+} <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="comment">// DOM utilities and scheduling</span>
+<span class="keyword">import</span> {
+  clearHead, cls, style, debounce, throttle, useMediaQuery,
+  useLocalStorage, useClickOutside, scheduleRead, scheduleWrite,
+} <span class="keyword">from</span> <span class="string">'what-framework/dom'</span>;
+
+<span class="comment">// Data fetching</span>
+<span class="keyword">import</span> {
+  query, useFetch, useSWR, useQuery, useInfiniteQuery,
+  invalidateQueries, invalidatePath, onRevalidate,
+  prefetchQuery, setQueryData, getQueryData, clearCache,
+} <span class="keyword">from</span> <span class="string">'what-framework/data'</span>;
+
+<span class="comment">// Forms</span>
+<span class="keyword">import</span> {
+  useForm, useFieldArray, useField, rules, zodResolver, yupResolver,
+  simpleResolver, Input, Textarea, Select, Checkbox, Radio,
+  ErrorMessage,
+} <span class="keyword">from</span> <span class="string">'what-framework/form'</span>;
+
+<span class="comment">// Animation</span>
+<span class="keyword">import</span> {
+  spring, tween, easings, useTween, useGesture, useAnimatedValue,
+} <span class="keyword">from</span> <span class="string">'what-framework/motion'</span>;
+
+<span class="comment">// Accessibility</span>
+<span class="keyword">import</span> {
+  useFocus, useFocusRestore, useFocusTrap, FocusTrap, announce,
+  announceAssertive, LiveRegion, useAriaExpanded,
+  useAriaSelected, useAriaChecked, useRovingTabIndex, SkipLink,
+  VisuallyHidden, useDescribedBy, useLabelledBy, Keys, onKey,
+  onKeys,
+} <span class="keyword">from</span> <span class="string">'what-framework/a11y'</span>;
+
+<span class="comment">// Router</span>
+<span class="keyword">import</span> {
+  Router, Link, navigate, useRoute,
+  guard, defineRoutes, Redirect,
+} <span class="keyword">from</span> <span class="string">'what-framework/router'</span>;
+
+<span class="comment">// Server</span>
+<span class="keyword">import</span> {
+  renderToString, renderToStringWithHead,
+  renderToHydratableString, renderToStringAsync,
+  renderToStream, renderDocument, generateStaticPage,
+  definePage, server,
+  action, Form,
+  generateCsrfToken,
+} <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+<span class="comment">// (what-framework/server also exports useOptimistic: the root entry's, above)</span></code></pre>
+
+        </div>
+
+        <aside class="toc">
+          <div class="toc-title">On This Page</div>
+          <ul class="toc-links">
+            <li><a href="#reactivity">Reactivity</a></li>
+            <li><a href="#rendering">Rendering</a></li>
+            <li><a href="#control-flow">Control Flow</a></li>
+            <li><a href="#hooks">Hooks</a></li>
+            <li><a href="#lifecycle">Lifecycle</a></li>
+            <li><a href="#context">Context</a></li>
+            <li><a href="#data-fetching">Data Fetching</a></li>
+            <li><a href="#forms">Forms</a></li>
+            <li><a href="#stores">Stores</a></li>
+            <li><a href="#animation">Animation</a></li>
+            <li><a href="#accessibility">Accessibility</a></li>
+            <li><a href="#scheduler">DOM Scheduling</a></li>
+            <li><a href="#head">Head Management</a></li>
+            <li><a href="#helpers">Helpers</a></li>
+            <li><a href="#ssr">SSR</a></li>
+            <li><a href="#server-actions">Server Actions</a></li>
+            <li><a href="#routing">Router</a></li>
+            <li><a href="#quick-reference">Quick Reference</a></li>
+          </ul>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          document.querySelectorAll('.toc-links a').forEach(a => {
+            a.classList.toggle('active', a.getAttribute('href') === '#' + entry.target.id);
+          });
+        }
+      });
+    }, { rootMargin: '-100px 0px -66%' });
+    document.querySelectorAll('h2[id]').forEach(el => observer.observe(el));
+  </script>
+</body>
+</html>

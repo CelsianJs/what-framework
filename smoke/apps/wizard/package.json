@@ -11,12 +11,12 @@
     "start": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
-    "what-framework": "0.15.1",
+    "what-framework": "0.16.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@babel/core": "^7.23.0",
     "vite": "^7.0.0",
-    "what-compiler": "0.15.1"
+    "what-compiler": "0.16.0"
   }
 }
