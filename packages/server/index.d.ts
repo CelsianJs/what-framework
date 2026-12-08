@@ -196,7 +196,7 @@ export function server<P>(component: (props: P) => VNode<any>): (props: P) => VN
 // redeclaring is what keeps `export * from 'what-server'` and
 // `export * from 'what-server/islands'` in the same file from colliding, which
 // is exactly the ambiguity what-framework/server hits.
-export type { IslandOptions, IslandStore, IslandStatus } from './islands.js';
+export type { IslandOptions, IslandProps, IslandStore, IslandStatus } from './islands.js';
 
 // --- Server Actions ---
 

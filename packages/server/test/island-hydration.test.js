@@ -192,4 +192,105 @@ describe('island hydration', () => {
       style.remove();
     }
   });
+
+  it('supports custom host tag (as), class/className, and string or object style across SSR and hydration', async () => {
+    let clicked = 0;
+    function ActionBadge({ text }) {
+      return h('button', { onclick: () => { clicked++; } }, text);
+    }
+
+    // String style + class + semantic tag
+    const sectionHtml = await asServer(() =>
+      renderToString(
+        Island({
+          name: 'custom-section',
+          as: 'section',
+          class: 'hero-island',
+          className: 'ignored-fallback',
+          style: 'display: grid; gap: 12px',
+          props: { text: 'Launch' },
+          mode: 'load',
+          children: [h(ActionBadge, { text: 'Launch' })],
+        })
+      )
+    );
+    assert.match(sectionHtml, /^<section\b[^>]*\bdata-island="custom-section"/);
+    assert.match(sectionHtml, /\bclass="hero-island"/);
+    assert.doesNotMatch(sectionHtml, /ignored-fallback/);
+    assert.match(sectionHtml, /\bstyle="display: grid; gap: 12px"/);
+    assert.match(sectionHtml, /<\/section>$/);
+
+    // Object style + className fallback + inline tag
+    const spanHtml = await asServer(() =>
+      renderToString(
+        Island({
+          name: 'custom-span',
+          as: 'span',
+          className: 'inline-pill',
+          style: { display: 'inline-flex', backgroundColor: 'rebeccapurple' },
+          mode: 'static',
+          children: ['ok'],
+        })
+      )
+    );
+    assert.match(spanHtml, /^<span\b[^>]*\bdata-island="custom-span"/);
+    assert.match(spanHtml, /\bclass="inline-pill"/);
+    assert.match(spanHtml, /\bstyle="display:inline-flex;background-color:rebeccapurple"/);
+    assert.match(spanHtml, /<\/span>$/);
+
+    // Default tag (div) omits class and style when not provided
+    const defaultHtml = await asServer(() =>
+      renderToString(Island({ name: 'plain-default', mode: 'static', children: ['plain'] }))
+    );
+    assert.match(defaultHtml, /^<div\b/);
+    assert.doesNotMatch(defaultHtml, /\bclass=/);
+    assert.doesNotMatch(defaultHtml, /\bstyle=/);
+
+    // Custom elements with hyphens are allowed
+    const customElHtml = await asServer(() =>
+      renderToString(Island({ name: 'web-comp', as: 'x-island-host', mode: 'static', children: ['hi'] }))
+    );
+    assert.match(customElHtml, /^<x-island-host\b/);
+
+    // Client hydration preserves host tag, class, style, and wires handlers
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.innerHTML = sectionHtml;
+    const hostBefore = container.querySelector('section[data-island="custom-section"]');
+    const btnBefore = hostBefore.querySelector('button');
+
+    island('custom-section', () => ({ default: ActionBadge }), { mode: 'load' });
+    hydrateIslands();
+    await flush();
+
+    try {
+      assert.equal(hostBefore.tagName, 'SECTION');
+      assert.equal(hostBefore.getAttribute('data-island'), 'custom-section');
+      assert.equal(hostBefore.getAttribute('data-island-hydrated'), 'true');
+      assert.equal(hostBefore.getAttribute('class'), 'hero-island');
+      assert.equal(hostBefore.getAttribute('style'), 'display: grid; gap: 12px');
+      assert.equal(hostBefore.querySelector('button'), btnBefore);
+
+      btnBefore.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+      assert.equal(clicked, 1);
+    } finally {
+      container.remove();
+    }
+  });
+
+  it('rejects dangerous or invalid host tags in <Island as=...>', () => {
+    const disallowed = [
+      'script', 'style', 'iframe', 'object', 'embed',
+      'link', 'meta', 'base', 'title', 'textarea',
+      'DIV', 'Section', '', '1div', 'div onclick=alert(1)', 'div><script>',
+      null, 42, {},
+    ];
+    for (const badTag of disallowed) {
+      assert.throws(
+        () => Island({ name: 'bad-host', as: badTag, children: ['x'] }),
+        /Invalid <Island as=/,
+        `expected as=${JSON.stringify(badTag)} to throw`
+      );
+    }
+  });
 });

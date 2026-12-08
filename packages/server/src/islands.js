@@ -290,7 +290,35 @@ function reviveIslandProps(json, vnodePaths) {
 // data-what-row (digests, no key), so the island's useActionState keys are
 // the server's too.
 
-export function Island({ name, props = {}, children, mode, priority, stores }) {
+const SAFE_ISLAND_TAG = /^[a-z][a-z0-9-]*$/;
+const DISALLOWED_ISLAND_TAGS = new Set([
+  'script', 'style', 'iframe', 'object', 'embed',
+  'link', 'meta', 'base', 'title', 'textarea',
+]);
+
+function resolveIslandTag(as) {
+  if (typeof as !== 'string' || !SAFE_ISLAND_TAG.test(as) || DISALLOWED_ISLAND_TAGS.has(as)) {
+    throw new Error(
+      `[what-server] Invalid <Island as=${JSON.stringify(as)}> host tag. ` +
+      'Use a safe lowercase HTML container tag name (e.g. "div", "section", "span", "aside", "nav").'
+    );
+  }
+  return as;
+}
+
+export function Island({
+  name,
+  props = {},
+  children,
+  mode,
+  priority,
+  stores,
+  as = 'div',
+  class: className,
+  className: reactClassName,
+  style,
+}) {
+  const tag = resolveIslandTag(as);
   const entry = islandRegistry.get(name);
   const resolvedMode = mode || entry?.mode || 'idle';
   const resolvedPriority = priority ?? entry?.priority ?? 0;
@@ -298,7 +326,7 @@ export function Island({ name, props = {}, children, mode, priority, stores }) {
   const ownerPath = getServerContext() ? _currentOwnerPath() : undefined;
   const rowPath = ownerPath !== undefined ? _currentRowPath(_renderSalt()) : null;
 
-  // Server: render as a div with data attributes for hydration
+  // Server: render the host element with data attributes for hydration
   const { json, vnodes } = serializeIslandProps(props);
   /** @type {Record<string, any>} */
   const markerProps = {
@@ -311,7 +339,14 @@ export function Island({ name, props = {}, children, mode, priority, stores }) {
   if (vnodes.length > 0) markerProps['data-island-vnodes'] = JSON.stringify(vnodes);
   if (ownerPath !== undefined) markerProps['data-what-owner'] = ownerPath;
   if (rowPath !== null) markerProps['data-what-row'] = rowPath;
-  return h('div', markerProps, children);
+  const resolvedClass = className ?? reactClassName;
+  if (resolvedClass !== undefined && resolvedClass !== null && resolvedClass !== false) {
+    markerProps.class = resolvedClass;
+  }
+  if (style !== undefined && style !== null && style !== false) {
+    markerProps.style = style;
+  }
+  return h(tag, markerProps, children);
 }
 
 // --- Priority Hydration Queue ---

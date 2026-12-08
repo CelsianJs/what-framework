@@ -24,15 +24,25 @@ export function island(
   options?: IslandOptions
 ): void;
 
-/** Island component wrapper for SSR */
-export function Island(props: {
+export interface IslandProps {
   name: string;
   props?: Record<string, unknown>;
   mode?: IslandOptions['mode'];
   priority?: number;
   stores?: string[];
+  /** Host element tag name (safe lowercase HTML container tag, default `'div'`). */
+  as?: string;
+  /** CSS class applied to the island host element. */
+  class?: string;
+  /** Alias for `class` applied to the island host element. */
+  className?: string;
+  /** Inline CSS string or style object applied to the island host element. */
+  style?: string | Record<string, string | number | undefined>;
   children?: VNodeChild;
-}): VNode;
+}
+
+/** Island component wrapper for SSR */
+export function Island(props: IslandProps): VNode;
 
 /** Options of the island runtime's hydration. */
 export interface HydrateIslandsOptions {
