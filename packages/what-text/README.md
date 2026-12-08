@@ -10,7 +10,7 @@ This package is **optional and off by default** — nothing here runs unless you
 npm install what-text @chenglou/pretext
 ```
 
-`@chenglou/pretext` is an optional peer: APIs that need it (`measureText`, the components, `configureText({ measure: true })`) lazy-load it via dynamic `import()` and throw a clear "install it with: npm install @chenglou/pretext" error if it's missing.
+`@chenglou/pretext` is an optional peer: APIs that need it (`ensurePretext`, `measureText`, the components, `configureText({ measure: true })`) lazy-load it via dynamic `import()`. When it is missing, `ensurePretext()` and `measureText()` reject with `ERR_PRETEXT_NOT_INSTALLED` (`code: 'ERR_PRETEXT_NOT_INSTALLED'`), and measure mode surfaces `ERR_PRETEXT_NOT_INSTALLED` once while continuing to render text normally.
 
 ## Text measurement
 

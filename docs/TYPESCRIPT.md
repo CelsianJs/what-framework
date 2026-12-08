@@ -61,14 +61,20 @@ need Vite's transformer, so leave the plugin out of a project that uses them.
 
 ## Type Definitions
 
-All packages publish `.d.ts` files:
+All packages publish strict `.d.ts` files verified against runtime exports by `npm run hygiene:types` and `npm run typecheck`:
 
 | Package | Types |
 |---------|-------|
-| `what-core` | `what-core/index.d.ts` |
-| `what-framework` | Re-exports from `what-core` |
-| `what-router` | `what-router/index.d.ts` |
-| `what-compiler` | Build tool — no runtime types needed |
+| `what-core` | `what-core/index.d.ts` and subpath declarations (`/render`, `/form`, `/data`, `/motion`, `/a11y`, `/dom`, `/ui`, `/testing`, `/hot`) |
+| `what-framework` | Re-exports core, router, server, `/islands-lite`, and all domain kit declarations |
+| `what-router` | `what-router/index.d.ts` (`RouteConfig`, `RouteQuery`, `RouteMiddleware`, `RouteComponentProps`) |
+| `what-server` | `what-server/index.d.ts`, `/node`, `/islands` (`IslandProps`), `/islands-lite` (`LightIslandOptions`, `MountLightIslandsOptions`), including `DocumentOptions`, `ExportStaticDocumentContext`, and structural `CacheEngineLike` / `PageCacheConfigLike` / `CacheRouteMatchLike` for `what-isr` interop |
+| `what-compiler` | `what-compiler/vite` (`WhatVitePluginOptions`, including `native?: boolean`), `/babel`, `/file-router`, `/runtime` |
+| `what-react` | Full React/ReactDOM/server/reconciler/mixed/vite declarations across all 14 subpaths |
+| `what-devtools` | `what-devtools` (`src/index.d.ts`) and precompiled `what-devtools/panel` (`src/DevPanel.d.ts`) |
+| `eslint-plugin-what` | `eslint-plugin-what/index.d.ts` (`configs.compiler`, `configs.recommended`, `configs.serverOnly`, `configs.strict`) |
+
+Strict declarations avoid loose `any` escape hatches on public form and server contracts: for example, `RegisterProps.value` is narrowed to `string | number | (() => string | number)` so `<input {...register(...)} />` stays assignable to `WhatInputAttributes` under `strict: true`, and `what-server` mirrors `what-isr`'s cache engine and webhook types structurally so both packages compose cleanly without requiring `what-isr` at install time.
 
 ## Common Patterns
 

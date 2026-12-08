@@ -1,6 +1,6 @@
 # what-compiler
 
-JSX compiler for [What Framework](https://whatfw.com). Transforms JSX into optimized DOM operations for the browser, and into string templates for the server, via a Babel plugin, with a Vite plugin for seamless integration. Also provides file-based routing via `virtual:what-routes`.
+JSX compiler for [What Framework](https://whatfw.com). Transforms JSX into optimized DOM operations for the browser, and into string templates for the server, via an optional native Rust/OXC backend with transparent Babel fallback and a Vite plugin for seamless integration. Also provides file-based routing via `virtual:what-routes`.
 
 ## Install
 
@@ -46,8 +46,17 @@ what({
   hot: true,                  // Hot replacement in the dev server (default: on in development)
   verbose: false,             // Also print notes on correct code: auto-selector rewrites, <For> (default: false)
   workers: false,             // vite build: true or a number compiles in worker threads (see "Compile workers")
+  native: true,               // Use the native Rust/OXC backend when available, falling back to Babel (default: true)
 })
 ```
+
+### Native Rust/OXC Backend
+
+When a platform binary from `packages/compiler-native` (OXC + NAPI-RS + Rayon) is available, `what-compiler/vite` and the worker compile pool use it automatically for DOM, hydratable DOM, and compiled SSR JSX/TSX lowering with V3 source maps, loading `@babel/core` lazily only when a module needs fallback.
+
+- **Transparent fallback**: unsupported constructs or missing platform binaries fall back automatically to the Babel backend with zero-byte-diff production bundle parity.
+- **Opt-out**: set `WHAT_COMPILER_JS=1` in the environment or pass `what({ native: false })` in `vite.config.js` to force the Babel backend.
+- **Measured impact**: 100% native hit rate on the 1,121-file mixed corpus (zero `@babel/core` load), ~71x single-thread compile throughput (44.3 ms cold / 39.1 ms warm) and ~186x batch throughput (16.7 ms cold / 14.9 ms warm, ~75k files/s), with ~75-79% lower RSS (64.6 MiB single-thread, 75.2 MiB batch).
 
 ### Module preload polyfill
 
@@ -130,9 +139,7 @@ which reloads the page.
 
 ### Dependencies
 
-Published files of What itself keep the framework transform rules. A
-published JSX file such as `what-devtools/panel` is compiled for its JSX when
-linked from source. Vite also compiles third-party dependency
+Published files of What itself keep the framework transform rules. `what-devtools/panel` ships precompiled `dist/DevPanel.js` and `dist/DevPanel.min.js` tiers (so consumers do not need a JSX compiler configured for `node_modules`), while workspace source JSX files continue to compile when linked from source. Vite also compiles third-party dependency
 files containing JSX when the package declares `what-framework` or
 `what-core` in `dependencies` or `peerDependencies`. This includes linked
 packages resolved under `node_modules` with `resolve.preserveSymlinks`.

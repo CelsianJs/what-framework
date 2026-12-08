@@ -70,7 +70,7 @@ through what-core's development API (`__depsOf`, `__currentEffect`).
 
 ## DevPanel Component
 
-A built-in panel component for visual debugging (import separately):
+A built-in panel component for visual debugging (import separately). `what-devtools/panel` ships precompiled JavaScript (`dist/DevPanel.js` for `module`/`import`/`default`, `dist/DevPanel.min.js` for `production`) and TypeScript declarations (`src/DevPanel.d.ts`), so consumers can import it directly without configuring a JSX compiler for `node_modules`:
 
 ```js
 import DevPanel from 'what-devtools/panel';

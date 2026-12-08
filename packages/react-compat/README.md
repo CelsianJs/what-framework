@@ -149,6 +149,10 @@ reactCompat({
 })
 ```
 
+## Production and Module Dist Tiers
+
+Every `what-react` subpath publishes prebuilt `production` (`dist/*.min.js`, with development branches stripped) and `module` (`dist/*.js`) export conditions alongside `src/` for `development` and `node`. `npm run check:size` verifies zero dev-branch sentinel leakage across `packages/react-compat/dist/*.min.js` and mixed React/What production builds, and `what-react/vite` prefers the package's own resolved tier so builds never mix `src/` and `dist/`.
+
 ## Sub-path Exports
 
 | Path | Contents |

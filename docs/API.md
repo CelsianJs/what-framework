@@ -631,6 +631,84 @@ function ProductPage() {
 }
 ```
 
+When rendering a full HTML document with `renderDocument()` or `renderDocumentStream()`, any `<meta name="viewport">` supplied through `<Head>` or `options.head` automatically suppresses the default viewport meta tag so duplicate viewport tags are never emitted.
+
+---
+
+## Compiler and Native Backend
+
+`what-compiler/vite` uses the optional Rust/OXC native backend (`packages/compiler-native`) automatically when a compatible platform binary is available, loading `@babel/core` lazily only for fallback modules.
+
+| Option / Env | Default | Notes |
+|---|---|---|
+| `what({ native })` | `true` | Use the native Rust/OXC backend when present, with automatic Babel fallback and zero-byte-diff bundle parity |
+| `WHAT_COMPILER_JS=1` | unset | Environment escape hatch that forces the JavaScript/Babel compiler backend |
+
+---
+
+## Server Rendering and Islands
+
+Imported from `what-framework/server` (or `what-server`).
+
+### Document options (`renderDocument`, `renderDocumentStream`, `exportStatic`)
+
+| Option | Type | Notes |
+|---|---|---|
+| `viewport` | `string \| false` | Sets `<meta name="viewport">` content (default `'width=device-width, initial-scale=1'`), or omits it with `false`. Auto-suppressed when `<Head>` or `options.head` emits a viewport meta tag |
+| `htmlAttrs` | `Record<string, string \| boolean \| null \| undefined>` | Validated, HTML-escaped attributes on `<html>` (e.g. `dir`, `class`, `data-*`), merged cleanly with `lang` |
+| `bodyAttrs` | `Record<string, string \| boolean \| null \| undefined>` | Validated, HTML-escaped attributes on `<body>` (e.g. `class`, `data-*`), merged cleanly with `bodyClass` |
+
+`exportStatic({ routes, outDir, documentOptions })` accepts `documentOptions` as either a static object or a sync/async function `(ctx) => DocumentOptions` receiving `{ path, route, params, pageModule }`. Route-level (`route.documentOptions`, `route.page.documentOptions`) and page-level (`pageModule.documentOptions`) options merge on top, and custom `render` hooks receive `reqCtx.path` and `reqCtx.route`.
+
+```js
+import { exportStatic } from 'what-framework/server';
+
+await exportStatic({
+  routes,
+  outDir: 'dist',
+  documentOptions: ({ path }) => ({
+    htmlAttrs: { dir: path.startsWith('/ar') ? 'rtl' : 'ltr', 'data-route': path },
+    bodyAttrs: { class: 'docs-page' },
+    viewport: 'width=device-width, initial-scale=1, viewport-fit=cover',
+  }),
+});
+```
+
+### `<Island>` host props and hydration lifecycle
+
+`<Island>` accepts `as` (default `'div'`, validated against safe lowercase HTML container tags; rejects `script`, `style`, `iframe`, `object`, `embed`, `link`, `meta`, `base`, `title`, `textarea`), `class` / `className`, `style` (string or object), and `clientOnly` / `lite` / `mode="light"` for light islands.
+
+After hydration completes, `data-island="<name>"` stays on the host element (keeping `[data-island]` CSS selectors stable without layout reflows), `data-island-hydrated="true"` is set, and transient payload attributes are removed. `hydrateIslands()` is idempotent and skips `[data-island-hydrated]`, `[data-island-lite]`, and `mode="light"` hosts.
+
+### Lightweight client-only islands (`what-framework/islands-lite`)
+
+Zero-core island loader (~1.8 KB gzipped vs ~27 KB gzipped for full `what-server/islands`, 93% smaller) with no imports from `what-core` or `hydrate()`.
+
+| Export | Module | Notes |
+|---|---|---|
+| `registerLightIsland(name, loader, opts?)` | `what-framework/islands-lite`, `what-server/islands-lite` | Register a setup function or `{ mount }` / `{ setup }` loader across `load`, `idle`, `visible`, `action`, `media`, `static` modes with priority |
+| `mountLightIslands(opts?)` | `what-framework/islands-lite`, `what-server/islands-lite` | Scan `[data-island]` hosts (or `onlyLite: true` for `[data-island-lite]`), run loaders, and return a `dispose()` cleanup function |
+| `onLightMount(fn)` | `what-framework/islands-lite`, `what-server/islands-lite` | Register a mount hook inside a setup function without shadowing `what-framework`'s `onMount`; returned cleanup runs on `dispose()` |
+| `onMount(fn)` | `what-server/islands-lite` | Same mount hook under its short name when imported directly from `what-server/islands-lite` |
+
+```js
+import { registerLightIsland, mountLightIslands, onLightMount } from 'what-framework/islands-lite';
+
+registerLightIsland('Chart', () => (el, props) => {
+  onLightMount(() => {
+    el.dataset.series = String(props.series?.length ?? 0);
+    return () => { delete el.dataset.series; };
+  });
+}, { mode: 'visible' });
+
+const dispose = mountLightIslands({ onlyLite: true });
+dispose();
+```
+
+### ESLint preset for islands pages (`eslint-plugin-what`)
+
+`eslint-plugin-what` exports `what.configs.serverOnly` to disable `what/no-prop-read-once`, `what/no-state-read-once`, and `what/no-cleanup-reads-live` on build-time/SSR-only pages under `src/pages/**/*.{js,jsx,ts,tsx}` while keeping all rules enabled for `src/islands/**`. Projects created with `npm create what@latest -- --template=islands` include this override automatically.
+
 ---
 
 ## Scheduler

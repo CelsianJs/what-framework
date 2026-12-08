@@ -799,8 +799,18 @@ supported: a `Range` header is ignored and the whole file is sent with 200.
 
 ```js
 import { exportStatic } from 'what-framework/server';
-const { pages } = await exportStatic({ routes, outDir: 'dist' });
+const { pages } = await exportStatic({
+  routes,
+  outDir: 'dist',
+  documentOptions: ({ path }) => ({
+    htmlAttrs: { 'data-route': path },
+    bodyAttrs: { class: 'static-page' },
+    viewport: 'width=device-width, initial-scale=1',
+  }),
+});
 ```
+
+`documentOptions` accepts either a static `DocumentOptions` object or a sync/async resolver `(ctx) => DocumentOptions` receiving `{ path, route, params, pageModule }`. Route-level (`route.documentOptions`, `route.page.documentOptions`) and page-level (`pageModule.documentOptions`) options merge cleanly on top, and custom `render` hooks receive `reqCtx.path` and `reqCtx.route`. `DocumentOptions` supports `viewport` (`string | false`, auto-deduplicated when `<Head>` or `options.head` emits a viewport meta tag), `htmlAttrs` (merged with `lang`), and `bodyAttrs` (merged with `bodyClass`), with strict attribute-name validation and HTML escaping.
 
 Renders every `static`/`hybrid` route to `dist/<path>/index.html` plus a
 `__what_data.json` per page (loader data for client-side navigation). Dynamic
@@ -952,7 +962,8 @@ covered by automated tests.
 | Path | Contents |
 |---|---|
 | `what-server` | `renderToString`, `renderToStream`, `definePage`, `generateStaticPage`, `server` |
-| `what-server/islands` | Islands hydration runtime |
+| `what-server/islands` | Full islands hydration runtime (`Island`, `island`, `hydrateIslands`, `autoIslands`, `createIslandStore`; preserves `data-island` after hydration and marks `data-island-hydrated="true"`; supports `<Island as class style clientOnly>`) |
+| `what-server/islands-lite` | Lightweight zero-core client-only island loader (`registerLightIsland`, `mountLightIslands`, `onMount`, `onLightMount`, ~1.8 KB gzipped vs ~27 KB full islands; also mirrored via `what-framework/islands-lite`) |
 | `what-server/actions` | Server actions and mutations, `revalidatePath`, `revalidateTag` |
 | `what-server/form` | `<Form>` and `ACTION_ENDPOINT`, without the renderer or adapters |
 | `what-server/ssr-runtime` | The runtime half of what-compiler's server target (compiled output imports it as `what-framework/ssr-runtime`); not for application code |

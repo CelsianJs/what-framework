@@ -86,7 +86,13 @@ a release, also:
 - run benchmarks only on a quiet machine, one at a time, checking `uptime`
   first;
 - regenerate every `benchmark/*/RESULTS.md` and `results.json` after the
-  version bump, so each names the release it measured.
+  version bump, so each names the release it measured;
+- verify versioned documentation sync with `npm run check:docs-versions`
+  (`scripts/bump-version.mjs` invokes `scripts/docs-snapshot.mjs` automatically:
+  minor/major bumps freeze the outgoing minor snapshot under
+  `docs-site/versions/<prev-minor>/`, while patch bumps update
+  `docs-site/versions.json`, `docs-site/vercel.json`, and `docs-site/llms*.txt`
+  in place).
 
 [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md#qualify-the-release-candidate) has
 the commands for each.

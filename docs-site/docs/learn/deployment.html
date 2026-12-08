@@ -169,7 +169,16 @@ const routes = [
   },
 ];
 
-await exportStatic({ routes, outDir: 'dist' });</code></pre>
+await exportStatic({
+  routes,
+  outDir: 'dist',
+  documentOptions: ({ path, params }) =&gt; ({
+    htmlAttrs: { 'data-route': path },
+    bodyAttrs: { class: params.slug ? 'post-page' : 'home-page' },
+    viewport: 'width=device-width, initial-scale=1',
+  }),
+});</code></pre>
+          <p><code>documentOptions</code> may be a static <code>DocumentOptions</code> object or a sync/async function receiving <code>{ path, route, params, pageModule }</code>. Per-route options on <code>route.documentOptions</code>, <code>route.page.documentOptions</code>, or <code>pageModule.documentOptions</code> merge automatically on top, and custom <code>render</code> hooks receive both <code>reqCtx.path</code> and <code>reqCtx.route</code>.</p>
           <p>Routes that export a <code>loader</code> also get a <code>__what_data.json</code> beside their <code>index.html</code>. That file is a build artifact for your own client-side navigation code to fetch; the framework itself hydrates from the inline <code>&lt;script id="__what_data"&gt;</code> in the page, not from the sidecar.</p>
           <p><code>what generate</code> is the CLI's separate SSG path, and it takes a different input: it walks page modules under <code>src/pages/</code> rather than a routes array, and skips dynamic routes because it has no params to pre-render. There is no <code>--static</code> flag on <code>what build</code>.</p>
 
