@@ -618,7 +618,7 @@ async function main() {
   }
 
   let gitRev = 'unknown';
-  try { gitRev = execSync('git rev-parse --short HEAD', { cwd: here, encoding: 'utf8' }).trim(); } catch {}
+  try { gitRev = execSync('git rev-parse --short HEAD', { cwd: here, encoding: 'utf8' }).trim(); } catch { /* git metadata unavailable */ }
 
   const meta = {
     date: new Date().toISOString(),

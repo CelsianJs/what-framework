@@ -69,7 +69,7 @@ function createConcreteStore(storeMap, name, initialState) {
     signals[key] = signal(value);
     Object.defineProperty(store, key, {
       get: () => signals[key](),
-      set: (val) => signals[key].set(val),
+      set: (val) => { signals[key].set(val); },
       enumerable: true,
     });
   }

@@ -140,7 +140,7 @@ async function main() {
     const wStr = w.median.toFixed(1) + 'ms';
     const oStr = (overhead >= 0 ? '+' : '') + overhead.toFixed(1) + 'ms';
 
-    let comment = '';
+    let comment;
     if (overhead < 1) comment = 'excellent';
     else if (overhead < 3) comment = 'good';
     else if (overhead < 8) comment = 'full re-render cost';

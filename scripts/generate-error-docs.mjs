@@ -440,7 +440,7 @@ export const JSX_READS = ${JSON.stringify(agent.JSX_READS)};
 let drifted = 0;
 for (const [path, content] of outputs) {
   let current = null;
-  try { current = readFileSync(path, 'utf8'); } catch {}
+  try { current = readFileSync(path, 'utf8'); } catch { /* file does not exist yet */ }
   if (current === content) continue;
   drifted += 1;
   if (check) {

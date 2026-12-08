@@ -31,7 +31,7 @@ import {
   _cssNames,
 } from 'what-core/internal/markup-rules';
 import { isVNode, _symbolChild, _thrownMessage, __DEV__ } from 'what-core/internal';
-// eslint-disable-next-line what/no-h-in-user-code -- framework code: reads h()'s shared empty props (NO_PROPS)
+// Framework code: reads h()'s shared empty props (NO_PROPS).
 import { h } from 'what-core';
 import { isHtml, rowKeys } from './compiled.js';
 
@@ -120,7 +120,6 @@ const NO_CHILDREN = [];
 // copies such an object by its slow path, so a component given it gets a
 // fresh object of its own without copying it. Should h() ever stop sharing
 // one, nothing matches and every props object is copied as before.
-// eslint-disable-next-line what/no-h-in-user-code -- see the import of h
 const NO_PROPS = h('i', null).props;
 
 function _componentProps(vnode) {

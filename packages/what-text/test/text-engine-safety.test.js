@@ -152,4 +152,30 @@ describe('text-engine: a measurement that fails', () => {
     assert.match(String(warned[0][0]), /\[what-text\] measure is on, but measuring text failed/);
     assert.equal(warned[0][1].message, 'pretext failed');
   });
+
+  it('surfaces ERR_PRETEXT_NOT_INSTALLED with its error code once while keeping text rendered', async () => {
+    const notInstalled = Object.assign(
+      new Error('[what-text] @chenglou/pretext is not installed. Run: npm install @chenglou/pretext'),
+      { code: 'ERR_PRETEXT_NOT_INSTALLED' },
+    );
+    _setPretextForTests({
+      prepareWithSegments: () => { throw notInstalled; },
+      layoutWithLines: () => ({ lines: [], lineCount: 0, height: 0 }),
+    });
+    configureText({ measure: true });
+    const warned = [];
+    const original = console.warn;
+    console.warn = (...args) => warned.push(args);
+    try {
+      const el = createContainer();
+      Object.defineProperty(el, 'clientWidth', { value: 320 });
+      insert(el, () => 'hello world');
+      assert.equal(el.textContent, 'hello world');
+      await new Promise((r) => setTimeout(r, 30));
+    } finally {
+      console.warn = original;
+    }
+    assert.equal(warned.length, 1);
+    assert.equal(warned[0][1].code, 'ERR_PRETEXT_NOT_INSTALLED');
+  });
 });

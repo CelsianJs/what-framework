@@ -519,7 +519,7 @@ export function useRovingTabIndex(itemCountOrSignal, options = {}) {
     const count = getCount();
     if (count <= 0) return;
     const current = clampIndex(focusIndex.peek(), count);
-    let next = current;
+    let next;
     switch (e.key) {
       case 'ArrowDown':
       case 'ArrowRight':

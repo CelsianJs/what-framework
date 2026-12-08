@@ -85,7 +85,7 @@ function assert(cond, msg) { if (!cond) fail(msg); else log(`  ok - ${msg}`); }
 
 function cleanup() {
   for (const child of children) {
-    try { child.kill('SIGTERM'); } catch {}
+    try { child.kill('SIGTERM'); } catch { /* process already exited */ }
   }
   children.clear();
 }
@@ -128,7 +128,7 @@ async function waitForHttp(url, { timeoutMs = 20000, child } = {}) {
     try {
       const res = await fetch(url);
       if (res.ok) return res;
-    } catch {}
+    } catch { /* ignore cleanup error */ }
     await new Promise((r) => setTimeout(r, 250));
   }
   fail(`timed out waiting for ${url}${child ? `\n--- process logs ---\n${child.logs}` : ''}`);

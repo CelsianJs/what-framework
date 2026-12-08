@@ -41,8 +41,8 @@ describe('what-devtools-mcp agent tools', () => {
   let client, server;
 
   afterEach(async () => {
-    try { await client?.close(); } catch {}
-    try { await server?.close(); } catch {}
+    try { await client?.close(); } catch { /* ignore teardown error */ }
+    try { await server?.close(); } catch { /* ignore teardown error */ }
   });
 
   // -----------------------------------------------------------------------

@@ -31,7 +31,7 @@
     "bench:update": "node scripts/update-benchmarks.mjs",
     "check:size": "node scripts/check-size.mjs",
     "deploy:vercel": "node scripts/deploy-vercel.mjs",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings=0",
     "hygiene:publish": "node scripts/check-publish-surface.mjs",
     "hygiene:types": "node scripts/check-type-parity.mjs",
     "check:error-codes": "node scripts/check-error-codes.mjs",

@@ -85,7 +85,6 @@ export async function buildVercelOutput({
       await writeFile(dest, contents);
     }
     if (!(handler in files)) {
-      // eslint-disable-next-line no-console
       console.warn(`[what-server] buildVercelOutput: files does not include the handler entry "${handler}" — the deploy will 500 until your build emits it.`);
     }
   }

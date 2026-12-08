@@ -920,6 +920,7 @@ export function _loadedQueries(ctx) {
 function createGate(enabled) {
   const read = typeof enabled === 'function' ? enabled : () => enabled;
   const gate = signal(untrack(() => !!read()));
+  // eslint-disable-next-line what/prefer-computed -- eager push gate skipped during SSR
   if (getServerContext() === null) effect(() => { gate(!!read()); });
   return gate;
 }

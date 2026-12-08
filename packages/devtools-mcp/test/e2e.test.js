@@ -91,10 +91,10 @@ e2eDescribe('E2E: Chromium → Vite plugin pairing → bridge → MCP', () => {
   });
 
   after(async () => {
-    try { await browser?.close(); } catch {}
-    for (const s of servers) { try { await s.close(); } catch {} }
-    try { await tools?.close(); } catch {}
-    try { bridge?.close(); } catch {}
+    try { await browser?.close(); } catch { /* ignore teardown error */ }
+    for (const s of servers) { try { await s.close(); } catch { /* ignore teardown error */ } }
+    try { await tools?.close(); } catch { /* ignore teardown error */ }
+    try { bridge?.close(); } catch { /* ignore teardown error */ }
     rmSync(join(FIXTURE, 'node_modules'), { recursive: true, force: true });
   });
 

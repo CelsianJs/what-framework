@@ -257,6 +257,7 @@ export async function handleExtendedCommand(command, args, devtools) {
 
       // Reject dangerous protocols (the MCP server checks too).
       const trimmedPath = String(path).trim();
+      // eslint-disable-next-line no-control-regex -- strips ASCII control chars to block scheme bypasses
       const normalizedUrl = trimmedPath.replace(/[\s\x00-\x1f]/g, '').toLowerCase();
       const isRelativePath = /^[/.#?]/.test(trimmedPath) || !trimmedPath.includes(':');
       if (!isRelativePath && !/^https?:/.test(normalizedUrl)) {

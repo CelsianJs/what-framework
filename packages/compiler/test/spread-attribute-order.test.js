@@ -33,7 +33,7 @@ const { flushSync } = await import('../../core/src/reactive.js');
 const { mount } = await import('../../core/src/dom.js');
 
 const tmpDir = mkdtempSync(path.join(tmpdir(), 'what-spread-order-'));
-process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch {} });
+process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore temp dir cleanup failure */ } });
 
 const q = s => JSON.stringify(s);
 let moduleId = 0;

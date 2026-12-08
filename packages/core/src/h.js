@@ -163,7 +163,9 @@ function _flattenInto(child, out) {
 // and a `<!-- comment -->` are dropped, and void elements (`<br>`, `<input>`)
 // take no children.
 
+// eslint-disable-next-line no-control-regex -- NUL-delimited template interpolation markers
 const PLACEHOLDER = /^\x00(\d+)\x00/;
+// eslint-disable-next-line no-control-regex -- NUL-delimited template interpolation markers
 const OPEN_TAG = /^<(?:([a-zA-Z][\w:.-]*)|\x00(\d+)\x00)/;
 const ATTR_NAME = /^[a-zA-Z_@:][\w:.-]*/;
 

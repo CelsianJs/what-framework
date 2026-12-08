@@ -1261,7 +1261,7 @@ function memoizeBranchCondition(expr, statements, state) {
   }
   const logical = memoizeLogical(expr, statements, state);
   if (logical !== null) return logical;
-  let testExpr = null;
+  let testExpr;
   let isTernary = false;
   if (t.isConditionalExpression(expr)) {
     testExpr = expr.test;

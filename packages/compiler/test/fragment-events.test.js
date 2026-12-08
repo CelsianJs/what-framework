@@ -45,7 +45,7 @@ function assertAllElRefsDeclared(code) {
 }
 
 const tmpDir = mkdtempSync(path.join(tmpdir(), 'what-fragment-events-'));
-process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch {} });
+process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore temp dir cleanup failure */ } });
 let moduleId = 0;
 
 // Compile JSX source and import the resulting module against local core.

@@ -71,7 +71,7 @@ const stats = computed(() => {
 effect(() => {
   const current = tasks();
   if (current.length > 0) {
-    try { localStorage.setItem('taskboard-tasks', JSON.stringify(current)); } catch {}
+    try { localStorage.setItem('taskboard-tasks', JSON.stringify(current)); } catch { /* storage unavailable */ }
   }
 }, 'persistTasks');
 

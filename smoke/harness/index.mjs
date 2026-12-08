@@ -32,8 +32,8 @@ const children = new Set();
 
 export function killAllChildren() {
   for (const child of children) {
-    try { process.kill(-child.pid, 'SIGKILL'); } catch {}
-    try { child.kill('SIGKILL'); } catch {}
+    try { process.kill(-child.pid, 'SIGKILL'); } catch { /* process group already exited */ }
+    try { child.kill('SIGKILL'); } catch { /* process already exited */ }
   }
   children.clear();
 }
@@ -92,7 +92,7 @@ export async function waitForHttp(url, { timeoutMs = 60000, child } = {}) {
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
       if (res.ok) return res;
-    } catch {}
+    } catch { /* ignore poll failure */ }
     await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`timed out waiting for ${url}${child ? `\n--- logs ---\n${child.logs}` : ''}`);

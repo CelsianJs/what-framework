@@ -36,7 +36,7 @@ const CORE_RENDER = path.resolve(__dirname, '../../core/src/render.js');
 const { flushSync, batch } = await import('../../core/src/reactive.js');
 
 const tmpDir = mkdtempSync(path.join(tmpdir(), 'what-auto-thunk-'));
-process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch {} });
+process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore temp dir cleanup failure */ } });
 
 const q = s => JSON.stringify(s);
 let moduleId = 0;

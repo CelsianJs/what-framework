@@ -39,7 +39,7 @@ const CORE_INDEX = path.resolve(__dirname, '../../core/src/index.js');
 const CORE_RENDER = path.resolve(__dirname, '../../core/src/render.js');
 
 const tmpDir = mkdtempSync(path.join(tmpdir(), 'what-key-scope-'));
-process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch {} });
+process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore temp dir cleanup failure */ } });
 
 let moduleId = 0;
 

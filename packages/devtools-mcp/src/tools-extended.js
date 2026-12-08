@@ -360,6 +360,7 @@ export function registerExtendedTools(server, bridge) {
     },
     async ({ path, replace, timeout, session: sid }) => {
       const trimmedPath = path.trim();
+      // eslint-disable-next-line no-control-regex -- strips ASCII control chars to block scheme bypasses
       const normalized = trimmedPath.replace(/[\s\x00-\x1f]/g, '').toLowerCase();
       const isRelative = /^[/.#?]/.test(trimmedPath) || !trimmedPath.includes(':');
       if (!isRelative && !/^https?:/.test(normalized)) {

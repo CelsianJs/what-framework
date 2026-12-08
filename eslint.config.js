@@ -93,14 +93,15 @@ export default [
   // The framework's own rules, run against the framework. Sourced from the
   // workspace rather than the published package so a rule change is linted by
   // the same commit that makes it.
-  // The read-once rules are for app components; the framework's own
-  // components read their configuration props once by design (<Router
-  // globalLayout>).
+  // The read-once rules and no-h-in-user-code are for app code; the
+  // framework's own internals render with h() directly and read configuration
+  // props once by design (<Router globalLayout>).
   {
     files: ['packages/*/src/**/*.{js,jsx}'],
     plugins: { what },
     rules: {
       ...what.configs.recommended.rules,
+      'what/no-h-in-user-code': 'off',
       'what/no-prop-read-once': 'off',
       'what/no-state-read-once': 'off',
       'what/no-cleanup-reads-live': 'off',

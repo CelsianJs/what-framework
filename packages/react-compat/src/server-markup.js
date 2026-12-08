@@ -43,6 +43,7 @@ export function attributes(tag, props, svg) {
     if (attr === null) continue;
     const [key, text] = attr;
     const safe = URL_ATTRIBUTES.has(key)
+      // eslint-disable-next-line no-control-regex -- blocks leading control chars in javascript: URLs
       && /^[\u0000-\u0020]*j[\r\n\t]*a[\r\n\t]*v[\r\n\t]*a[\r\n\t]*s[\r\n\t]*c[\r\n\t]*r[\r\n\t]*i[\r\n\t]*p[\r\n\t]*t[\r\n\t]*:/i.test(String(text))
       ? "javascript:throw new Error('React has blocked a javascript: URL as a security precaution.')" : text;
     html += ' ' + key + '="' + (safe === true ? '' : escape(safe)) + '"';

@@ -66,7 +66,7 @@ function Card({ card, columnId, boardId, index }) {
         dragging.set(true);
         e.dataTransfer.effectAllowed = 'move';
         // Some browsers require setData to fire drop reliably.
-        try { e.dataTransfer.setData('text/plain', card.id); } catch {}
+        try { e.dataTransfer.setData('text/plain', card.id); } catch { /* dataTransfer unsupported */ }
       }}
       onDragend={() => {
         if (dragLeaveTimer !== null) { clearTimeout(dragLeaveTimer); dragLeaveTimer = null; }

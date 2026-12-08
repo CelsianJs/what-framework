@@ -87,8 +87,8 @@ export function createVuraHandler(optionsOrHandler = {}) {
   return {
     async fetch(request, env) {
       const publicRequest = toPublicRequest(request);
-      // @ts-ignore -- adapter-private field, same convention as cloudflare.js
-      if (env) publicRequest.__env = env;
+      // Adapter-private field, same convention as cloudflare.js.
+      if (env) /** @type {Request & { __env?: Record<string, string | undefined> }} */ (publicRequest).__env = env;
       return handle(publicRequest);
     },
   };

@@ -643,6 +643,7 @@ function removeRegion(open, close) {
 // HTML reads \r\n and \r as \n, and drops NUL: a text compares as the
 // browser keeps it (React's normalizeMarkupForTextOrAttribute).
 function normal(text) {
+  // eslint-disable-next-line no-control-regex -- HTML drops NUL bytes when parsing text
   return text.replace(/\r\n?/g, '\n').replace(/\u0000|�/g, '');
 }
 
@@ -787,7 +788,7 @@ function claimElement(c, v, svg, owner, into) {
       const ids = flatIds;
       const lists = flatLists;
       const marks = queued();
-      let differed = false;
+      let differed;
       enter(el, el.firstChild, null, suppress, c.r);
       try {
         if (kids.length > 0) rn.children = mountChildren(el, kids, ids, lists, 0, kids.length, new Array(kids.length), null, childSvg, owner, rn);
@@ -1067,7 +1068,7 @@ function claimSuspense(c, v, svg, owner, into) {
   const marks = queued();
   enter(c.p, open.nextSibling, close, c.s, boundary);
   let rn;
-  let differed = false;
+  let differed;
   try {
     rn = mountComponent(v, c.p, close, svg, owner, into);
     if (boundary.dead) dehydrate(boundary, rn.inst, marks);
@@ -1098,7 +1099,7 @@ function claimActivity(c, v, svg, owner, into) {
   const marks = queued();
   enter(c.p, open.nextSibling, close, c.s, c.r);
   let rn;
-  let differed = false;
+  let differed;
   try {
     rn = mountComponent(v, c.p, close, svg, owner, into);
     const inner = /** @type {NonNullable<typeof cur>} */ (cur);

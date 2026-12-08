@@ -23,7 +23,7 @@ describe('security', () => {
   });
 
   after(() => {
-    try { rmSync(testDir, { recursive: true }); } catch {}
+    try { rmSync(testDir, { recursive: true }); } catch { /* ignore temp dir cleanup failure */ }
   });
 
   describe('path traversal prevention', () => {
