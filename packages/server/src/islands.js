@@ -22,6 +22,10 @@ import { serializeState } from './serialize.js';
 
 const islandRegistry = new Map();
 const hydratedIslands = new Set();
+// Islands scheduled or loading. A hydrateIslands() call skips them, so one
+// island never hydrates twice in parallel. A failed load releases its island
+// for the next call to retry.
+const claimedIslands = new WeakSet();
 const hydrationQueue = [];
 let isProcessingQueue = false;
 
@@ -392,8 +396,9 @@ export function hydrateIslands(options) {
       continue;
     }
 
-    // Skip if already hydrated
-    if (hydratedIslands.has(el)) continue;
+    // Skip if already hydrated, or scheduled and not yet failed
+    if (hydratedIslands.has(el) || claimedIslands.has(el)) continue;
+    claimedIslands.add(el);
 
     scheduleHydration(el, entry, props, mode, priority, name, stores, options);
   }
@@ -402,9 +407,21 @@ export function hydrateIslands(options) {
 function scheduleHydration(el, entry, props, mode, priority, name, stores, options) {
   const hydrateIsland = async () => {
     if (hydratedIslands.has(el)) return;
-    hydratedIslands.add(el);
+    // An island taken out of the page before its turn is not loaded or
+    // mounted. Released, so it hydrates if it comes back and is scanned again.
+    if (!el.isConnected) { claimedIslands.delete(el); return; }
 
-    const mod = await entry.loader();
+    let mod;
+    try {
+      mod = await entry.loader();
+    } catch (e) {
+      // Not hydrated: the next hydrateIslands() call tries the loader again.
+      claimedIslands.delete(el);
+      throw e;
+    }
+    if (hydratedIslands.has(el)) return;
+    if (!el.isConnected) { claimedIslands.delete(el); return; }
+    hydratedIslands.add(el);
     const Component = mod.default || mod;
 
     // Inject shared stores into props
