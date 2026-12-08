@@ -86,6 +86,14 @@ export function tierEntries(pkgDir) {
     for (const value of Object.values(conditions)) if (value && typeof value === 'object') visit(value);
   };
   for (const entry of Object.values(exports)) if (entry && typeof entry === 'object') visit(entry);
+  // Internal sibling modules resolved by what-react/vite alongside the active
+  // what-react tier (not public package exports).
+  if (pkgDir.endsWith('/react-compat') || pkgDir.endsWith('\\react-compat')) {
+    for (const extra of ['src/mixed-translate.js', 'src/translated.js', 'src/use-sync-external-store-with-selector.js']) {
+      tiers.production.push(extra);
+      tiers.bundler.push(extra);
+    }
+  }
   return tiers;
 }
 

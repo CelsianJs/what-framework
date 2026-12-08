@@ -1,42 +1,21 @@
-// Shared JSX classification, control flow and compiler entry points.
+// Shared Babel plugin helpers and barrel for the babel/* compiler modules.
 
 import { t } from './types.js';
 import { helper } from './generated-names.js';
-import { compileError, codedCompileError } from './compile-error.js';
-import {
-  normalizeJsxText, isComponent, jsxTagName, getAttributeValue, getAttrName,
-  isVoidHtmlElement,
-} from './markup.js';
-import { propertyName, placingRead } from './live-props.js';
+import { codedCompileError, compileError } from './compile-error.js';
+import { jsxTagName, normalizeJsxText, isComponent, isVoidHtmlElement, getAttrName, getAttributeValue } from './markup.js';
+import { importedFrom, propertyName, placingRead, isForeignTag, controlFlowTag, isWhatTag } from './what-imports.js';
 
 export { initFileState, recordName, uniqueName, helper, helperLocals, addImports } from './generated-names.js';
 export { compileError, codedCompileError } from './compile-error.js';
-export {
-  EVENT_OPTION_MODIFIERS, hasEventModifiers, parseEventModifiers, captureEventName, eventType,
-  isBindingAttribute, getBindingProperty, isEventAttrName, createEventHandler,
-} from './event-attributes.js';
-export {
-  isComponentElement, normalizeJsxText, unsafeMarkup, checkElementName, checkStaticAttribute,
-  checkStaticRawText, isVoidHtmlElement, getAttributeValue, isShadowedAttr, getAttrName,
-  propKey, isFieldProp, isStaticChild, isDynamicAttr, annotateNamespaces,
-} from './markup.js';
-export {
-  deferPlacedProps, markPropFieldReads, readPropFields, warnDerivedPropOnce, liveHelperArgs,
-  diagnosticRecord, isSlotAttribute,
-} from './live-props.js';
+export { EVENT_OPTION_MODIFIERS, hasEventModifiers, parseEventModifiers, captureEventName, eventType, isBindingAttribute, getBindingProperty, isEventAttrName, createEventHandler } from './event-attributes.js';
+export { isComponentElement, normalizeJsxText, unsafeMarkup, checkElementName, checkStaticAttribute, checkStaticRawText, isVoidHtmlElement, getAttributeValue, isShadowedAttr, getAttrName, propKey, isFieldProp, isStaticChild, isDynamicAttr, annotateNamespaces } from './markup.js';
+export { isWhatModuleSource, controlFlowTag, importedFrom, isSlotAttribute } from './what-imports.js';
+export { diagnosticRecord } from './live-analysis.js';
+export { deferPlacedProps, markPropFieldReads, readPropFields, warnDerivedPropOnce, liveHelperArgs } from './live-props.js';
 export { lowerLiveReturns, memoBranchValues, markHookResults } from './live-returns.js';
 export { memoLiveLets, warnStateReadOnce } from './live-state.js';
 export { keepCleanupValues, warnLiveCleanup } from './live-cleanups.js';
-
-// A bare specifier that resolves to this framework, entry point included:
-// 'what-framework', 'what-framework/render', 'what-core', 'what-core/render'.
-// The compiler checks that a binding is ours before changing its call.
-export function isWhatModuleSource(source) {
-  return source === 'what-framework'
-    || source.startsWith('what-framework/')
-    || source === 'what-core'
-    || source.startsWith('what-core/');
-}
 
 // --- Islands and control flow, both back ends ---
 
@@ -54,7 +33,7 @@ function jsxInValue(node) {
   return null;
 }
 
-export function checkIslandProp(name, value, node, state) {
+function checkIslandProp(name, value, node, state) {
   const jsx = jsxInValue(value);
   if (!jsx) return;
   throw codedCompileError(jsx, state, { code: 'ERR_JSX_ISLAND_PROP' },
@@ -63,7 +42,7 @@ export function checkIslandProp(name, value, node, state) {
 }
 
 // `client:media="(min-width: 40em)"` or `client:media={query}`.
-export function directiveValue(attr) {
+function directiveValue(attr) {
   if (!attr.value) return null;
   if (t.isStringLiteral(attr.value)) return attr.value;
   if (t.isJSXExpressionContainer(attr.value) && !t.isJSXEmptyExpression(attr.value.expression)) return attr.value.expression;
@@ -72,78 +51,12 @@ export function directiveValue(attr) {
 
 // The render function a <Show> or <For> child is: the only child that is not
 // whitespace, written as a function. Null when the children are content.
-export function renderFunctionChild(children) {
+function renderFunctionChild(children) {
   const meaningful = children.filter(c => !(t.isJSXText(c) && !normalizeJsxText(c.value))
     && !(t.isJSXExpressionContainer(c) && t.isJSXEmptyExpression(c.expression)));
   if (meaningful.length !== 1) return null;
   const only = meaningful[0];
   return t.isJSXExpressionContainer(only) && t.isFunction(only.expression) ? only.expression : null;
-}
-
-// Dotted tags (<Ctx.Provider>, <Foo.Bar.Baz>) are always components.
-// A tag whose binding came from a package other than What. isWhatTag is the
-// stronger claim: the binding came from What, so the tag is provably ours.
-function isForeignTag(name, state) {
-  return !!(state.foreignImports && state.foreignImports.has(name));
-}
-
-function isWhatTag(name, state) {
-  return !!(state.whatImports && state.whatImports.has(name));
-}
-
-// Literal <Match> arms are proof enough that a <Switch> is What's, whoever it
-// was imported from: a bare specifier can be a re-export of What's control
-// flow just as a relative one can, and nobody writes <Match> arms against a
-// third-party <Switch>. Unlike <Show> and <For>, <Switch> has no working
-// runtime path, so guessing wrong here renders the fallback forever. An arm
-// written under the name What's Match was imported as counts too.
-function hasLiteralMatchArms(node, state) {
-  return node.children.some((child) => t.isJSXElement(child) && t.isJSXIdentifier(child.openingElement.name)
-    && (child.openingElement.name.name === 'Match' || (state != null && whatControlFlow(state).get(child.openingElement.name.name) === 'Match')));
-}
-
-// --- What's control flow, by where it was imported from ---
-//
-// <For>, <Show>, <Switch> and <Match> lower to inserters and conditionals
-// (dom.js transformElementFineGrained, ssr.js jsxValue). The tag is what the
-// file imported from What, under whatever name: `import { Switch as Branch }`
-// lowers `<Branch>` as a <Switch>, so a file can keep the name `Switch` for a
-// UI toggle of its own. A tag that was not imported from What keeps the old
-// rule: lowered by its name unless a package other than What exports it.
-
-const CONTROL_FLOW = new Set(['For', 'Show', 'Switch', 'Match']);
-
-/** The local names this file imports What's control flow under, to the name What exports. */
-function whatControlFlow(state) {
-  if (state._whatControlFlow) return state._whatControlFlow;
-  /** @type {Map<string, string>} */
-  const names = new Map();
-  for (const node of state.file?.ast?.program?.body ?? []) {
-    if (!t.isImportDeclaration(node) || node.importKind === 'type' || !isWhatModuleSource(node.source.value)) continue;
-    for (const spec of node.specifiers) {
-      if (!t.isImportSpecifier(spec) || spec.importKind === 'type') continue;
-      const imported = spec.imported.name ?? spec.imported.value;
-      if (CONTROL_FLOW.has(imported)) names.set(spec.local.name, imported);
-    }
-  }
-  state._whatControlFlow = names;
-  return names;
-}
-
-/**
- * The control flow built-in the JSX element `el` is, as What exports it
- * ('For', 'Show', 'Switch' or 'Match'), or null for any other element. A
- * third party's <Switch> is What's only when its literal <Match> arms say so.
- */
-export function controlFlowTag(el, state) {
-  const name = el && el.openingElement ? el.openingElement.name : null;
-  if (!t.isJSXIdentifier(name)) return null;
-  const local = name.name;
-  const imported = whatControlFlow(state).get(local);
-  if (imported !== undefined) return imported;
-  if (!CONTROL_FLOW.has(local)) return null;
-  if (!isForeignTag(local, state)) return local;
-  return local === 'Switch' && hasLiteralMatchArms(el, state) ? 'Switch' : null;
 }
 
 // --- The JSX handed straight to hydrate() ---
@@ -160,7 +73,7 @@ export function controlFlowTag(el, state) {
 // Only the first argument is the tree; the second is the container. And only a
 // binding that provably resolves to OUR hydrate qualifies, because rewriting a
 // call to somebody else's `hydrate` would change what their code means.
-export function isHydrateRootArgument(path) {
+function isHydrateRootArgument(path) {
   // transformElementFineGrained is also called with a bare `{ node }` stand-in
   // when it recurses into children, and a child is never the hydrate root.
   const parent = path.parentPath;
@@ -189,26 +102,8 @@ function isWhatHydrateCallee(callee, scope) {
   return importedFrom(scope.getBinding(callee.name), t.isImportSpecifier, 'hydrate');
 }
 
-// A binding is ours when it came from an import declaration of a What module
-// through the expected specifier kind, optionally carrying a required imported
-// name (`hydrate` for a named import, none for a namespace).
-export function importedFrom(binding, isSpecifier, importedName) {
-  if (!binding || binding.kind !== 'module' || !binding.path) return false;
-  const spec = binding.path.node;
-  if (!isSpecifier(spec)) return false;
-  if (importedName !== null) {
-    const imported = spec.imported;
-    const name = t.isIdentifier(imported) ? imported.name
-      : t.isStringLiteral(imported) ? imported.value
-      : null;
-    if (name !== importedName) return false;
-  }
-  const decl = binding.path.parent;
-  return t.isImportDeclaration(decl) && isWhatModuleSource(decl.source.value);
-}
-
 // JSXMemberExpression -> MemberExpression callee for _$createComponent.
-export function componentCallee(name) {
+function componentCallee(name) {
   if (t.isJSXMemberExpression(name)) {
     return t.memberExpression(componentCallee(name.object), t.identifier(name.property.name));
   }
@@ -221,7 +116,7 @@ export function componentCallee(name) {
 // there are none), so a prop may have any name, `name` and `mode` included.
 // The name is the tag as written, which a minifier leaves alone, so the
 // server and the browser write the same data-island.
-export function islandOptions(tag, mode, mediaQuery, props) {
+function islandOptions(tag, mode, mediaQuery, props) {
   const options = [
     t.objectProperty(t.identifier('component'), componentCallee(tag)),
     t.objectProperty(t.identifier('name'), t.stringLiteral(jsxTagName(tag))),
@@ -243,7 +138,7 @@ export function islandOptions(tag, mode, mediaQuery, props) {
 // call (hostSpreadArgument).
 
 /** Each such spread of the program as the spread of its argument, its call kept on the attribute. `names`: the local names of what-react/translated's `_$hostProps`. */
-export function unwrapHostSpreads(programPath, names) {
+function unwrapHostSpreads(programPath, names) {
   if (names.size === 0) return;
   let unwrapped = false;
   t.traverseFast(programPath.node, (node) => {
@@ -260,7 +155,7 @@ export function unwrapHostSpreads(programPath, names) {
 }
 
 /** What the spread attribute `attr` hands its element: its argument, through translate mode's call where it was written in one. */
-export function hostSpreadArgument(attr) {
+function hostSpreadArgument(attr) {
   const call = attr._whatHostProps;
   return call === undefined ? attr.argument : t.callExpression(t.cloneNode(call.callee), [attr.argument, ...call.arguments.slice(1)]);
 }
@@ -280,7 +175,7 @@ export function hostSpreadArgument(attr) {
 // `children` itself.
 const NO_SPREAD_CHILDREN = new Set(['textarea', 'noscript', 'template']);
 
-export function spreadChildren(elPath, state) {
+function spreadChildren(elPath, state) {
   const node = elPath.node;
   const name = node.openingElement.name;
   if (!t.isJSXIdentifier(name)) return;
@@ -338,7 +233,7 @@ function isNameChain(node) {
 // Only the slots that are genuinely skipped count. A logical expression's
 // LEFT operand and a ternary's TEST always run, so JSX there is not guarded
 // and keeps the cheaper hoist.
-export function isConditionallyEvaluated(path) {
+function isConditionallyEvaluated(path) {
   const parent = path.parent;
   if (!parent) return false;
   if (t.isLogicalExpression(parent)) return path.key === 'right';
@@ -353,7 +248,6 @@ export function isConditionallyEvaluated(path) {
   return false;
 }
 
-
 // --- <Switch> arms ---
 //
 // <Switch fallback={alt}><Match when={a}>A</Match><Match when={b}>B</Match></Switch>
@@ -364,7 +258,7 @@ export function isConditionallyEvaluated(path) {
 // ours, a shape whose arms cannot be read statically has nowhere to go, since
 // the runtime component would render its fallback and nothing else forever:
 // that is a compile error rather than a silent blank.
-export function readSwitch(path, state) {
+function readSwitch(path, state) {
   const { node } = path;
   // A <Switch> that got here on its arms alone came from the same foreign
   // specifier its arms did, so its <Match> is ours by the same reasoning.
@@ -409,3 +303,5 @@ export function readSwitch(path, state) {
   if (arms.length === 0) unsupported('has no <Match> arms');
   return { fallback, arms };
 }
+
+export { checkIslandProp, directiveValue, renderFunctionChild, isHydrateRootArgument, componentCallee, islandOptions, unwrapHostSpreads, hostSpreadArgument, spreadChildren, isConditionallyEvaluated, readSwitch };

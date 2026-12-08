@@ -1,4 +1,147 @@
-import { KIND_ELEMENT, restoreFields, restoring, isReactChange, changeEventFor, formActionRunner } from './runtime.js';
+// Matches KIND_ELEMENT in runtime.js (kept as a literal here to keep events.js a leaf).
+const KIND_ELEMENT = 2;
+
+/** @type {((form: any, action: Function, data: FormData) => void) | null} */
+export let formActionRunner = null;
+
+export function _setFormActionRunner(runner) {
+  formActionRunner = runner;
+}
+
+/** @type {(field: any) => void} */
+let _restore = () => {};
+
+/** @internal runtime.js wires its controlled-field restorer once at load. */
+export function _setFieldRestorer(restore) {
+  _restore = restore;
+}
+
+export function changeEventFor(el) {
+  const tag = el.tagName;
+  if (tag === 'SELECT') return 'change';
+  if (tag === 'TEXTAREA') return 'input';
+  if (tag === 'INPUT') {
+    const t = el.type;
+    if (t === 'checkbox' || t === 'radio') return 'click';
+    if (t === 'file') return 'change';
+    return 'input';
+  }
+  return 'change';
+}
+
+function isCheckable(el) {
+  return el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio');
+}
+
+/** @type {WeakMap<object, Record<string, { field: string, set: Function, own: PropertyDescriptor } | null>>} */
+const fieldAccessors = new WeakMap();
+
+function accessorFor(el, field) {
+  const proto = Object.getPrototypeOf(el);
+  let byField = fieldAccessors.get(proto);
+  if (byField === undefined) fieldAccessors.set(proto, byField = {});
+  let accessor = byField[field];
+  if (accessor === undefined) {
+    const native = Object.getOwnPropertyDescriptor(proto, field);
+    if (native === undefined || typeof native.get !== 'function' || typeof native.set !== 'function') accessor = null;
+    else {
+      const { get, set } = native;
+      accessor = {
+        field,
+        set,
+        own: {
+          configurable: true,
+          enumerable: native.enumerable,
+          /** @this {any} */
+          get() { return get.call(this); },
+          /** @this {any} */
+          set(value) {
+            this._compatSeen = '' + value;
+            this._compatWritten = true;
+            set.call(this, value);
+          },
+        },
+      };
+    }
+    byField[field] = accessor;
+  }
+  return accessor;
+}
+
+let resetsListened = false;
+
+export function trackField(el) {
+  el._compatField = true;
+  const field = isCheckable(el) ? 'checked' : 'value';
+  if (Object.hasOwn(el, field)) return;
+  const accessor = accessorFor(el, field);
+  if (accessor === null) return;
+  el._compatSeen = '' + el[field];
+  el._compatWritten = false;
+  el._compatTrack = accessor;
+  Object.defineProperty(el, field, accessor.own);
+  if (!resetsListened && typeof document !== 'undefined') {
+    resetsListened = true;
+    document.addEventListener('reset', (e) => {
+      const fields = e.target && /** @type {any} */ (e.target).elements;
+      if (fields == null) return;
+      for (let i = 0; i < fields.length; i++) if (fields[i]._compatTrack !== undefined) fields[i]._compatWritten = true;
+    }, true);
+  }
+}
+
+export function writeField(el, field, value) {
+  const accessor = el._compatTrack;
+  if (accessor !== undefined && accessor.field === field) {
+    el._compatSeen = '' + value;
+    accessor.set.call(el, value);
+  } else {
+    el[field] = value;
+  }
+}
+
+function fieldChanged(el, checkable) {
+  if (el._compatTrack === undefined) return true;
+  const now = checkable ? (el.checked ? 'true' : 'false') : el.value;
+  if (el._compatWritten === true) el._compatWritten = false;
+  else if (now === el._compatSeen) return false;
+  el._compatSeen = now;
+  if (checkable && el.type === 'radio' && el.checked) {
+    const group = radioGroup(el);
+    for (let i = 0; i < group.length; i++) {
+      if (group[i] !== el && group[i]._compatTrack !== undefined) group[i]._compatSeen = group[i].checked ? 'true' : 'false';
+    }
+  }
+  return true;
+}
+
+export function radioGroup(el) {
+  const name = el.name;
+  if (!name) return [el];
+  let root = el;
+  while (root.parentNode) root = root.parentNode;
+  if (typeof root.querySelectorAll !== 'function') return [el];
+  const group = [];
+  const radios = root.querySelectorAll('input[type="radio"]');
+  for (let i = 0; i < radios.length; i++) {
+    if (radios[i].name === name && radios[i].form === el.form) group.push(radios[i]);
+  }
+  return group;
+}
+
+export function isReactChange(native, ownTarget) {
+  const target = native.target;
+  if (target == null || target.nodeType !== 1) return false;
+  const tag = target.tagName;
+  const type = native.type;
+  if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && (!ownTarget || target._compatField !== true)) return false;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') {
+    if (target.type === 'file') return type === 'change';
+    if (isCheckable(target)) return type === 'click' && fieldChanged(target, true);
+    return (type === 'input' || type === 'change') && fieldChanged(target, false);
+  }
+  return type === 'change';
+}
 
 // What a React handler is handed: a synthetic event, a plain object with the
 // native event's fields as its own properties and React's methods. Libraries
@@ -395,8 +538,7 @@ function restoreAfterNativeStop(e, field) {
     if (!restorePending.has(e)) return;
     const restore = () => {
       if (!restorePending.delete(e)) return;
-      restoring.push(field);
-      restoreFields();
+      _restore(field);
     };
     if (e.eventPhase === 0 || e.cancelBubble) restore();
     else setTimeout(restore, 0);
@@ -449,8 +591,7 @@ function dispatchBubble(e) {
   } finally {
     if (field !== null) {
       restorePending.delete(e);
-      restoring.push(field);
-      restoreFields();
+      _restore(field);
     }
   }
 }

@@ -1,18 +1,12 @@
-// Props read at their use sites, including destructuring, field reads and helper calls.
+// Live prop forwarding, prop-field reads, and prop read-once diagnostics.
 
 import { containsJsxInBody } from '../tables/syntax.js';
 import { t } from './types.js';
 import { helper } from './generated-names.js';
-import { isEventAttrName } from './event-attributes.js';
-import { isComponentElement, getAttrName, propKey } from './markup.js';
-import { isWhatModuleSource, controlFlowTag } from './common.js';
-import {
-  JSX, H, PROP, componentWithoutJsx, namedAsComponent,
-  isRowFunction, placedProps,
-} from './component-analysis.js';
-import { returnedValues, stateAccessors } from './live-state.js';
-import { importedObject, liveReader, unwrapExpr, returnTests } from './live-returns.js';
-import { notWritten, importedWhatName } from './live-cleanups.js';
+import { propKey, isComponentElement } from './markup.js';
+import { collectNames, propertyName, placesValue, placingRead, firstKey, isComponentFunction, componentName } from './what-imports.js';
+import { warnReadOnce, diagnosticRecord, propReader, returnTests, propReadIn, seedsOnce, shownValue, diagnosticOf, UNREPORTED_PROPS, liveReader, returnedCalls, callsHelper, readsLiveValue, isPropsObject } from './live-analysis.js';
+import { isRowFunction, JSX, componentWithoutJsx, H, PROP, placedProps, namedAsComponent } from './component-analysis.js';
 
 // --- Props a component reads where it uses them ---
 // Compiled JSX hands a component JSX as a getter that builds it when read:
@@ -45,7 +39,7 @@ import { notWritten, importedWhatName } from './live-cleanups.js';
 // the reactivity analysis treats as the property read it is; the server back
 // end renders vnodes, which build where they are placed, and reads
 // `props.<key>`.
-export function deferPlacedProps(fnPath, state) {
+function deferPlacedProps(fnPath, state) {
   const params = fnPath.node.params;
   if (params.length === 0 && fnPath.isClassMethod({ kind: 'method' }) && !fnPath.node.computed && t.isIdentifier(fnPath.node.key, { name: 'render' })) {
     readThisPropsWhereUsed(fnPath, state);
@@ -330,12 +324,6 @@ function propAlias(ref, fnPath) {
   return { decl, binding: alias, init: top.node };
 }
 
-// The first key read off the root of the member chain `node` (`props.a.b` → 'a').
-function firstKey(node) {
-  while (t.isMemberExpression(node.object) || t.isOptionalMemberExpression(node.object)) node = node.object;
-  return propertyName(node.property, node.computed);
-}
-
 // --- Fields of props read in a component's run ---
 //
 // A keyed `.map()` row hands a component its item through a getter
@@ -358,7 +346,7 @@ function firstKey(node) {
 // (readPropFields), so the reactivity analysis sees the member reads they are.
 
 /** Mark the member reads of props that readPropFields rewrites, in the component `fnPath`. */
-export function markPropFieldReads(fnPath, state) {
+function markPropFieldReads(fnPath, state) {
   const name = fnPath.node._whatPropsParam;
   if (state.ssr || name === undefined) return;
   const binding = fnPath.scope.getBinding(name);
@@ -411,7 +399,7 @@ function inComponentRun(path, fnPath) {
  * fourth argument. A value whose reads are not all rewritten is reported
  * now, at build time.
  */
-export function readPropFields(path, state) {
+function readPropFields(path, state) {
   for (const check of state._readOnceChecks ?? []) {
     if (check.nodes.every((node) => node._whatPropField === true)) continue;
     for (const node of check.nodes) node._whatReadOnce = undefined;
@@ -444,75 +432,6 @@ export function readPropFields(path, state) {
   if (records.length > 0) path.unshiftContainer('body', t.variableDeclaration('const', records));
 }
 
-// --- ERR_PROP_READ_ONCE ---
-// A destructured prop the compiler cannot read where it is used is read once,
-// when the component runs, and keeps that value when the parent's state
-// changes, where React would render the new one. That is never silent: a
-// development build says so at compile time, with the fix.
-
-/** Report why the destructured prop `prop` is read once, if it is used. */
-function readOnce(fnPath, state, prop, counts) {
-  const key = propertyName(prop.key, prop.computed);
-  const value = t.isAssignmentPattern(prop.value) ? prop.value.left : prop.value;
-  const name = t.isIdentifier(value) ? value.name : key ?? '(pattern)';
-  if (t.isIdentifier(value)) {
-    const binding = fnPath.scope.getBinding(value.name);
-    if (!binding || binding.referencePaths.length === 0) return;
-    // A component held in a prop and used as a tag (`as: Tag`) is read where
-    // the component runs by design: see docs/GOTCHAS.md.
-    if (binding.referencePaths.some((ref) => ref.isJSXIdentifier())) return;
-    if (binding.constantViolations.length > 0) {
-      return warnReadOnce(fnPath, state, prop, name, 'it is assigned again in the component', `leave the prop as it is and write a new name (\`const shown = () => props.${key ?? name} ?? fallback\`)`);
-    }
-  }
-  if (key === null) return warnReadOnce(fnPath, state, prop, name, 'its key is computed', 'read `props[key]` where it is used');
-  if (counts.get(key) !== 1) return warnReadOnce(fnPath, state, prop, name, `\`${key}\` is destructured twice`, 'destructure it once');
-  if (t.isAssignmentPattern(prop.value)) {
-    return warnReadOnce(fnPath, state, prop, name, 'its default reads a name of the component or calls something', `read \`props.${key} ?? <default>\` where it is used, or make the default a constant at module scope`);
-  }
-  if (t.isObjectPattern(value) || t.isArrayPattern(value)) {
-    return warnReadOnce(fnPath, state, prop, name, 'its pattern holds a rest element, an array, a computed key or a default that is not a literal', `read \`props.${key}\` where it is used`);
-  }
-}
-
-const warnedReadOnce = new Set();
-
-// The names of `fnPath`'s props, for a test that reads one: the names its
-// pattern binds, or `props.<key>` of a props parameter. Each as
-// [the name to report, a predicate over a node].
-function propReader(fnPath) {
-  const param = fnPath.node.params[0];
-  if (t.isIdentifier(param)) {
-    return (node) => (t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) && t.isIdentifier(node.object, { name: param.name })
-      && !node.computed && t.isIdentifier(node.property) && fnPath.scope.getBinding(param.name)?.kind === 'param' ? `props.${node.property.name}` : null;
-  }
-  if (!t.isObjectPattern(param)) return null;
-  const names = collectNames(param);
-  return (node) => t.isIdentifier(node) && names.has(node.name) && fnPath.scope.getBinding(node.name)?.kind === 'param' ? node.name : null;
-}
-
-/**
- * The first read `read` names in `node`, outside a function written in it.
- * @template T
- * @param {any} node
- * @param {(n: any) => T | null} read
- * @returns {T | null}
- */
-function propReadIn(node, read) {
-  /** @type {T | null} */
-  let found = null;
-  const visit = (n) => {
-    if (found !== null || !n || typeof n !== 'object') return;
-    if (Array.isArray(n)) { n.forEach(visit); return; }
-    if (typeof n.type !== 'string' || t.isFunction(n)) return;
-    found = read(n);
-    if (found !== null) return;
-    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
-  };
-  visit(node);
-  return found;
-}
-
 // A component that decides what it returns from a prop (`return on ? <a /> :
 // <b />`, `if (!open) return null;`, `value ? h('i') : null`) decides once,
 // when it runs: the parent's later state does not change which branch it
@@ -530,40 +449,7 @@ function warnBranchedReturn(fnPath, state) {
   }
 }
 
-// --- A value derived from a prop in the body ---
-// `function Title({ name }) { const label = name.toUpperCase(); return
-// <h1>{label}</h1>; }`: the component runs once, so `label` is computed once,
-// from the first `name`, and the JSX keeps showing it when the parent's state
-// changes, where React computes it again on every render. Reported at build
-// time in development as ERR_PROP_READ_ONCE: a name declared in the body
-// (`const label = …`, `const { title } = post`) whose initializer reads a
-// prop outside a function and outside JSX written in it, and that JSX reads.
-// Not reported:
-// - an alias the compiler reads where it is used (`const label = props.name`,
-//   inlinePropAliases) and a pattern destructured from the props or from
-//   their rest element (`const { name } = props`);
-// - a value read only outside JSX (an effect, a handler declared in the body);
-// - a function (`const label = () => name.toUpperCase()`), a read inside a
-//   function (`untrack(() => name)`) and a read inside JSX (`const title =
-//   <h1>{name}</h1>`), which are live;
-// - what a hook or a What primitive is handed (`useState(initial)`,
-//   `signal(props.value)`), which seeds state once, as React's hooks do;
-// - what a function prop returns, called in the body (`const header =
-//   renderHeader()`): the parent's code built it, usually JSX whose bindings
-//   follow its own state;
-// - `children`, which is JSX built where it is read, and a route's `params`
-//   and `route`: a page is built again for other params, and a layout's read
-//   in the body is documented as read once (packages/router/README.md). A
-//   route's `query` is reported: a change of query alone keeps the page;
-// - a name used as a tag (`const Icon = icons[kind]`, docs/GOTCHAS.md).
-// A value derived only from fields of props (`item.title.toUpperCase()`) is
-// left to the page in a build with devMetadata (fieldReads): a keyed row
-// handed its item builds the row again when such a field changes, so the
-// read reports it (what-core _propField) only where the component renders
-// outside such a row.
-const UNREPORTED_PROPS = new Set(['children', 'params', 'route']);
-
-export function warnDerivedPropOnce(fnPath, state) {
+function warnDerivedPropOnce(fnPath, state) {
   if (process.env.NODE_ENV === 'production' || state.ssr || state.frameworkFile || !isComponentFunction(fnPath) || isRowFunction(fnPath, state)) return;
   const params = fnPath.node.params;
   if (params.length === 0 || params.length > 2) return;
@@ -706,43 +592,6 @@ function isCalled(ref) {
   return (parent.isCallExpression() || parent.isOptionalCallExpression() || parent.isTaggedTemplateExpression()) && (ref.key === 'callee' || ref.key === 'tag');
 }
 
-// Whether the reference `ref` shows its value in JSX: it stands in JSX (a
-// child, an attribute, or a function written there such as a thunk child or
-// a render prop) as a value. Not when it is:
-// - in an event handler, a ref or a key, which are read once by design (a
-//   handler written directly too) or read when they run;
-// - spread (`{...field}`): props a helper made once;
-// - only read for a field (`card.title`): the field is read where it is shown.
-function shownValue(ref, fnPath) {
-  const parent = ref.parentPath;
-  if (parent.isSpreadElement() || parent.isJSXSpreadAttribute() || parent.isJSXSpreadChild()) return false;
-  if ((parent.isMemberExpression() || parent.isOptionalMemberExpression()) && ref.key === 'object' && !parent.node.computed) {
-    const use = parent.parentPath;
-    if (!((use.isCallExpression() || use.isOptionalCallExpression()) && parent.key === 'callee')) return false;
-  }
-  for (let p = parent; p !== null && p !== fnPath; p = p.parentPath) {
-    if (p.isJSXSpreadAttribute() || p.isJSXSpreadChild()) return true;
-    if (!p.isJSXExpressionContainer()) continue;
-    const attr = p.parentPath;
-    if (!attr.isJSXAttribute()) return true;
-    const name = getAttrName(attr.node);
-    const element = attr.parentPath.node.name;
-    const onDomElement = t.isJSXIdentifier(element) && /^[a-z]/.test(element.name);
-    return name !== 'ref' && name !== 'key' && !/^on[A-Z:]/.test(name) && !(onDomElement && /^on[a-z]+$/.test(name));
-  }
-  return false;
-}
-
-// A call that hands its arguments to a hook (`useState(initial)`) or to a
-// What primitive (`signal(props.value)`), which reads them once by design.
-function seedsOnce(fnPath, init) {
-  while (t.isTSAsExpression(init) || t.isTSSatisfiesExpression(init) || t.isTSNonNullExpression(init) || t.isParenthesizedExpression(init)) init = init.expression;
-  if (!t.isCallExpression(init)) return false;
-  const callee = t.isMemberExpression(init.callee) && !init.callee.computed ? init.callee.property : init.callee;
-  if (!t.isIdentifier(callee)) return false;
-  return /^use[A-Z0-9]/.test(callee.name) || (callee === init.callee && importedWhatName(fnPath, callee) !== null);
-}
-
 // The first prop `read` names in the expression at `path`, outside the
 // functions and the JSX written in it.
 function firstPropRead(path, read) {
@@ -762,91 +611,8 @@ function firstPropRead(path, read) {
   return found;
 }
 
-// --- A JSX helper handed props ---
-// `function Helper({ value }) { return mk({ value }); }`: the component
-// renders what `mk` makes of the object it hands it. A component runs once,
-// so the object held the values its props had then, and `mk`'s JSX kept the
-// first `value`, wherever `mk` is declared. So a property of an object
-// literal handed to the call a component returns, whose value reads a prop
-// or calls one of the component's state accessors outside a function and
-// outside JSX, is a getter, and the object is marked as compiled JSX marks
-// props (`_$marked({ get value() { return props.value; } })`): `mk`'s JSX
-// reads it where it shows it, as a live prop, and updates there, in place.
-// The callee is one that can render JSX: a function the module imports from
-// outside What (its own module may render JSX; nothing here can tell), a
-// member of an object imported so, a function of the module that renders
-// JSX, or a method that renders JSX of an object literal the module or the
-// component declares (`const ui = { row({ value }) { return <i>{value}</i>; } }`,
-// `ui.row({ value })`). A global (`fetch`, `JSON.stringify`), any other
-// method call, What's own API and a function of the module that renders no
-// JSX are called as written, and so is every call in the body (`fetch(url, {
-// body })` runs once, with the values of then, as the component does). What
-// the callee sees differs from a plain literal in one way: writing a property
-// that is a getter throws, as writing a prop does.
-// The props handed on in such a literal (`mk({ ...props })`, a rest element
-// of them, `mk({ ...rest, extra })`) are merged with their getters kept
-// (render.js _$merge), as a component's spread props are, where an object
-// spread would copy the values of then.
-// A prop handed another way (`mk(value)`, `mk([value])`) is read once,
-// reported in development as ERR_PROP_READ_ONCE (warnDelegatedRender).
-
-// The calls the component returns (`return mk(…)`, `() => mk(…)`).
-function returnedCalls(fnPath) {
-  const body = fnPath.node.body;
-  return (t.isBlockStatement(body) ? returnedValues(body) : [body]).map(unwrapExpr).filter((expr) => t.isCallExpression(expr));
-}
-
-// Whether the call's callee may render JSX: see above.
-function callsHelper(fnPath, call) {
-  const callee = call.callee;
-  const imported = (binding, isSpecifier) => binding?.kind === 'module' && isSpecifier(binding.path.node)
-    && t.isImportDeclaration(binding.path.parent) && !isWhatModuleSource(binding.path.parent.source.value);
-  if (t.isMemberExpression(callee) && !callee.computed && t.isIdentifier(callee.object) && t.isIdentifier(callee.property)) {
-    const binding = fnPath.scope.getBinding(callee.object.name);
-    return importedObject(binding) || rendersMethod(binding, callee.property.name);
-  }
-  if (!t.isIdentifier(callee)) return false;
-  const binding = fnPath.scope.getBinding(callee.name);
-  if (!binding) return false;
-  if (binding.kind === 'module' && !t.isFunctionDeclaration(binding.path.node) && !t.isVariableDeclarator(binding.path.node)) {
-    return imported(binding, (n) => t.isImportSpecifier(n) || t.isImportDefaultSpecifier(n));
-  }
-  const fn = t.isVariableDeclarator(binding.path.node) ? binding.path.node.init : binding.path.node;
-  return t.isFunction(fn) && binding.constantViolations.length === 0 && containsJsxInBody(fn, t.VISITOR_KEYS);
-}
-
-// Whether the object literal a `const` holds (`const ui = { row(…) { … } }`),
-// written through nowhere (`ui.row = …`), has as its `name` a function that
-// renders JSX.
-function rendersMethod(binding, name) {
-  if (!binding || binding.kind !== 'const' || !binding.path.isVariableDeclarator() || !t.isObjectExpression(binding.path.node.init)) return false;
-  if (binding.referencePaths.some((ref) => ref.parentPath.isMemberExpression() && ref.key === 'object' && !notWritten(ref.parentPath))) return false;
-  let fn = null;
-  for (const p of binding.path.node.init.properties) {
-    if (t.isSpreadElement(p)) fn = null;
-    else if (propertyName(p.key, p.computed) === name) fn = t.isObjectMethod(p, { kind: 'method' }) ? p : t.isObjectProperty(p) && t.isFunction(p.value) ? p.value : null;
-  }
-  return fn !== null && containsJsxInBody(fn, t.VISITOR_KEYS);
-}
-
-// Whether `node` reads a live value outside the functions and the JSX written
-// in it: JSX follows what it reads itself, and a getter would build it again
-// at each read.
-function readsLiveValue(node, live) {
-  let found = false;
-  const visit = (n) => {
-    if (found || !n || typeof n !== 'object') return;
-    if (Array.isArray(n)) { n.forEach(visit); return; }
-    if (typeof n.type !== 'string' || t.isFunction(n) || t.isJSXElement(n) || t.isJSXFragment(n)) return;
-    if (live(n)) { found = true; return; }
-    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
-  };
-  visit(node);
-  return found;
-}
-
 /** Hand the JSX helper the component `fnPath` returns the live props of an object literal as getters (see above). */
-export function liveHelperArgs(fnPath, state) {
+function liveHelperArgs(fnPath, state) {
   if (state.ssr || state.frameworkFile || !isComponentFunction(fnPath) || isRowFunction(fnPath, state)) return;
   const live = liveReader(fnPath);
   for (const call of returnedCalls(fnPath)) {
@@ -882,36 +648,6 @@ export function liveHelperArgs(fnPath, state) {
   }
 }
 
-// Whether `node`, spread into an object, is the component's props: the props
-// parameter, or a rest element of them (in the parameter list, or one the
-// body destructures from them, before or after deferPlacedProps names it).
-function isPropsObject(fnPath, node) {
-  if (!t.isIdentifier(node)) return false;
-  const binding = fnPath.scope.getBinding(node.name);
-  if (!binding || binding.scope !== fnPath.scope || binding.constantViolations.length > 0) return false;
-  const param = fnPath.node.params[0];
-  const restOf = (pattern) => t.isObjectPattern(pattern) && pattern.properties.some((p) => t.isRestElement(p) && t.isIdentifier(p.argument, { name: node.name }));
-  if (binding.kind === 'param') return t.isIdentifier(param, { name: node.name }) || restOf(param);
-  if (!binding.path.isVariableDeclarator()) return false;
-  if (binding.path.node._whatPropsRest === true) return true;
-  const { id, init } = binding.path.node;
-  return restOf(id) && t.isIdentifier(init) && isPropsObject(fnPath, init);
-}
-
-// Whether the component returns a call of a JSX helper that it hands, in an
-// object literal, a prop or its state, or its props: it renders as a
-// component does.
-function handsHelperProps(fnPath, state) {
-  if (state.ssr || !namedAsComponent(fnPath)) return false;
-  const read = propReader(fnPath);
-  const accessors = stateAccessors(fnPath);
-  const live = (n) => (read !== null && read(n) !== null)
-    || (t.isCallExpression(n) && n.arguments.length === 0 && t.isIdentifier(n.callee) && accessors.has(n.callee.name));
-  return returnedCalls(fnPath).some((call) => callsHelper(fnPath, call) && call.arguments.some((arg) => t.isObjectExpression(arg)
-    && arg.properties.some((p) => (t.isObjectProperty(p) && propertyName(p.key, p.computed) !== null && readsLiveValue(p.value, live))
-      || (t.isSpreadElement(p) && isPropsObject(fnPath, p.argument)))));
-}
-
 // A prop a component hands the JSX helper it returns other than as a
 // property of an object literal or the props spread into one (`mk(value)`,
 // `mk([value])`, `mk({ ...props.style })`) is read once, when the component
@@ -940,262 +676,6 @@ function warnDelegatedRender(fnPath, state) {
       `hand it in an object literal (\`${callee}({ ${key === name ? key : `${key}: ${name}`} })\`), whose props the compiler keeps live, or hand the props on (\`${callee}(props)\`)`);
     return;
   }
-}
-
-function collectNames(pattern, out = new Set()) {
-  if (t.isIdentifier(pattern)) out.add(pattern.name);
-  else if (t.isAssignmentPattern(pattern)) collectNames(pattern.left, out);
-  else if (t.isRestElement(pattern)) collectNames(pattern.argument, out);
-  else if (t.isObjectPattern(pattern)) for (const p of pattern.properties) collectNames(t.isRestElement(p) ? p : p.value, out);
-  else if (t.isArrayPattern(pattern)) for (const e of pattern.elements) if (e) collectNames(e, out);
-  return out;
-}
-
-function warnReadOnce(fnPath, state, node, name, why, fix) {
-  if (process.env.NODE_ENV === 'production' || state.ssr || !isComponentFunction(fnPath)) return;
-  const fileName = state.filename || state.file?.opts?.filename || '<unknown>';
-  const loc = node.loc ? `:${node.loc.start.line}:${node.loc.start.column + 1}` : '';
-  const at = `${fileName}${loc}`;
-  recordBuildDiagnostic(state, 'ERR_PROP_READ_ONCE', { name, component: componentName(fnPath), reason: why }, node);
-  if (warnedReadOnce.has(`${at}::${name}`)) return;
-  warnedReadOnce.add(`${at}::${name}`);
-  console.warn(
-    `[what-compiler] ERR_PROP_READ_ONCE: \`${name}\`, ${name.startsWith('props.') ? 'read from' : 'destructured from'} the props of <${componentName(fnPath)}> at ${at}, ` +
-    `is read once, when the component runs, because ${why}: it keeps that value when the parent's state changes. ` +
-    `Fix: ${fix}. Run what_fix({ error: 'ERR_PROP_READ_ONCE' }) for the worked example.`
-  );
-}
-
-// A development DOM build also hands what it warns about to the page
-// (dom.js finishDomProgram emits `_$buildDiagnostics([...])`), with the
-// location in the project's terms ("src/App.jsx:12:5", the source as
-// written), on every compile of the module: the console warning above is
-// printed once per process.
-function recordBuildDiagnostic(state, code, data, node) {
-  const record = diagnosticOf(state, code, data, node);
-  if (record !== null) (state._buildDiagnostics ??= []).push(record);
-}
-
-// What a development DOM build hands the page for `code` at `node`, or null
-// when it hands nothing (no devMetadata, a production build, no location).
-function diagnosticOf(state, code, data, node) {
-  if (state.opts?.devMetadata !== true || state.opts?.production === true || state.ssr || !node.loc) return null;
-  const file = String(state.file?.opts?.filename || '').replace(/\\/g, '/').replace(/[?#].*$/, '');
-  const root = String(state.opts?.projectRoot || state.file?.opts?.cwd || '').replace(/\\/g, '/').replace(/\/+$/, '');
-  const path = root && file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file;
-  const start = node.loc.start;
-  const at = typeof state.opts?.sourceLoc === 'function' ? state.opts.sourceLoc(start.line, start.column) ?? start : start;
-  return { code, data, loc: `${path}:${at.line}:${at.column + 1}` };
-}
-
-/** A diagnostic record (diagnosticOf) as an object literal: `{ code, data, loc }`. */
-export function diagnosticRecord({ code, data, loc }) {
-  return t.objectExpression([
-    t.objectProperty(t.identifier('code'), t.stringLiteral(code)),
-    t.objectProperty(t.identifier('data'), t.objectExpression(Object.entries(data).map(([k, v]) => t.objectProperty(t.identifier(k), t.stringLiteral(String(v)))))),
-    t.objectProperty(t.identifier('loc'), t.stringLiteral(loc)),
-  ]);
-}
-
-// A function named as a component is (`function Card`, `const Card = …`).
-function isComponentFunction(fnPath) {
-  return /^[A-Z]/.test(componentName(fnPath));
-}
-
-function componentName(fnPath) {
-  if (fnPath.node.id) return fnPath.node.id.name;
-  let at = fnPath.parentPath;
-  // `const Card = memo((props) => …)`, `forwardRef(...)`.
-  while (at && at.isCallExpression()) at = at.parentPath;
-  return at && at.isVariableDeclarator() && t.isIdentifier(at.node.id) ? at.node.id.name : 'anonymous';
-}
-
-// A destructured prop that can be read where it is used: a static key bound
-// to a name that is never reassigned, with no default or a plain literal one.
-function readProp(fnPath, prop, scope) {
-  const key = propertyName(prop.key, prop.computed);
-  if (key === null) return null;
-  let local = prop.value;
-  let fallback = null;
-  let hoist = false;
-  if (t.isAssignmentPattern(local)) {
-    fallback = local.right;
-    local = local.left;
-    // Evaluated where each read stands now, so only a value that is the
-    // same wherever and however often it is evaluated: a plain literal, or
-    // one that reads nothing of the component and calls nothing
-    // (`items = []`, `onChange = () => {}`, `size = SIZES.md`), made once
-    // when the component runs and kept (readAtUse).
-    if (!isPlainLiteral(fallback, fnPath.scope)) {
-      if (!isClosedValue(fallback, fnPath)) return null;
-      hoist = true;
-    }
-  }
-  if (!t.isIdentifier(local)) return null;
-  const binding = scope.getBinding(local.name);
-  if (!binding || binding.constantViolations.length > 0) return null;
-  return { key, binding, fallback, hoist };
-}
-
-// A value that evaluated once when the component starts is the value its
-// default would have been: literals, arrays and objects of them, functions
-// (evaluated when called), and names and member reads from outside the
-// component. No call, no `new`, no `this`.
-function isClosedValue(node, fnPath) {
-  switch (node.type) {
-    case 'StringLiteral': case 'NumericLiteral': case 'BooleanLiteral': case 'NullLiteral': case 'BigIntLiteral':
-    case 'ArrowFunctionExpression': case 'FunctionExpression':
-      return true;
-    case 'TemplateLiteral':
-      return node.expressions.every((e) => isClosedValue(e, fnPath));
-    case 'ArrayExpression':
-      return node.elements.every((e) => e === null || isClosedValue(t.isSpreadElement(e) ? e.argument : e, fnPath));
-    case 'ObjectExpression':
-      return node.properties.every((p) => (t.isObjectMethod(p) ? !p.computed
-        : t.isSpreadElement(p) ? isClosedValue(p.argument, fnPath)
-          : (!p.computed || isClosedValue(p.key, fnPath)) && isClosedValue(p.value, fnPath)));
-    case 'Identifier': {
-      const binding = fnPath.scope.getBinding(node.name);
-      return !binding || !(binding.path === fnPath || binding.path.isDescendant(fnPath));
-    }
-    case 'MemberExpression':
-      return isClosedValue(node.object, fnPath) && (!node.computed || isClosedValue(node.property, fnPath));
-    case 'UnaryExpression':
-      return node.operator !== 'delete' && isClosedValue(node.argument, fnPath);
-    case 'BinaryExpression': case 'LogicalExpression':
-      return isClosedValue(node.left, fnPath) && isClosedValue(node.right, fnPath);
-    case 'ConditionalExpression':
-      return isClosedValue(node.test, fnPath) && isClosedValue(node.consequent, fnPath) && isClosedValue(node.alternate, fnPath);
-    default:
-      return false;
-  }
-}
-
-// The names of a nested pattern of prop `prop` (`style: { color, size = 1 }`,
-// `style: { color } = {}`, nested further), each as a live read of its path
-// (`{ key, path, optional, binding, fallback }`), or null when one cannot be:
-// a computed key, a rest element, a default that is not a plain literal (an
-// empty object for the pattern itself, read as `props.style?.color`), a name
-// that is reassigned.
-function nestedProps(fnPath, prop, scope) {
-  const key = propertyName(prop.key, prop.computed);
-  if (key === null) return null;
-  const out = [];
-  const visit = (value, path, optional) => {
-    if (t.isAssignmentPattern(value) && t.isObjectPattern(value.left)) {
-      if (!t.isObjectExpression(value.right) || value.right.properties.length > 0) return false;
-      return visit(value.left, path, true);
-    }
-    if (!t.isObjectPattern(value) || value.properties.length === 0) return false;
-    for (const inner of value.properties) {
-      if (!t.isObjectProperty(inner)) return false;
-      const name = propertyName(inner.key, inner.computed);
-      if (name === null) return false;
-      const at = [...path, { name, optional }];
-      if (t.isObjectPattern(inner.value) || (t.isAssignmentPattern(inner.value) && t.isObjectPattern(inner.value.left))) {
-        if (!visit(inner.value, at, false)) return false;
-        continue;
-      }
-      const entry = readProp(fnPath, { ...inner, key: t.identifier('x'), computed: false }, scope);
-      if (entry === null) return false;
-      out.push({ key, path: at, binding: entry.binding, fallback: entry.fallback });
-    }
-    return true;
-  };
-  return visit(prop.value, [], false) ? out : null;
-}
-
-function propertyName(key, computed) {
-  if (t.isIdentifier(key) && !computed) return key.name;
-  if (t.isStringLiteral(key)) return key.value;
-  return t.isNumericLiteral(key) ? String(key.value) : null;
-}
-
-function isPlainLiteral(node, scope) {
-  if (t.isNullLiteral(node) || t.isBooleanLiteral(node) || t.isNumericLiteral(node) || t.isStringLiteral(node) || t.isBigIntLiteral(node)) return true;
-  if (t.isTemplateLiteral(node)) return node.expressions.length === 0;
-  if (t.isIdentifier(node, { name: 'undefined' })) return !scope.hasBinding('undefined');
-  return t.isUnaryExpression(node, { operator: 'void' }) && t.isNumericLiteral(node.argument);
-}
-
-// Whether the value at `path` is rendered where it stands: a child of an
-// element, a fragment or a component, a prop handed on to a component
-// (isSlotAttribute), what the component returns, or a branch of a
-// conditional, a logical expression or an array that is one of those. A
-// function written in such a place is a reactive child, so what it returns
-// is placed too. The child of <For> is its row function, not content.
-function placesValue(path, fnPath, state, fnValue = false) {
-  let child = path;
-  let parent = path.parentPath;
-  while ((parent.isConditionalExpression() && child.key !== 'test')
-      || (parent.isLogicalExpression() && child.key === 'right')
-      || parent.isArrayExpression()
-      || parent.isTSAsExpression() || parent.isTSSatisfiesExpression() || parent.isTSNonNullExpression()) {
-    child = parent;
-    parent = parent.parentPath;
-  }
-  if (parent.isJSXExpressionContainer()) {
-    const owner = parent.parentPath;
-    // A function handed to a component in a prop is a callback it calls
-    // (`read={() => props.project}`), not JSX it places: what the callback
-    // returns is the value, read where it is called.
-    if (owner.isJSXAttribute()) return !(fnValue && isSlotAttribute(owner.parentPath.parent, owner.node, state)) && placingAttribute(owner.parentPath.parent, owner.node, state);
-    if (parent.listKey !== 'children') return false;
-    return owner.isJSXFragment() || !isLoweredTag(owner.node, 'For', state);
-  }
-  /** @type {any} */
-  let fn = null;
-  if (parent.isReturnStatement()) fn = parent.getFunctionParent();
-  else if (parent.isArrowFunctionExpression() && child.key === 'body') fn = parent;
-  if (fn === null) return false;
-  if (fn === fnPath) return true;
-  return (fn.isArrowFunctionExpression() || fn.isFunctionExpression()) && placesValue(fn, fnPath, state, true);
-}
-
-// An attribute whose value is rendered where it stands: one a component
-// takes as a lazy prop, or the fallback of a <Show> or a <Switch>, which the
-// compiler places in the conditional it lowers them to.
-function placingAttribute(el, attr, state) {
-  if (isLoweredTag(el, 'Show', state) || isLoweredTag(el, 'Switch', state)) return getAttrName(attr) === 'fallback';
-  return isSlotAttribute(el, attr, state);
-}
-
-// A built-in the DOM back end lowers (dom.js transformElementFineGrained):
-// What's own <For>, <Show> or <Switch>, never a third party's of that name.
-function isLoweredTag(el, tag, state) {
-  return controlFlowTag(el, state) === tag;
-}
-
-/**
- * Whether the attribute `attr` of the JSX element `el` hands its value to a
- * component as a lazy prop (dom.js transformComponentFineGrained, _$slots):
- * any attribute of a component after its last spread, but `key`, `ref`,
- * `children`, an event handler, a namespaced name (`bind:`, `client:`) and
- * any attribute of an island or of a built-in the DOM back end lowers.
- */
-export function isSlotAttribute(el, attr, state) {
-  if (!isComponentElement(el) || controlFlowTag(el, state) !== null) return false;
-  const attrs = el.openingElement.attributes;
-  const name = getAttrName(attr);
-  // A later spread or a later attribute of the same name decides the value.
-  for (let i = attrs.indexOf(attr) + 1; i < attrs.length; i++) {
-    if (t.isJSXSpreadAttribute(attrs[i]) || getAttrName(attrs[i]) === name) return false;
-  }
-  if (attrs.some((a) => t.isJSXAttribute(a) && getAttrName(a).startsWith('client:'))) return false;
-  return name !== 'key' && name !== 'ref' && name !== 'children' && !name.includes(':') && !isEventAttrName(name);
-}
-
-// `props[key]` read where it is placed: `_$place(props, "key")` for the DOM
-// back end (the reactivity analysis reads it as `props.key`), `props.key` for
-// the server's.
-function placingRead(propsId, key, state, fallback = null) {
-  if (state.ssr) return t.memberExpression(t.cloneNode(propsId), propKey(key), !t.isIdentifier(propKey(key)));
-  const callee = helper(state, '_$place');
-  callee._whatPlace = true;
-  const args = [t.cloneNode(propsId), t.stringLiteral(key)];
-  // `({ label = 'x' })`: the default, applied where the value is undefined.
-  if (fallback !== null) args.push(t.unaryExpression('void', t.numericLiteral(0)), t.cloneNode(fallback));
-  return t.callExpression(callee, args);
 }
 
 // Moving a parameter pattern into the body changes what its defaults and
@@ -1299,4 +779,4 @@ function otherProps(fnPath, found, source, state) {
   return declarators;
 }
 
-export { firstKey, readOnce, warnedReadOnce, propReader, propReadIn, UNREPORTED_PROPS, shownValue, seedsOnce, returnedCalls, callsHelper, handsHelperProps, collectNames, warnReadOnce, recordBuildDiagnostic, isComponentFunction, componentName, readProp, nestedProps, propertyName, placesValue, isLoweredTag, placingRead };
+export { deferPlacedProps, markPropFieldReads, readPropFields, warnDerivedPropOnce, liveHelperArgs };

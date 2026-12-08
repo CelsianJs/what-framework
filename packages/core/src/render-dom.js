@@ -8,26 +8,15 @@
 // compiled-only bundle never contains dom.js's createDOM.
 
 import { _symbolChild, signal, effect, untrack, batch, createRoot, _provide, _contextOf, _itemScope, _runScope, _rowItem, _readRowItem, _propField, _setRowItem, _livesWithRow, _readAlone, _effectWhenNeeded, _tracking, _ownerRecord, _componentOwner, _holdUser, _releaseUser, _runOwned, _disposeOwner, _handleError, _handlePending, _isNotReady, _adoptOwner, _currentComponent, _isDisposed, HANDLED, _devAnchor, _devError, _devMounted, _devNewContent, _devHot, __ownerPath, memo, onCleanup, getOwner, runWithOwner, __DEV__, __devtools } from './reactive.js';
-import { isServerRender } from './server-context.js';
+import { isServerRender } from './server-state.js';
 import { __resetIdCounter } from './id.js';
-import { _trackRoot, _liveRegionNodes, _setFieldProp, _showControlled, _selectionKeeper, _changedFields, _restoreFields, _writableProp, _isUnsafeAttr, _isEventProp, _installLazyChildren, _place, _placeFlat, _takeFlat, _copyProps, _copyProp, _setOwnProp, _isLiveProp, _isOwnProps, _markProps, _ownProps, PROPS, _setOutsideRead, _mountTarget, _handleNavigationSignal, _controlFields, _selectsFor, _installVNodeLazyProps } from './dom.js';
+import { _isDomNode, _trackRoot, _liveRegionNodes, _setFieldProp, _showControlled, _selectionKeeper, _changedFields, _restoreFields, _writableProp, _isUnsafeAttr, _isEventProp, _installLazyChildren, _place, _placeFlat, _takeFlat, _copyProps, _copyProp, _setOwnProp, _isLiveProp, _isOwnProps, _markProps, _ownProps, PROPS, _setOutsideRead, _mountTarget, _handleNavigationSignal, _controlFields, _selectsFor, _installVNodeLazyProps, _onChange } from './dom-helpers.js';
 import { isEnumeratedAttr, markupName, FIELD_PROPS, FIELD_TAGS, ATTRIBUTE_VALUE_TYPES } from './markup-rules.js';
-import { _onChange } from './dom.js';
 import { report, setNextBinding, recordObservation, _thrownMessage } from './diagnostics.js';
 import { VNode, isVNode, vnodeRenderer, vnodeRows, vnodeProp, vnodeRefuses, SVG_TAG } from './vnode-renderer.js';
-import { adoptVNodeKinds, adoptVNodeRows, fieldCarry } from './vnode-adoption.js';
-// The vnode renderer slot (vnode-renderer.js), for a renderer of another
-// package's elements in a program that has none of what-core's: what-react's
-// mixed mode places its elements, and keeps a hole's keyed rows, through it.
-// Installed through vnode-adoption.js, as h.js installs what-core's, so where
-// a build serves that module's stand-in, hydration adopts the vnodes it
-// renders too.
-export { installVNodeRuntime as _installVNodeRuntime } from './vnode-adoption.js';
+import { optionsChanged, _installOptionsChanged, rowEntry, rowExit, _installRowEntry, _setAfterWalk } from './hydration-hooks.js';
 export { _installForeignRows } from './vnode-renderer.js';
-// Compiler output, once at module scope in a module whose JSX can build a form
-// field: what the user changed before hydration goes to the fields built
-// before the walk reached them (placeBuilt, vnode-adoption.js).
-export { installFieldCarry as _$carryFields } from './vnode-adoption.js';
+export { _isDomNode, _installOptionsChanged, optionsChanged as _$childrenChanged, _installRowEntry };
 import { _assignHydrationOwnerPath, _hydrationRoot, _ownerCounter, _installSeeding, _swapArrived, _caughtError } from './hydration-data.js';
 import { DIGEST_LENGTH, _rowKeyDigest, _rowKeysInOrder } from './row-key-digests.js';
 export { _rowKeyDigest, _rowKeysInOrder, _rowKeySalt } from './row-key-digests.js';
@@ -1026,7 +1015,7 @@ function hotKeep(holder, key, render) {
   entry.nodes = createRoot(() => {
     entry.root = getOwner();
     onCleanup(() => { if (holder.kept === entry) holder.kept = null; });
-    return isHydrating() ? adoptKept(render()) : hotHeld(valuesToNodes(render(), null, [], false));
+    return cur !== null && cur.h ? adoptKept(render()) : hotHeld(valuesToNodes(render(), null, [], false));
   });
   holder.kept = entry;
   return entry.nodes;
@@ -1442,18 +1431,8 @@ export function svgTemplate(html) {
 // value of carries that copy's code (`_$select`, dom.js _setSelectValue): the
 // options under it, or under one of its groups, changed, so it writes its
 // value again. `text` 1: the text of `parent` was written.
-/** @type {(parent: any, text?: 1) => void} */
-let optionsChanged = (parent) => {
-  if (!parent._$select) parent = parent.parentNode;
-  parent?._$select?.(parent, parent._$value);
-};
-
-/** @internal */
-export function _installOptionsChanged(fn) {
-  optionsChanged = fn;
-}
-// The same, called by keyed rows of another package (what-react's mixed.js).
-export { optionsChanged as _$childrenChanged };
+// optionsChanged, _installOptionsChanged and _$childrenChanged live in
+// hydration-hooks.js and are re-exported at the top of this module.
 
 export function insert(parent, child, marker, devName) {
   const type = typeof child;
@@ -1763,12 +1742,7 @@ function fieldGone() {
   return true;
 }
 
-/** @internal Whether `value` is a DOM node (or looks like one: a node of another realm). */
-export function _isDomNode(value) {
-  if (!value || typeof value !== 'object') return false;
-  if (typeof Node !== 'undefined' && value instanceof Node) return true;
-  return typeof value.nodeType === 'number' && typeof value.nodeName === 'string';
-}
+// _isDomNode lives in dom-helpers.js and is re-exported at the top of this module.
 
 // Check if parent is an SVG element. Cached typeof check avoids repeated lookups.
 const _hasSVGElement = typeof SVGElement !== 'undefined';
@@ -3489,7 +3463,7 @@ function handSetValue(el, value, bound) {
 }
 
 export { handSpread as spread, handSetProp as setProp, handSetValue as setValue, spread as _$spread, setProp as _$setProp, setValue as _$setValue };
-export { _installSelects as _$selects } from './dom.js';
+export { _installSelects as _$selects } from './dom-helpers.js';
 
 // What spread() hands a value or checked that follows state (a live prop, an
 // accessor) to, once a spread on a field exists: the binding an attribute of
@@ -3934,15 +3908,16 @@ export function isHydrating() {
 
 /**
  * @internal Run `fn` when the hydration walking now is done; false when none
- * is. A client build inside the walk waits for it too: what it builds may
- * take a claimed node's place (placeBuilt), whose user changes are shown
- * once the walk is done.
+ * is.
  */
 export function _afterWalk(fn) {
   if (cur === null || session === null) return false;
   session.after.push(fn);
   return true;
 }
+
+/** @type {((kind: number, a: any, b?: any) => any) | null} */
+let adoptionHook = null;
 
 /**
  * @internal While hydrating: the nodes the server bracketed at the cursor
@@ -3967,9 +3942,7 @@ export function _claimRegion() {
   if (open === null) return null;
   const close = closeOf(open, open.data === ARRAY_OPEN ? ARRAY_CLOSE : REGION_CLOSE);
   if (close === null || close === c.e) return null;
-  c.n = close.nextSibling;
-  c.o = 0;
-  c.x = false;
+  cursorAt(c, close.nextSibling);
   return [open, close];
 }
 
@@ -3999,7 +3972,10 @@ export function _takeOwnerStep() {
  * hydrates in the bracket the server wrote for it, after what-core's own walk
  * is done. Returns what `fn` returned.
  */
-export function _hydrateRange(open, close, fn, onError) {
+export function __hydrateRange(open, close, fn, onError, adoption) {
+  adoptionHook = adoption;
+  _setAfterWalk(_afterWalk);
+  _installSeeding(isHydrating);
   const parent = close.parentNode;
   const saved = { cur, depth: outer.length, session, pendingKey };
   const walk = (session = newSession(parent, onError || null, _hydrationRoot(parent)));
@@ -4077,7 +4053,9 @@ function clientBuild(fn, a, b, c) {
  * root disposes that root first. `options.onHydrationError(info)` is called
  * for every mismatch, in production too.
  */
-export function hydrate(tree, container, options) {
+export function _hydrate(tree, container, options, adoption) {
+  adoptionHook = adoption;
+  _setAfterWalk(_afterWalk);
   container = _mountTarget(container, 'hydrate');
   return createRoot((dispose) => {
     const unmount = _trackRoot(container, dispose);
@@ -4088,7 +4066,7 @@ export function hydrate(tree, container, options) {
     // `for` and `aria-labelledby` keep pointing at the ids the server wrote.
     __resetIdCounter();
     // Async values made during the walk start from the server's values.
-    _installSeeding();
+    _installSeeding(isHydrating);
     // Effects a write during the walk would re-run wait for its end, when
     // nothing claims any more.
     batch(() => {
@@ -4141,13 +4119,8 @@ function isMarker(node, data) {
 function next(c) {
   if (c.x) dropDiffering(c, '');
   if (c.o > 0) return c.n;
-  let n = c.n;
-  while (n !== null && n !== c.e) {
-    const type = n.nodeType;
-    if (type === 8 ? !transparent(n.data) : type !== 3 || n.data !== '') return n;
-    c.n = n = n.nextSibling;
-  }
-  return null;
+  const n = (c.n = past(c));
+  return n === c.e ? null : n;
 }
 
 // Where a keyed row starts: past empty text, the list's keys and the array
@@ -4156,18 +4129,14 @@ function next(c) {
 // when its output is a reactive child. Server text a value before it may have
 // rendered (x) stays for the row's first claim to read.
 function rowStart(c) {
-  if (c.o > 0 || c.x) return;
-  let n = c.n;
-  while (n !== null && n !== c.e
-    && (n.nodeType === 8 ? n.data !== REGION_OPEN && transparent(n.data) : n.nodeType === 3 && n.data === '')) n = n.nextSibling;
-  c.n = n;
+  if (c.o === 0 && !c.x) c.n = past(c, true);
 }
 
 // Where next() would stand, without moving the cursor.
-function past(c) {
+function past(c, keepRegion) {
   let n = c.n;
   while (n !== null && n !== c.e
-    && ((n.nodeType === 8 && transparent(n.data)) || (n.nodeType === 3 && n.data === ''))) n = n.nextSibling;
+    && (n.nodeType === 8 ? (!keepRegion || n.data !== REGION_OPEN) && transparent(n.data) : n.nodeType === 3 && n.data === '')) n = n.nextSibling;
   return n;
 }
 
@@ -4344,7 +4313,7 @@ function mismatch(kind, expected, found, at, recovery = 'client-render') {
   const info = {
     kind,
     component: owner ? owner.Component.displayName || owner.Component.name || 'Anonymous' : 'root',
-    ownerPath: owner && owner._ownerPath !== undefined ? owner._ownerPath : null,
+    ownerPath: owner?._ownerPath ?? null,
     path: domPath(at),
     expected,
     found,
@@ -4604,7 +4573,7 @@ function checkEach(list) {
       const info = {
         kind: 'attribute',
         component,
-        ownerPath: owner && owner._ownerPath !== undefined ? owner._ownerPath : null,
+        ownerPath: owner?._ownerPath ?? null,
         path: domPath(el),
         attribute: name,
         expected: now === null ? `no ${name}` : `${name}="${short(now)}"`,
@@ -4819,16 +4788,7 @@ function takesSlot(value) {
 // _leaveRow), for the keys of server actions' useActionState: installed by
 // the first server action an app defines (what-server action()), so an app
 // with none carries no row tracking.
-/** @type {any} */
-let rowEntry = null;
-/** @type {any} */
-let rowExit = null;
-
-/** @internal What-core's keyed rows, for hydration to enter (hydration-data.js _installRowKeys). */
-export function _installRowEntry(enter, exit) {
-  rowEntry = enter;
-  rowExit = exit;
-}
+// rowEntry, rowExit and _installRowEntry live in hydration-hooks.js.
 
 // `fn(a, ...)` as the keyed row `key` of `list`, in the component adopting it.
 function adoptRow(list, key, fn, a, b, c, d, e, f) {
@@ -4871,7 +4831,7 @@ function placeBuilt(c, value) {
       if (s !== null && s.nodeType === 1 && s.localName === b.localName) {
         if (report) mismatch('prebuilt', describe(b), describe(s), s);
         report = false;
-        fieldCarry?.(s, b);
+        adoptionHook?.(2, s, b);
         c.n = s.nextSibling;
         s.remove();
       } else {
@@ -4994,7 +4954,7 @@ function notHydratable() {
 function adoptVNode(vnode) {
   if (typeof vnode.key === 'function') adoptRegion(_signalKeyed(vnode));
   else if (typeof vnode.tag === 'function') adoptComponent(...componentArgs(vnode), undefined, vnode._loc);
-  else adoptVNodeKinds(vnode);
+  else /** @type {any} */ (adoptionHook)(0, vnode);
 }
 
 /** @internal An h() element, boundary or portal vnode, adopted at the cursor (adoptVNode). */
@@ -5289,7 +5249,7 @@ function adoptRegion(fn, devName) {
         if (close !== null && (rows = vnodeRows?.adopt?.(value, scope, start, close) ?? null) !== null) w.n = close;
         else if (vnodeRows !== null && (isVNode(value) ? value.key != null : keyedVNodes(value) && value.length > 0)) {
           const open = nextOwn(w);
-          rows = adoptVNodeRows(Array.isArray(value) ? value : [value], scope);
+          rows = /** @type {any} */ (adoptionHook)(1, Array.isArray(value) ? value : [value], scope);
           if (isMarker(open, ARRAY_OPEN)) current = open;
         } else if (close === null && (value == null || value === false || value === '') && nextOwn(w) !== null && w.n.nodeType === 3) {
           // Without markers, text where an empty region stands is either the
@@ -6242,9 +6202,7 @@ function pushCursor(p, n, e, h, t) {
     return;
   }
   c.p = p;
-  c.n = n;
-  c.o = 0;
-  c.x = false;
+  cursorAt(c, n);
   c.e = e;
   c.h = h;
   c.t = t;

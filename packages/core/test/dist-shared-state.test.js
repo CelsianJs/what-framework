@@ -116,7 +116,7 @@ describe('dist: module state is shared across entries', { skip: NEEDS_DIST }, ()
       logLevel: 'silent',
     });
     const framework = Object.keys(result.metafile.inputs).filter((input) => input.includes('packages/'));
-    assert.deepEqual(framework.filter((input) => !/packages\/(core|router|server)\/dist\/.+\.js$/.test(input) || input.endsWith('.min.js')), [], 'resolved outside the bundler tier');
+    assert.deepEqual(framework.filter((input) => !/packages\/(core|router|server|devtools|react-compat)\/dist\/.+\.js$/.test(input) || input.endsWith('.min.js')), [], 'resolved outside the bundler tier');
     assertShared(JSON.parse(execFileSync(process.execPath, [outfile], { encoding: 'utf8' }).trim().split('\n').pop()));
   });
 });

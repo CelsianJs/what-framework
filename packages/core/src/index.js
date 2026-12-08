@@ -23,7 +23,7 @@ export { live } from './live.js';
 // Rendering. h is also a compiler target: compiled JSX imports it from here.
 export { h, Fragment, html } from './h.js';
 export { mount } from './dom.js';
-export { hydrate } from './render-dom.js';
+export { hydrate } from './hydrate.js';
 export { applyStreamedBoundaries } from './hydration-data.js';
 
 // Hooks

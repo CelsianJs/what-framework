@@ -1,14 +1,10 @@
-// Capture a cleanup’s live values from the effect run that returned it.
+// Live values captured in effect cleanups and cleanup diagnostics.
 
 import { t } from './types.js';
 import { helper } from './generated-names.js';
-import { importedFrom } from './common.js';
+import { isComponentFunction, notWritten, propertyName, importedWhatName, componentName } from './what-imports.js';
+import { stateAccessors, propReader, recordBuildDiagnostic, warnedReadOnce } from './live-analysis.js';
 import { isRowFunction } from './component-analysis.js';
-import {
-  warnedReadOnce, propReader, recordBuildDiagnostic, isComponentFunction, componentName,
-  propertyName,
-} from './live-props.js';
-import { stateAccessors } from './live-state.js';
 
 // --- What a useEffect cleanup reads ---
 // `useEffect(() => { join(roomId); return () => leave(roomId); })`: React's
@@ -28,7 +24,7 @@ import { stateAccessors } from './live-state.js';
 // when it runs (docs/GOTCHAS.md, section 27).
 
 /** Keep the props and the state a useEffect cleanup of the component `fnPath` reads, as its run saw them. */
-export function keepCleanupValues(fnPath, state) {
+function keepCleanupValues(fnPath, state) {
   if (state.ssr || state.frameworkFile || !isComponentFunction(fnPath) || isRowFunction(fnPath, state) || !t.isBlockStatement(fnPath.node.body)) return;
   const param = fnPath.node.params[0];
   const props = t.isIdentifier(param) ? fnPath.scope.getBinding(param.name) ?? null : null;
@@ -67,14 +63,6 @@ function effectCallback(fnPath, arg) {
   if (binding.path.isFunctionDeclaration()) return binding.path.node.async ? null : binding.path;
   const init = binding.path.isVariableDeclarator() ? binding.path.get('init') : null;
   return init !== null && init.isFunction() && !init.node.async ? init : null;
-}
-
-// A member read that is not written through: not an assignment's target, an
-// update, a delete.
-function notWritten(path) {
-  const parent = path.parentPath;
-  if ((parent.isAssignmentExpression() && path.key === 'left') || parent.isUpdateExpression() || parent.isUnaryExpression({ operator: 'delete' })) return false;
-  return !((parent.isForInStatement() || parent.isForOfStatement()) && path.key === 'left');
 }
 
 function keepRunValues(callback, state, tracked, reads) {
@@ -126,23 +114,6 @@ function keepRunValues(callback, state, tracked, reads) {
   else body.replaceWith(t.blockStatement([declaration, t.returnStatement(body.node)]));
 }
 
-// A useEffect cleanup the component made once, outside the effect, and the
-// effect returns (`const stop = () => leave(roomId); useEffect(() => {
-// join(roomId); return stop; })`), still reads the values of when it runs.
-// Reported at build time in development (ERR_CLEANUP_READS_LIVE) when it
-// reads a prop or calls a state accessor that the run reads too, and the
-// effect can run again (no `[]` dependency array). Reads inside functions
-// written in either are not counted.
-
-function importedWhatName(fnPath, callee) {
-  if (!t.isIdentifier(callee)) return null;
-  const binding = fnPath.scope.getBinding(callee.name);
-  if (!binding || binding.kind !== 'module' || !t.isImportSpecifier(binding.path.node)) return null;
-  const imported = binding.path.node.imported;
-  const name = t.isIdentifier(imported) ? imported.name : imported.value;
-  return importedFrom(binding, t.isImportSpecifier, name) ? name : null;
-}
-
 // Every name `read` gives for a node of `node`, outside a function written in it.
 function readsIn(node, read) {
   const found = new Set();
@@ -158,7 +129,7 @@ function readsIn(node, read) {
   return found;
 }
 
-export function warnLiveCleanup(fnPath, state) {
+function warnLiveCleanup(fnPath, state) {
   if (process.env.NODE_ENV === 'production' || state.ssr || state.frameworkFile || !isComponentFunction(fnPath) || isRowFunction(fnPath, state)) return;
   if (!t.isBlockStatement(fnPath.node.body)) return;
   const props = propReader(fnPath);
@@ -205,17 +176,4 @@ function componentFunction(fnPath, name) {
   return t.isFunction(init) ? init : null;
 }
 
-function warnStateOnce(fnPath, state, node, read, why, fix) {
-  const fileName = state.filename || state.file?.opts?.filename || '<unknown>';
-  const at = `${fileName}${node.loc ? `:${node.loc.start.line}:${node.loc.start.column + 1}` : ''}`;
-  recordBuildDiagnostic(state, 'ERR_STATE_READ_ONCE', { name: read, component: componentName(fnPath), reason: why }, node);
-  if (warnedReadOnce.has(`${at}::${read}`)) return;
-  warnedReadOnce.add(`${at}::${read}`);
-  console.warn(
-    `[what-compiler] ERR_STATE_READ_ONCE: \`${read}\`, state of <${componentName(fnPath)}> at ${at}, is read once, when the component runs, ` +
-    `because ${why}; the component runs once, so it does not follow the state as a React render would. ` +
-    `Fix: ${fix}. Run what_fix({ error: 'ERR_STATE_READ_ONCE' }) for the worked example.`
-  );
-}
-
-export { notWritten, importedWhatName, warnStateOnce };
+export { keepCleanupValues, warnLiveCleanup };

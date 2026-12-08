@@ -20,7 +20,7 @@
 // cookie has to be set on one, that response is sent `private, no-store`.
 
 import { matchRoute, parseQuery } from 'what-router/match';
-import { renderDocument, renderDocumentStream } from '../index.js';
+import { renderDocument, renderDocumentStream } from '../render.js';
 import { UNPARSABLE_BODY, bodyLimitOf, createActionHandler, createFormPostHandler, parseRequestBody, readFetchBodyCapped, readFormBody, tooLargeResponse } from '../action-handler.js';
 import { setRevalidationHandler } from '../revalidation-registry.js';
 import { _baseOf, generateCsrfToken } from '../actions.js';

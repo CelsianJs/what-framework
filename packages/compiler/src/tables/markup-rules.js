@@ -255,7 +255,10 @@ export function isNamespaceNeutralText(text) {
 const NEEDS_ESCAPE = /[&<>"']/;
 
 export function escapeHtml(str) {
-  if (!NEEDS_ESCAPE.test(str)) return str;
+  return NEEDS_ESCAPE.test(str) ? escapeCharacters(str) : str;
+}
+
+function escapeCharacters(str) {
   const first = str.search(NEEDS_ESCAPE);
   let out = '';
   let last = 0;

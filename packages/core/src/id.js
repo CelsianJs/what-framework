@@ -1,4 +1,4 @@
-import { getServerContext } from './server-context.js';
+import { getServerContext } from './server-state.js';
 
 // --- ID Generator ---
 // Generate unique IDs for ARIA attributes

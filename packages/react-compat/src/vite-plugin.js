@@ -472,17 +472,10 @@ export function reactCompat(options = {}) {
         exactAlias('react-reconciler/constants', 'what-react/reconciler/constants'),
         exactAlias('react-reconciler/constants.js', 'what-react/reconciler/constants'),
         exactAlias('react-reconciler', 'what-react/reconciler'),
-        // Vite installs the selected hydration tier in its compiled modules.
-        // In translate mode, with how React code renders a translated
-        // component installed (mixed-translate.js). Routing through package
-        // exports guarantees these resolve in the exact same src/dist tier as
-        // `what-react`.
-        ...(mixedOn ? [exactAlias('what-react/mixed', options.translate ? 'what-react/internal/mixed-translate' : 'what-react/internal/mixed')] : []),
-        // What translate mode's components call (mixed-plugin.js, translate.js).
-        ...(mixedOn ? [exactAlias('what-react/translated', 'what-react/internal/translated')] : []),
         // use-sync-external-store shims (needed by react-redux, zustand
-        // internals). with-selector is resolved in resolveId so it matches
-        // what-react's active tier (dist/*.min.js, dist/*.js, or src/*.js).
+        // internals). what-react/mixed, what-react/translated, and
+        // with-selector are resolved in resolveId beside what-react's active
+        // tier (dist/*.min.js, dist/*.js, or src/*.js).
         exactAlias('use-sync-external-store/shim/index.js', 'what-react'),
         exactAlias('use-sync-external-store/shim', 'what-react'),
       ];
@@ -550,18 +543,25 @@ export function reactCompat(options = {}) {
     async resolveId(id, importer, opts) {
       // Fast Refresh's runtime, beside the what-react the app uses.
       if (id === REFRESH_RUNTIME) return path.join(compatDir, 'src', 'refresh.js');
-      // use-sync-external-store/with-selector shim: resolve beside whatever
-      // tier `what-react` resolves to (dist/*.min.js, dist/*.js, or src/*.js)
-      // so both always share one module graph.
-      if (WITH_SELECTOR_SPECS.has(id)) {
+      // Internal sibling targets resolved beside whatever tier `what-react`
+      // resolves to (dist/*.min.js, dist/*.js, or src/*.js) so every import
+      // shares one module graph.
+      const siblingStem = WITH_SELECTOR_SPECS.has(id)
+        ? 'use-sync-external-store-with-selector'
+        : mixedOn && id === 'what-react/mixed'
+          ? (options.translate ? 'mixed-translate' : 'mixed')
+          : mixedOn && id === 'what-react/translated'
+            ? 'translated'
+            : null;
+      if (siblingStem !== null) {
         const resolved = await this.resolve('what-react', importer, { ...opts, skipSelf: true });
         if (resolved && !resolved.external) {
           const target = resolved.id.split('?')[0];
           const suffix = target.endsWith('.min.js') ? '.min.js' : '.js';
-          const candidate = path.join(path.dirname(target), `use-sync-external-store-with-selector${suffix}`);
+          const candidate = path.join(path.dirname(target), `${siblingStem}${suffix}`);
           if (fs.existsSync(candidate)) return candidate;
         }
-        return path.join(compatDir, 'src', 'use-sync-external-store-with-selector.js');
+        return path.join(compatDir, 'src', `${siblingStem}.js`);
       }
       // A client build has no use for an island's server render: mixed.js
       // reaches server.js only where what-core renders on the server, so a

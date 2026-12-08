@@ -42,7 +42,9 @@ import { resourceKey, resourceProps, acquireResource } from './host-resources.js
 import { untrack, effect, runWithOwner, getOwner, mount as whatMount, onCleanup as whatOnCleanup } from 'what-core';
 import { isVNode, _contextOf, isHydrating, _claimRegion, _afterWalk, _devHoldsState, __DEV__ } from 'what-core/internal';
 import { _$outside, _$componentVNode } from 'what-core/render';
-import { registerEventHost, forgetHost, registerPortal, unregisterPortal, setEvent, listenForChange, listenForSubmit } from './events.js';
+import { registerEventHost, forgetHost, registerPortal, unregisterPortal, setEvent, listenForChange, listenForSubmit, _setFieldRestorer, formActionRunner, _setFormActionRunner, changeEventFor, trackField, writeField, radioGroup, isReactChange } from './events.js';
+
+export { formActionRunner, _setFormActionRunner, changeEventFor, trackField, isReactChange };
 import { _hostInstance, _effectError } from './host.js';
 import { SVG_ATTR_MAP } from './svg-attrs.js';
 
@@ -3302,152 +3304,11 @@ function setStyle(el, value, oldValue) {
 }
 
 // React's onChange fires per keystroke — native 'input' for text-like controls.
-export function changeEventFor(el) {
-  const tag = el.tagName;
-  if (tag === 'SELECT') return 'change';
-  if (tag === 'TEXTAREA') return 'input';
-  if (tag === 'INPUT') {
-    const t = el.type;
-    if (t === 'checkbox' || t === 'radio') return 'click';
-    if (t === 'file') return 'change';
-    return 'input';
-  }
-  return 'change';
-}
-
-function isCheckable(el) {
-  return el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio');
-}
-
-// ---- What a field showed last ----
-// React fires onChange when a field's value is not the one it last saw: an
-// `input` event that changed nothing fires none, and the `change` a text
-// field sends when it loses focus fires none after the `input` that reported
-// the edit. Each input and textarea therefore carries the value last seen
-// (`_compatSeen`: its `value`, or `checked` for a checkbox or radio), read at
-// mount and at each change event. React tracks the same way.
-//
-// A write through the element's own `value`/`checked` property (a script's
-// `input.value = 'x'`) is noticed: the property is shadowed on the element.
-// React counts such a write as seen, so an event that follows it fires no
-// onChange there (tests reach for the prototype's setter to get around it);
-// here the next event counts as a change, since the script changed the
-// field. what-react's own writes go to the prototype's setter (writeField).
-
-/** @type {WeakMap<object, Record<string, { field: string, set: Function, own: PropertyDescriptor } | null>>} */
-const fieldAccessors = new WeakMap();
-
-function accessorFor(el, field) {
-  const proto = Object.getPrototypeOf(el);
-  let byField = fieldAccessors.get(proto);
-  if (byField === undefined) fieldAccessors.set(proto, byField = {});
-  let accessor = byField[field];
-  if (accessor === undefined) {
-    const native = Object.getOwnPropertyDescriptor(proto, field);
-    if (native === undefined || typeof native.get !== 'function' || typeof native.set !== 'function') accessor = null;
-    else {
-      const { get, set } = native;
-      accessor = {
-        field,
-        set,
-        own: {
-          configurable: true,
-          enumerable: native.enumerable,
-          /** @this {any} */
-          get() { return get.call(this); },
-          /** @this {any} */
-          set(value) {
-            this._compatSeen = '' + value;
-            this._compatWritten = true;
-            set.call(this, value);
-          },
-        },
-      };
-    }
-    byField[field] = accessor;
-  }
-  return accessor;
-}
-
-let resetsListened = false;
-
-// Called once for an input or a textarea, when it has mounted with its props.
-// It marks the field as one what-react rendered (isReactChange).
-export function trackField(el) {
-  el._compatField = true;
-  const field = isCheckable(el) ? 'checked' : 'value';
-  // Shadowed already (by a library, or by React in a page that has both).
-  if (Object.hasOwn(el, field)) return;
-  const accessor = accessorFor(el, field);
-  if (accessor === null) return;
-  el._compatSeen = '' + el[field];
-  el._compatWritten = false;
-  el._compatTrack = accessor;
-  Object.defineProperty(el, field, accessor.own);
-  if (!resetsListened && typeof document !== 'undefined') {
-    resetsListened = true;
-    // form.reset() changes its fields without a write or an event.
-    document.addEventListener('reset', (e) => {
-      const fields = e.target && /** @type {any} */ (e.target).elements;
-      if (fields == null) return;
-      for (let i = 0; i < fields.length; i++) if (fields[i]._compatTrack !== undefined) fields[i]._compatWritten = true;
-    }, true);
-  }
-}
-
-// Write a field's `value` or `checked` as what-react's own write: seen, and
-// not a script's.
-function writeField(el, field, value) {
-  const accessor = el._compatTrack;
-  if (accessor !== undefined && accessor.field === field) {
-    el._compatSeen = '' + value;
-    accessor.set.call(el, value);
-  } else {
-    el[field] = value;
-  }
-}
-
-function fieldChanged(el, checkable) {
-  if (el._compatTrack === undefined) return true;
-  const now = checkable ? (el.checked ? 'true' : 'false') : el.value;
-  if (el._compatWritten === true) el._compatWritten = false;
-  else if (now === el._compatSeen) return false;
-  el._compatSeen = now;
-  // The browser unchecked the rest of its group without a write or an event.
-  if (checkable && el.type === 'radio' && el.checked) {
-    const group = radioGroup(el);
-    for (let i = 0; i < group.length; i++) {
-      if (group[i] !== el && group[i]._compatTrack !== undefined) group[i]._compatSeen = group[i].checked ? 'true' : 'false';
-    }
-  }
-  return true;
-}
-
-// The radio buttons that share `el`'s name and form (el included).
-function radioGroup(el) {
-  const name = el.name;
-  if (!name) return [el];
-  let root = el;
-  while (root.parentNode) root = root.parentNode;
-  if (typeof root.querySelectorAll !== 'function') return [el];
-  const group = [];
-  const radios = root.querySelectorAll('input[type="radio"]');
-  for (let i = 0; i < radios.length; i++) {
-    if (radios[i].name === name && radios[i].form === el.form) group.push(radios[i]);
-  }
-  return group;
-}
-
 // A controlled field is restored after its handlers and their updates run.
 export const restoring = [];
 let restoreQueued = false;
 
-/** @type {((form: any, action: Function, data: FormData) => void) | null} */
-export let formActionRunner = null;
-
-export function _setFormActionRunner(runner) {
-  formActionRunner = runner;
-}
+_setFieldRestorer(restoreFields);
 
 export function controlField(el) {
   if (el._compatControlled === true) return;
@@ -3468,21 +3329,8 @@ export function _inert(el) {
   el._compatAction = null;
 }
 
-export function isReactChange(native, ownTarget) {
-  const target = native.target;
-  if (target == null || target.nodeType !== 1) return false;
-  const tag = target.tagName;
-  const type = native.type;
-  if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') && (!ownTarget || target._compatField !== true)) return false;
-  if (tag === 'INPUT' || tag === 'TEXTAREA') {
-    if (target.type === 'file') return type === 'change';
-    if (isCheckable(target)) return type === 'click' && fieldChanged(target, true);
-    return (type === 'input' || type === 'change') && fieldChanged(target, false);
-  }
-  return type === 'change';
-}
-
-export function restoreFields() {
+export function restoreFields(field) {
+  if (field !== undefined) restoring.push(field);
   if (restoring.length === 0) return;
   // Not in the middle of a render or a commit (a field event an effect
   // dispatched): once it is done.

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 // the publisher's, does not have.
 export const CORRECTNESS_GATES = [
   'hygiene:publish', 'build', 'test', 'test:gc', 'hygiene:publish', 'hygiene:types',
-  'check:error-codes', 'check:error-docs', 'check:import-docs', 'check:node-floor', 'check:secrets', 'check:audit',
+  'check:error-codes', 'check:error-docs', 'check:import-docs', 'check:node-floor', 'check:cycles', 'check:secrets', 'check:audit',
   'typecheck', 'typecheck:src', 'lint',
   'check:size', 'test:prod', 'test:prod:runtime', 'smoke:scaffold', 'smoke:apps',
 ];

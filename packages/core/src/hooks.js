@@ -3,12 +3,13 @@
 // Components run ONCE. Hooks return signal accessors (functions) so the
 // fine-grained runtime handles reactive updates automatically via effects.
 
-import { signal, computed, effect, untrack, getOwner, onCleanup as onOwnerCleanup, _userEffect, _currentComponent, _contextOf, _devAsyncWork, _devCallSite, _devStackLoc, _asyncComputed, _asyncStatus, _asyncError, _refresh, _setAsyncValue, _installSeedOps, __DEV__ } from './reactive.js';
-import { getServerContext, isServerRender } from './server-context.js';
+import { signal, computed, effect, untrack, getOwner, onCleanup as onOwnerCleanup, _userEffect, _currentComponent, _devAsyncWork, _devCallSite, _devStackLoc, _asyncComputed, _asyncStatus, _asyncError, _refresh, _setAsyncValue, _installSeedOps, __DEV__ } from './reactive.js';
+import { getServerContext, isServerRender } from './server-state.js';
 import { getLoaderData as _getLoaderData, getResource as _getResource, getResourceError as _getResourceError, _seedFor, _errorFromRecord } from './hydration-data.js';
 import { computed as asyncComputed } from './async.js';
+import { useContext } from './context.js';
 import { _enableSuspense } from './render-dom.js';
-import { _isLiveProp } from './dom.js';
+import { _isLiveProp } from './dom-helpers.js';
 import { report, _thrownMessage } from './diagnostics.js';
 
 // --- useLoaderData ---
@@ -264,28 +265,7 @@ export function useRef(initial) {
 }
 
 // --- useContext ---
-// Read from the nearest Provider above the current owner, or the default
-// value. Providers keep their values on their component's owner, and the walk
-// goes up the owner tree, so context resolves the same way in a component
-// body, in an effect or region that re-runs long after it, and in a list row.
-// A stored signal is read, so the reader subscribes to it.
-
-export function useContext(context) {
-  const map = _contextOf(context);
-  if (map !== null) {
-    const val = map.get(context);
-    return (val && val._signal) ? val() : val;
-  }
-  if (__DEV__) {
-    if (!_currentComponent()) {
-      report('ERR_HOOK_OUTSIDE_COMPONENT', { data: { hookName: 'useContext', context: context?.displayName || 'Context' } });
-    } else if (!context._hasDefault) {
-      // createContext() with no argument means the value must come from a provider.
-      report('ERR_CONTEXT_NOT_PROVIDED', { data: { context: context.displayName || 'Context' } });
-    }
-  }
-  return context._defaultValue;
-}
+export { useContext };
 
 // --- createContext ---
 // Tree-scoped context: a provider sets the value for its subtree only.

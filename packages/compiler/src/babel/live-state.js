@@ -1,16 +1,11 @@
-// Track local state and report values a component reads once.
+// Live local let memoization, state read-once, and hook snapshot diagnostics.
 
 import { containsJsxInBody } from '../tables/syntax.js';
 import { t } from './types.js';
 import { helper } from './generated-names.js';
-import { importedFrom } from './common.js';
-import { componentWithoutJsx, isRowFunction } from './component-analysis.js';
-import {
-  propReadIn, shownValue, seedsOnce, warnReadOnce, isComponentFunction,
-  propertyName,
-} from './live-props.js';
-import { componentOutput, liveReader, returnReader, unwrapExpr, holdsReturn, returnTests } from './live-returns.js';
-import { importedWhatName, warnStateOnce } from './live-cleanups.js';
+import { isComponentFunction, propertyName, importedWhatName } from './what-imports.js';
+import { liveReader, propReadIn, holdsReturn, shownValue, warnReadOnce, warnStateOnce, seedsOnce, returnReader, returnTests, stateAccessors, isStateSource, hookNames, STATE_SOURCES } from './live-analysis.js';
+import { isRowFunction, componentOutput, componentWithoutJsx } from './component-analysis.js';
 
 // --- A `let` the body computes from a prop or from state ---
 // `let cls = 'btn'; if (primary) cls += ' primary'; return <button class={cls} />`
@@ -33,7 +28,7 @@ import { importedWhatName, warnStateOnce } from './live-cleanups.js';
 // development reports ERR_PROP_READ_ONCE or ERR_STATE_READ_ONCE.
 
 /** Make each `let` the component `fnPath` computes from a live value a memo of its statements (see above). */
-export function memoLiveLets(fnPath, state) {
+function memoLiveLets(fnPath, state) {
   if (state.frameworkFile || fnPath.node.async || fnPath.node.generator || !isComponentFunction(fnPath) || isRowFunction(fnPath, state)) return;
   const body = fnPath.node.body;
   if (componentOutput(fnPath, state) === null || !t.isBlockStatement(body)) return;
@@ -154,131 +149,6 @@ function movableLet(fnPath, stmts, at, writers, binding) {
   return true;
 }
 
-// What the statements of a body return, outside the functions written in them.
-function returnedValues(body) {
-  const out = [];
-  const visit = (n) => {
-    if (!n || typeof n !== 'object') return;
-    if (Array.isArray(n)) { n.forEach(visit); return; }
-    if (typeof n.type !== 'string' || t.isFunction(n)) return;
-    if (t.isReturnStatement(n)) { if (n.argument) out.push(n.argument); return; }
-    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
-  };
-  visit(body.body);
-  return out;
-}
-
-// Whether `node` calls a hook (`useX()`), a What primitive or builds JSX,
-// outside the functions written in it: work a memo must not repeat. With
-// `context`, What's useContext does not count: it reads the provider's
-// signal, which a memo may read again.
-function callsHookOrWhat(fnPath, node, context = false) {
-  let found = false;
-  const visit = (n) => {
-    if (found || !n || typeof n !== 'object') return;
-    if (Array.isArray(n)) { n.forEach(visit); return; }
-    if (typeof n.type !== 'string' || t.isFunction(n)) return;
-    if (context && t.isCallExpression(n) && importedWhatName(fnPath, n.callee) === 'useContext') { visit(n.arguments); return; }
-    if (t.isJSXElement(n) || t.isJSXFragment(n) || (t.isCallExpression(n) && seedsOnce(fnPath, n))) { found = true; return; }
-    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
-  };
-  visit(node);
-  return found;
-}
-
-// What's hooks whose result the component does not read as live state: a
-// ref, a callback, an id, an effect, and the route's, as a page's `params`
-// and `route` props are not (UNREPORTED_PROPS: a page is built again for
-// other params; what-router reports a query read once itself). Its state
-// hooks are STATE_SOURCES, and a useContext value is memoBranchValues'.
-const UNLIVE_HOOKS = new Set(['useRef', 'useCallback', 'useId', 'useEffect', 'useContext', 'useParams', 'useSearch', 'useRoute', 'useNavigate']);
-
-// The hook the expression calls, `useAuth(…)` (a name that starts with `use`
-// and a capital, as React's rules of hooks name one): its name, What's when
-// What exports it, whether What's it is, and whether the app's own it is
-// (declared in the module, or imported from a relative path). Null for any
-// other expression.
-function hookCall(fnPath, init) {
-  const call = unwrapExpr(init);
-  if (!t.isCallExpression(call) || !t.isIdentifier(call.callee) || !/^use[A-Z0-9]/.test(call.callee.name)) return null;
-  const what = importedWhatName(fnPath, call.callee);
-  const binding = fnPath.scope.getBinding(call.callee.name);
-  const own = binding !== undefined && (binding.kind !== 'module' || (t.isImportDeclaration(binding.path.parent) && binding.path.parent.source.value.startsWith('.')));
-  return { name: what ?? call.callee.name, local: call.callee.name, what: what !== null, own };
-}
-
-// The names of the component's body that hold what a hook returned
-// (`const auth = useAuth()`, `const { user } = useAuth()`, `const [on] =
-// useToggle()`), What's state hooks and the stateless ones left out:
-// `results` hold what it returned as it is (`auth`, `isMobile`), `parts` the
-// names destructured from it, each with the hook it came from, and `own`
-// tells a hook of the app's.
-function hookNames(fnPath) {
-  /** @type {Map<string, { hook: string, local: string, own: boolean, keys: string[] }>} */
-  const results = new Map();
-  /** @type {Map<string, { hook: string, local: string, own: boolean, keys: string[] }>} */
-  const parts = new Map();
-  for (const stmt of t.isBlockStatement(fnPath.node.body) ? fnPath.node.body.body : []) {
-    if (!t.isVariableDeclaration(stmt, { kind: 'const' })) continue;
-    for (const decl of stmt.declarations) {
-      const hook = hookCall(fnPath, decl.init);
-      if (hook === null || (hook.what && (UNLIVE_HOOKS.has(hook.name) || STATE_SOURCES.has(hook.name)))) continue;
-      const part = { hook: hook.name, local: hook.local, own: hook.own, keys: [] };
-      if (t.isIdentifier(decl.id)) results.set(decl.id.name, part);
-      else if (t.isObjectPattern(decl.id)) {
-        for (const p of decl.id.properties) {
-          if (!t.isObjectProperty(p) || !t.isIdentifier(p.value)) continue;
-          const key = propertyName(p.key, p.computed);
-          parts.set(p.value.name, { ...part, own: part.own && key !== null, keys: key === null ? [] : [key] });
-        }
-      } else if (t.isArrayPattern(decl.id)) {
-        for (const [i, e] of decl.id.elements.entries()) if (t.isIdentifier(e)) parts.set(e.name, { ...part, keys: [String(i)] });
-      }
-    }
-  }
-  return { results, parts };
-}
-
-// --- State a component reads once ---
-// A component runs once, so state it reads in its body, outside JSX and
-// outside a function, is read once: React re-renders and reads it again.
-// Two shapes do something else than they would in React, silently:
-// - its return decided by the state (`if (loading()) return <Spinner />`,
-//   `return open() ? <Dialog /> : null`) keeps the branch it took first;
-// - a value derived from it in the body and shown in JSX (`const valid =
-//   name().length > 0; … <button disabled={!valid}>`) keeps its first value.
-// Both are reported at build time in development as ERR_STATE_READ_ONCE.
-// State is what a What hook or primitive returns, declared in the body: the
-// accessor `const x = signal()`, or the first element of `const [x, setX] =
-// useState()`. A read inside a function written there (`untrack(() => x())`,
-// a handler) is not one.
-
-const STATE_SOURCES = new Set(['signal', 'computed', 'useState', 'useReducer', 'useSignal', 'useComputed', 'useMemo', 'useTransition', 'useOptimistic', 'useActionState', 'createResource']);
-
-function stateAccessors(fnPath) {
-  const names = new Set();
-  const body = fnPath.node.body;
-  if (!t.isBlockStatement(body)) return names;
-  for (const stmt of body.body) {
-    if (!t.isVariableDeclaration(stmt)) continue;
-    for (const decl of stmt.declarations) {
-      if (!isStateSource(fnPath, decl.init)) continue;
-      const id = t.isArrayPattern(decl.id) ? decl.id.elements[0] : decl.id;
-      if (t.isIdentifier(id)) names.add(id.name);
-    }
-  }
-  return names;
-}
-
-function isStateSource(fnPath, init) {
-  if (!t.isCallExpression(init) || !t.isIdentifier(init.callee)) return false;
-  const binding = fnPath.scope.getBinding(init.callee.name);
-  if (!binding || binding.kind !== 'module' || !t.isImportSpecifier(binding.path.node)) return false;
-  const imported = binding.path.node.imported;
-  const name = t.isIdentifier(imported) ? imported.name : imported.value;
-  return STATE_SOURCES.has(name) && importedFrom(binding, t.isImportSpecifier, name);
-}
-
 // The first state accessor `node` calls (`x()`), outside a function written in it.
 function stateReadIn(node, names) {
   return propReadIn(node, (n) => (t.isCallExpression(n) && n.arguments.length === 0 && t.isIdentifier(n.callee) && names.has(n.callee.name) ? `${n.callee.name}()` : null));
@@ -286,7 +156,7 @@ function stateReadIn(node, names) {
 
 // A return the lowering left is decided by any state the component reads
 // (returnReader: its own, a module's, a hook's result, a context's value).
-export function warnStateReadOnce(fnPath, state) {
+function warnStateReadOnce(fnPath, state) {
   if (process.env.NODE_ENV === 'production' || state.ssr || state.frameworkFile || !isComponentFunction(fnPath) || isRowFunction(fnPath, state)) return;
   const body = fnPath.node.body;
   if (!t.isBlockStatement(body) || !(containsJsxInBody(fnPath.node, t.VISITOR_KEYS) || componentWithoutJsx(fnPath, state) !== null)) return;
@@ -538,4 +408,4 @@ function warnStoreHookRead(fnPath, state) {
     `call the hook in the component and read the field from what it returns (\`const state = ${hook}();\`, then \`state.${found.property.name}\`), which follows the store`);
 }
 
-export { returnedValues, callsHookOrWhat, hookNames, stateAccessors, isStateSource, warnHookSnapshots };
+export { memoLiveLets, warnStateReadOnce, warnHookSnapshots };

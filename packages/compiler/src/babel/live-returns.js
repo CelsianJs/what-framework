@@ -1,20 +1,12 @@
-// Lower reactive return branches and carry live hook values into them.
+// Reactive return lowering, branch value memoization, and hook result markers.
 
-import { containsJsxInBody } from '../tables/syntax.js';
 import { t } from './types.js';
-import { uniqueName, helper } from './generated-names.js';
+import { helper, uniqueName } from './generated-names.js';
 import { propKey } from './markup.js';
-import { isWhatModuleSource } from './common.js';
-import {
-  firstKey, propReadIn, UNREPORTED_PROPS, seedsOnce, returnedCalls,
-  callsHelper, collectNames, isComponentFunction, componentName, propertyName,
-} from './live-props.js';
-import { JSX, callsWhatH, returnsProp, isRowFunction } from './component-analysis.js';
-import {
-  returnedValues, callsHookOrWhat, hookNames, stateAccessors, isStateSource,
-  warnHookSnapshots,
-} from './live-state.js';
-import { importedWhatName } from './live-cleanups.js';
+import { isComponentFunction, unwrapExpr, propertyName } from './what-imports.js';
+import { returnReader, readsLive, holdsReturn, branchTests, movable, liveReader, callsHookOrWhat, seedsOnce, propReadIn, returnTests, returnedValues, hookNames } from './live-analysis.js';
+import { isRowFunction, componentOutput, TEXT } from './component-analysis.js';
+import { warnHookSnapshots } from './live-state.js';
 
 // --- A branch a component returns ---
 // `function Badge({ value }) { if (!value) return null; return <i>{value}</i>; }`
@@ -41,7 +33,7 @@ import { importedWhatName } from './live-cleanups.js';
 // hole (`return <>{n + ' items'}</>`), so the text follows it.
 
 /** Lower the branch the component `fnPath` returns, when it depends on a prop or on its state. */
-export function lowerLiveReturns(fnPath, state) {
+function lowerLiveReturns(fnPath, state) {
   if (state.frameworkFile || fnPath.node.async || fnPath.node.generator || !isComponentFunction(fnPath) || isRowFunction(fnPath, state)) return;
   const output = componentOutput(fnPath, state);
   if (output === null) return;
@@ -73,7 +65,6 @@ export function lowerLiveReturns(fnPath, state) {
   }
   if (text) showText(fnPath, live);
 }
-
 
 function lowerBody(fnPath, state, start, text) {
   const body = fnPath.node.body;
@@ -110,37 +101,6 @@ function showText(fnPath, live) {
   if (changed) fnPath.scope.crawl();
 }
 
-// What a component's run builds, for the passes that follow a value it reads:
-// JSX (anywhere in it), or text a component with no JSX returns (rendersText),
-// else null. Kept on the function, since a lowering adds JSX to it.
-const TEXT = 'text';
-function componentOutput(fnPath, state) {
-  const node = fnPath.node;
-  if (node._whatOutput === undefined) node._whatOutput = containsJsxInBody(node, t.VISITOR_KEYS) ? JSX : rendersText(fnPath, state) ? TEXT : null;
-  return node._whatOutput;
-}
-
-// A function with no JSX that the module renders as a component (`<Count n={…} />`)
-// and uses nowhere else: what it returns is the text it shows, as a React
-// component's string is. A function called as one (`Count({ n })`), exported
-// only, or rendering by other means (What's h(), a prop it returns as it is,
-// a JSX helper it returns the call of) is not.
-function rendersText(fnPath, state) {
-  const params = fnPath.node.params;
-  if (state.frameworkFile || params.length === 0 || params.length > 2 || !(t.isObjectPattern(params[0]) || t.isIdentifier(params[0]))) return false;
-  if (callsWhatH(fnPath) || returnsProp(fnPath) || returnedCalls(fnPath).some((call) => callsHelper(fnPath, call))) return false;
-  const name = componentName(fnPath);
-  const binding = fnPath.scope.parent?.getBinding(name);
-  if (!binding || binding.constantViolations.length > 0) return false;
-  if (binding.path.node !== fnPath.node && !(binding.path.isVariableDeclarator() && binding.path.node.init === fnPath.node)) return false;
-  let tag = false;
-  for (const ref of binding.referencePaths) {
-    if (ref.isJSXIdentifier() && (ref.parentPath.isJSXOpeningElement() || ref.parentPath.isJSXClosingElement())) tag = true;
-    else if (!(ref.isExportNamedDeclaration() || ref.isExportDefaultDeclaration() || ref.parentPath.isExportSpecifier() || ref.parentPath.isExportDefaultDeclaration())) return false;
-  }
-  return tag;
-}
-
 // A `const` of the body derived from a prop or from the component's state
 // that decides its return (`const empty = items.length === 0; if
 // (empty) return <Empty />`) must stay current. Lower it to a lazy memo,
@@ -159,7 +119,7 @@ function rendersText(fnPath, state) {
 //   signal, so the memo follows the provider's value.
 // A component that returns text (rendersText) has each `const` its returned
 // text reads chosen too: there the returned value is what it shows.
-export function memoBranchValues(fnPath, state) {
+function memoBranchValues(fnPath, state) {
   if (state.frameworkFile || fnPath.node.async || fnPath.node.generator || !isComponentFunction(fnPath) || isRowFunction(fnPath, state)) return;
   const output = componentOutput(fnPath, state);
   const body = fnPath.node.body;
@@ -248,156 +208,12 @@ function plainPattern(pattern) {
 // once.
 
 /** Mark what the function's hooks return as read live in JSX (see above). */
-export function markHookResults(fnPath, state) {
+function markHookResults(fnPath, state) {
   if (state.frameworkFile) return;
   for (const name of hookNames(fnPath).results.keys()) {
     const binding = fnPath.scope.getBinding(name);
     if (binding !== undefined && binding.scope === fnPath.scope && binding.path.isVariableDeclarator()) binding.path.node._whatHookResult = true;
   }
-}
-
-// A name of the module whose call reads state the component does not own: a
-// `const` at module scope made by one of What's state primitives (`const
-// session = signal(null)`), or a function imported from a module that is not
-// What's, which may be a store's accessor (`import { session } from
-// './auth'`), as compiled JSX takes `{session()}` to be.
-function moduleAccessor(binding) {
-  if (!binding) return false;
-  if (binding.kind === 'module') {
-    const spec = binding.path.node;
-    return (t.isImportSpecifier(spec) || t.isImportDefaultSpecifier(spec)) && t.isImportDeclaration(binding.path.parent)
-      && !isWhatModuleSource(binding.path.parent.source.value);
-  }
-  return binding.kind === 'const' && binding.scope.path.isProgram() && binding.path.isVariableDeclarator()
-    && t.isIdentifier(binding.path.node.id) && isStateSource(binding.path, binding.path.node.init);
-}
-
-// An object imported from a module that is not What's (`import * as auth`,
-// `import auth`, `import { auth }`), whose methods may read a store.
-function importedObject(binding) {
-  return binding?.kind === 'module' && t.isImportDeclaration(binding.path.parent) && !isWhatModuleSource(binding.path.parent.source.value);
-}
-
-// The function a name of the module or of the component holds, written once:
-// `function isAdmin() { … }`, `const isEmpty = () => …`. Else null.
-function declaredFunction(fnPath, binding) {
-  if (!binding || binding.constantViolations.length > 0 || (binding.scope !== fnPath.scope && !binding.scope.path.isProgram())) return null;
-  const path = binding.path;
-  const fn = path.isFunctionDeclaration() ? path : path.isVariableDeclarator() && binding.kind === 'const' ? path.get('init') : null;
-  return fn?.isFunction() && !fn.node.async && !fn.node.generator ? fn : null;
-}
-
-// What the component reads as live, the way compiled JSX reads it: a read of
-// a prop (a name the parameter list or the body destructures from the props,
-// `props.<key>`, an alias `const v = props.value`), and a read of state:
-// - a call of one of the component's state accessors (STATE_SOURCES);
-// - a call of a module's state: a signal or computed of the module, a
-//   function imported from outside What (moduleAccessor), a method of an
-//   object imported so (`auth.session()`);
-// - what a hook returned (hookNames): a call of it, an accessor (`const
-//   isMobile = useMediaQuery(q)` with `isMobile()`), a call of a name
-//   destructured from it (`const { user } = useAuth()` with `user()`), and a
-//   call of a method or a read of a field of the object (`auth.user()`,
-//   `todos.remaining`: a store's fields are getters);
-// - a call of a function of the module or of the component whose body reads
-//   any of these (`const isEmpty = () => items().length === 0`).
-// `children`, a route's `params` and `route` are not live: reading children
-// builds them, and a page is built again for other params. The reader returns
-// the read as { name, prop }, else null.
-function liveReader(fnPath) {
-  const param = fnPath.node.params[0];
-  const props = t.isIdentifier(param) && fnPath.scope.getBinding(param.name)?.kind === 'param' ? param.name : null;
-  const names = new Set();
-  const accessors = stateAccessors(fnPath);
-  const { results, parts } = hookNames(fnPath);
-  for (const name of [...results.keys(), ...parts.keys()]) accessors.add(name);
-  const add = (pattern) => {
-    for (const p of pattern.properties) {
-      const key = t.isRestElement(p) ? null : propertyName(p.key, p.computed);
-      if (key === null || UNREPORTED_PROPS.has(key)) continue;
-      for (const name of collectNames(p.value)) names.add(name);
-    }
-  };
-  if (t.isObjectPattern(param)) add(param);
-  // The values memoLiveLets and memoBranchValues made memos (called) or, on
-  // the server, kept as names.
-  const memos = fnPath.node._whatLiveMemos;
-  if (memos !== undefined) for (const name of memos.names) (memos.called ? accessors : names).add(name);
-  for (const stmt of t.isBlockStatement(fnPath.node.body) ? fnPath.node.body.body : []) {
-    if (!t.isVariableDeclaration(stmt, { kind: 'const' })) continue;
-    for (const decl of stmt.declarations) {
-      if (props !== null && t.isObjectPattern(decl.id) && t.isIdentifier(decl.init, { name: props })) add(decl.id);
-      else if (props !== null && t.isIdentifier(decl.id) && (t.isMemberExpression(decl.init) || t.isOptionalMemberExpression(decl.init))) {
-        let root = decl.init;
-        while (t.isMemberExpression(root) || t.isOptionalMemberExpression(root)) root = root.object;
-        const first = firstKey(decl.init);
-        if (t.isIdentifier(root, { name: props }) && first !== null && !UNREPORTED_PROPS.has(first)) names.add(decl.id.name);
-      }
-    }
-  }
-  /** @type {Map<any, boolean>} */
-  const functions = new Map();
-  const callsLive = (binding) => {
-    const fn = declaredFunction(fnPath, binding);
-    if (fn === null) return false;
-    if (!functions.has(binding)) {
-      functions.set(binding, false);
-      const body = fn.get('body');
-      let found = read(body.node, body.scope) !== null;
-      if (!found && !body.isFunction()) body.traverse({
-        enter(path) {
-          if (path.isFunction()) path.skip();
-          else if (read(path.node, path.scope) !== null) { found = true; path.stop(); }
-        },
-      });
-      functions.set(binding, found);
-    }
-    return /** @type {boolean} */ (functions.get(binding));
-  };
-  const read = (node, scope = fnPath.scope) => {
-    const own = (name) => scope.getBinding(name)?.scope === fnPath.scope;
-    if (t.isIdentifier(node)) return names.has(node.name) && own(node.name) ? { name: node.name, prop: true } : null;
-    if (t.isMemberExpression(node) || t.isOptionalMemberExpression(node)) {
-      if (!t.isIdentifier(node.object)) return null;
-      const key = propertyName(node.property, node.computed);
-      if (key === null || !own(node.object.name)) return null;
-      if (node.object.name === props && !UNREPORTED_PROPS.has(key)) return { name: `props.${key}`, prop: true };
-      return results.has(node.object.name) ? { name: `${node.object.name}.${key}`, prop: false } : null;
-    }
-    if (!t.isCallExpression(node) && !t.isOptionalCallExpression(node)) return null;
-    const callee = node.callee;
-    if (t.isIdentifier(callee)) {
-      const binding = scope.getBinding(callee.name);
-      const accessor = node.arguments.length === 0 && ((accessors.has(callee.name) && own(callee.name)) || moduleAccessor(binding));
-      return accessor || callsLive(binding) ? { name: `${callee.name}()`, prop: false } : null;
-    }
-    if ((!t.isMemberExpression(callee) && !t.isOptionalMemberExpression(callee)) || !t.isIdentifier(callee.object)) return null;
-    const key = propertyName(callee.property, callee.computed);
-    if (key === null) return null;
-    const live = (results.has(callee.object.name) && own(callee.object.name)) || importedObject(scope.getBinding(callee.object.name));
-    return live ? { name: `${callee.object.name}.${key}()`, prop: false } : null;
-  };
-  return read;
-}
-
-// What a return is decided on: what liveReader reads, and a context's value
-// read in the condition itself (`if (useContext(Theme) === 'dark')`). The
-// lowered condition is a memo, which calls What's useContext again when the
-// provider's value changes, as the memo of `const theme = useContext(Theme)`
-// does (memoBranchValues).
-function returnReader(fnPath) {
-  const live = liveReader(fnPath);
-  return (node) => live(node) ?? (t.isCallExpression(node) && importedWhatName(fnPath, node.callee) === 'useContext'
-    ? { name: `useContext(${t.isIdentifier(node.arguments[0]) ? node.arguments[0].name : '…'})`, prop: false } : null);
-}
-
-function readsLive(node, live) {
-  return propReadIn(node, (n) => (live(n) ? '' : null)) !== null;
-}
-
-function unwrapExpr(expr) {
-  while (t.isParenthesizedExpression(expr) || t.isTSAsExpression(expr) || t.isTSSatisfiesExpression(expr) || t.isTSNonNullExpression(expr)) expr = expr.expression;
-  return expr;
 }
 
 // Whether the conditional or logical expression decides on a live value.
@@ -414,112 +230,11 @@ function branchFragment(expr) {
   return t.jsxFragment(t.jsxOpeningFragment(), t.jsxClosingFragment(), [t.jsxExpressionContainer(expr)]);
 }
 
-// Whether the node holds a return statement outside the functions written in it.
-function holdsReturn(node) {
-  let found = false;
-  const visit = (n) => {
-    if (found || !n || typeof n !== 'object') return;
-    if (Array.isArray(n)) { n.forEach(visit); return; }
-    if (typeof n.type !== 'string' || t.isFunction(n) || t.isClass(n)) return;
-    if (t.isReturnStatement(n)) { found = true; return; }
-    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
-  };
-  visit(node);
-  return found;
-}
-
-// The conditions the statement decides its return on: an `if`'s and a
-// `switch`'s that hold a return, a loop's (what it iterates, its test), an
-// `if`'s that leaves a labeled block holding a return (`out: { if (!v) break
-// out; return <b />; }`), and the test of a returned conditional or logical
-// expression, in the statement and in its branches.
-function branchTests(stmt, out = []) {
-  if (!stmt) return out;
-  if (t.isReturnStatement(stmt)) {
-    const expr = unwrapExpr(stmt.argument);
-    if (t.isConditionalExpression(expr)) out.push(expr.test);
-    else if (t.isLogicalExpression(expr)) out.push(expr.left);
-  } else if (t.isIfStatement(stmt)) {
-    if (holdsReturn(stmt)) out.push(stmt.test);
-    branchTests(stmt.consequent, out);
-    branchTests(stmt.alternate, out);
-  } else if (t.isBlockStatement(stmt)) {
-    for (const s of stmt.body) branchTests(s, out);
-  } else if (t.isSwitchStatement(stmt) && holdsReturn(stmt)) {
-    out.push(stmt.discriminant);
-    for (const c of stmt.cases) for (const s of c.consequent) branchTests(s, out);
-  } else if (t.isLoop(stmt) && holdsReturn(stmt)) {
-    out.push(t.isForXStatement(stmt) ? stmt.right : stmt.test);
-    branchTests(stmt.body, out);
-  } else if (t.isTryStatement(stmt)) {
-    branchTests(stmt.block, out);
-    branchTests(stmt.handler?.body, out);
-    branchTests(stmt.finalizer, out);
-  } else if (t.isLabeledStatement(stmt)) {
-    branchTests(stmt.body, out);
-    if (holdsReturn(stmt.body)) leavingTests(stmt.body, stmt.label.name, out);
-  }
-  return out;
-}
-
-// The tests of the `if`s in `node` that hold a `break` out of the label.
-function leavingTests(node, label, out) {
-  const visit = (n) => {
-    if (!n || typeof n !== 'object') return;
-    if (Array.isArray(n)) { n.forEach(visit); return; }
-    if (typeof n.type !== 'string' || t.isFunction(n)) return;
-    if (t.isIfStatement(n) && !out.includes(n.test) && breaksTo(n, label)) out.push(n.test);
-    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
-  };
-  visit(node);
-}
-
-function breaksTo(node, label) {
-  let found = false;
-  t.traverseFast(node, (n) => {
-    if (t.isBreakStatement(n) && n.label?.name === label) found = true;
-  });
-  return found;
-}
-
-// The conditions a component's body decides its return on (branchTests), in
-// every statement of it that holds a return.
-function returnTests(body) {
-  if (!t.isBlockStatement(body)) return branchTests(t.returnStatement(body));
-  return body.body.flatMap((stmt) => (t.isReturnStatement(stmt) || holdsReturn(stmt) ? branchTests(stmt) : []));
-}
-
 // Whether the statement always ends the component's run.
 function exits(stmt) {
   if (t.isReturnStatement(stmt) || t.isThrowStatement(stmt)) return true;
   if (t.isBlockStatement(stmt)) return stmt.body.some(exits);
   return t.isIfStatement(stmt) && stmt.alternate != null && exits(stmt.consequent) && exits(stmt.alternate);
-}
-
-// Whether the statements after the branch can move into functions: no `var`
-// (it belongs to the component's scope), and no name they declare read or
-// written by the code that stays (the code before them, a hoisted function).
-function movable(fnPath, moved) {
-  let declaresVar = false;
-  const visit = (n) => {
-    if (declaresVar || !n || typeof n !== 'object') return;
-    if (Array.isArray(n)) { n.forEach(visit); return; }
-    if (typeof n.type !== 'string' || t.isFunction(n)) return;
-    if (t.isVariableDeclaration(n, { kind: 'var' })) { declaresVar = true; return; }
-    for (const key of t.VISITOR_KEYS[n.type] || []) visit(n[key]);
-  };
-  visit(moved);
-  if (declaresVar) return false;
-  const stays = (path) => !moved.some((s) => path.node === s || path.findParent((p) => p.node === s) !== null);
-  for (const stmt of moved) {
-    const names = t.isVariableDeclaration(stmt) ? stmt.declarations.flatMap((d) => [...collectNames(d.id)])
-      : t.isClassDeclaration(stmt) && stmt.id ? [stmt.id.name] : [];
-    for (const name of names) {
-      const binding = fnPath.scope.getBinding(name);
-      if (binding && (binding.referencePaths.some(stays) || binding.constantViolations.some(stays))) return false;
-    }
-  }
-  return true;
 }
 
 const VOID = () => t.unaryExpression('void', t.numericLiteral(0));
@@ -639,4 +354,4 @@ function breaksOut(stmt) {
   return found;
 }
 
-export { componentOutput, importedObject, liveReader, returnReader, unwrapExpr, holdsReturn, returnTests };
+export { lowerLiveReturns, memoBranchValues, markHookResults };

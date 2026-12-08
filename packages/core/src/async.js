@@ -39,7 +39,7 @@ import {
 } from './reactive.js';
 import { _seedFor } from './hydration-data.js';
 import { _enableSuspense } from './render-dom.js';
-import { useContext } from './hooks.js';
+import { useContext } from './context.js';
 import { report, recordObservation, _thrownMessage } from './diagnostics.js';
 
 /**

@@ -106,6 +106,8 @@
     },
     "./vite": {
       "types": "./vite.d.ts",
+      "development": "./src/vite-plugin.js",
+      "production": "./dist/vite-plugin.min.js",
       "import": "./src/vite-plugin.js",
       "default": "./src/vite-plugin.js"
     },
@@ -144,38 +146,6 @@
       "module": "./dist/reconciler-constants.js",
       "import": "./src/reconciler-constants.js",
       "default": "./src/reconciler-constants.js"
-    },
-    "./internal/mixed": {
-      "development": "./src/mixed.js",
-      "production": "./dist/mixed.min.js",
-      "node": "./src/mixed.js",
-      "module": "./dist/mixed.js",
-      "import": "./src/mixed.js",
-      "default": "./src/mixed.js"
-    },
-    "./internal/mixed-translate": {
-      "development": "./src/mixed-translate.js",
-      "production": "./dist/mixed-translate.min.js",
-      "node": "./src/mixed-translate.js",
-      "module": "./dist/mixed-translate.js",
-      "import": "./src/mixed-translate.js",
-      "default": "./src/mixed-translate.js"
-    },
-    "./internal/translated": {
-      "development": "./src/translated.js",
-      "production": "./dist/translated.min.js",
-      "node": "./src/translated.js",
-      "module": "./dist/translated.js",
-      "import": "./src/translated.js",
-      "default": "./src/translated.js"
-    },
-    "./internal/use-sync-external-store-with-selector": {
-      "development": "./src/use-sync-external-store-with-selector.js",
-      "production": "./dist/use-sync-external-store-with-selector.min.js",
-      "node": "./src/use-sync-external-store-with-selector.js",
-      "module": "./dist/use-sync-external-store-with-selector.js",
-      "import": "./src/use-sync-external-store-with-selector.js",
-      "default": "./src/use-sync-external-store-with-selector.js"
     }
   },
   "files": [

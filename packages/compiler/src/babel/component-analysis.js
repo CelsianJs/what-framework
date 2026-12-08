@@ -1,11 +1,9 @@
-// Classify component bodies and the calls that can render JSX.
+// Component shape and placement analysis shared by the live-* passes.
 
+import { containsJsxInBody } from '../tables/syntax.js';
 import { t } from './types.js';
-import { importedFrom } from './common.js';
-import {
-  readOnce, handsHelperProps, warnReadOnce, componentName, readProp,
-  nestedProps, propertyName, placesValue, isLoweredTag,
-} from './live-props.js';
+import { componentName, importedFrom, isLoweredTag, propertyName, readProp, nestedProps, placesValue } from './what-imports.js';
+import { readOnce, warnReadOnce, propReader, stateAccessors, returnedCalls, callsHelper, readsLiveValue, isPropsObject } from './live-analysis.js';
 
 // --- Which functions are components ---
 // Reading props where they are used changes what a function's parameter
@@ -173,4 +171,50 @@ function placedProps(fnPath, pattern, scope, state, rendersJsx) {
   return { placed, live, others, rest };
 }
 
-export { JSX, H, PROP, componentWithoutJsx, namedAsComponent, callsWhatH, returnsProp, isRowFunction, placedProps };
+// Whether the component returns a call of a JSX helper that it hands, in an
+// object literal, a prop or its state, or its props: it renders as a
+// component does.
+function handsHelperProps(fnPath, state) {
+  if (state.ssr || !namedAsComponent(fnPath)) return false;
+  const read = propReader(fnPath);
+  const accessors = stateAccessors(fnPath);
+  const live = (n) => (read !== null && read(n) !== null)
+    || (t.isCallExpression(n) && n.arguments.length === 0 && t.isIdentifier(n.callee) && accessors.has(n.callee.name));
+  return returnedCalls(fnPath).some((call) => callsHelper(fnPath, call) && call.arguments.some((arg) => t.isObjectExpression(arg)
+    && arg.properties.some((p) => (t.isObjectProperty(p) && propertyName(p.key, p.computed) !== null && readsLiveValue(p.value, live))
+      || (t.isSpreadElement(p) && isPropsObject(fnPath, p.argument)))));
+}
+
+// What a component's run builds, for the passes that follow a value it reads:
+// JSX (anywhere in it), or text a component with no JSX returns (rendersText),
+// else null. Kept on the function, since a lowering adds JSX to it.
+const TEXT = 'text';
+
+function componentOutput(fnPath, state) {
+  const node = fnPath.node;
+  if (node._whatOutput === undefined) node._whatOutput = containsJsxInBody(node, t.VISITOR_KEYS) ? JSX : rendersText(fnPath, state) ? TEXT : null;
+  return node._whatOutput;
+}
+
+// A function with no JSX that the module renders as a component (`<Count n={…} />`)
+// and uses nowhere else: what it returns is the text it shows, as a React
+// component's string is. A function called as one (`Count({ n })`), exported
+// only, or rendering by other means (What's h(), a prop it returns as it is,
+// a JSX helper it returns the call of) is not.
+function rendersText(fnPath, state) {
+  const params = fnPath.node.params;
+  if (state.frameworkFile || params.length === 0 || params.length > 2 || !(t.isObjectPattern(params[0]) || t.isIdentifier(params[0]))) return false;
+  if (callsWhatH(fnPath) || returnsProp(fnPath) || returnedCalls(fnPath).some((call) => callsHelper(fnPath, call))) return false;
+  const name = componentName(fnPath);
+  const binding = fnPath.scope.parent?.getBinding(name);
+  if (!binding || binding.constantViolations.length > 0) return false;
+  if (binding.path.node !== fnPath.node && !(binding.path.isVariableDeclarator() && binding.path.node.init === fnPath.node)) return false;
+  let tag = false;
+  for (const ref of binding.referencePaths) {
+    if (ref.isJSXIdentifier() && (ref.parentPath.isJSXOpeningElement() || ref.parentPath.isJSXClosingElement())) tag = true;
+    else if (!(ref.isExportNamedDeclaration() || ref.isExportDefaultDeclaration() || ref.parentPath.isExportSpecifier() || ref.parentPath.isExportDefaultDeclaration())) return false;
+  }
+  return tag;
+}
+
+export { isRowFunction, JSX, componentWithoutJsx, H, PROP, placedProps, namedAsComponent, componentOutput, TEXT };
