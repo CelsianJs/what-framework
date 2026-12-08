@@ -367,15 +367,27 @@ export function ssrRow(t) {
   if (m === null) return ssr.apply(null, /** @type {any} */ (arguments));
   addHtml(m, t[0]);
   const slots = t.slots;
-  let at = 1;
-  let fns;
-  if (t.fns === true) {
-    fns = arguments[1];
-    at = 2;
+  const offset = t.fns === true ? 2 : 1;
+  const fns = offset === 2 ? arguments[1] : undefined;
+  let i = offset;
+
+  // Keep a leading hoisted attribute deferred, then collect the text that
+  // follows it in one pass. If a later hole needs normal filling, resume at
+  // that hole with all the preceding text already in place.
+  const first = slots?.[0];
+  if (first != null && first.at >= 0 && i < arguments.length) {
+    deferRowAttribute(m, first, fns[first.at], arguments[i++]);
+    let text = t[1];
+    for (; i < arguments.length; i++) {
+      const hole = arguments[i];
+      if (slots[i - offset] != null || typeof hole !== 'string') break;
+      text += hole + t[i - offset + 1];
+    }
+    m.s = text;
   }
-  for (let i = at; i < arguments.length; i++) {
-    fill(m, slots === undefined ? null : slots[i - at], arguments[i], fns);
-    m.s += t[i - at + 1];
+  for (; i < arguments.length; i++) {
+    fill(m, slots === undefined ? null : slots[i - offset], arguments[i], fns);
+    m.s += t[i - offset + 1];
   }
   return WRITTEN;
 }

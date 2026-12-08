@@ -187,6 +187,38 @@ describe('a row\'s reactive attribute in markup', () => {
     assert.equal(edges(ssrList(A, (item) => ssrRow(['<li>', '</li>'], ssrText(item.name)), true, (item) => item.id, 1)), 1);
   });
 
+  it('keeps eager text reads ahead of row attributes and renders mixed children in place', async () => {
+    const template = ssrTemplate(['<li', '>', ' / ', ' / ', '</li>'], [['class', 'class', 0], null, null, null]);
+    const items = [{ id: 1, title: '<a>' }, { id: 2, title: '&b' }];
+    for (const [name, render] of Object.entries(RENDERERS)) {
+      const log = [];
+      const title = (item) => {
+        log.push('text ' + item.id);
+        return item.title;
+      };
+      const attr = (item) => {
+        log.push('class ' + item.id);
+        return item.id === 1 ? '"hot"' : false;
+      };
+      const child = (item) => () => {
+        log.push('child ' + item.id);
+        return h('b', null, item.id);
+      };
+      const compiled = ssrList(items, (fns, item) => ssrRow(template, fns, item,
+        ssrText(title(item)), item.id === 1 ? ssrText('text') : child(item), ssrText(item.id)),
+        false, null, undefined, [attr]);
+      const actual = await render(compiled);
+      const order = log.splice(0);
+      const reference = items.map((item) => h('li', { class: () => attr(item) },
+        title(item), ' / ', item.id === 1 ? 'text' : child(item), ' / ', item.id));
+      // Only the hydratable runtime brackets the top-level reference array.
+      assert.equal(content(actual), content(await render(reference)), name);
+      assert.equal(content(actual), '<li class="&quot;hot&quot;">&lt;a&gt; / text / 1</li><li>&amp;b / <b>2</b> / 2</li>', name);
+      assert.deepEqual(order, ['text 1', 'text 2', 'class 1', 'class 2', 'child 2'], name);
+      assert.deepEqual(log, order, name);
+    }
+  });
+
   it('keeps its function and its item when its markup goes into another, and as a part of its own', async () => {
     const fns = fnsOf('M');
     // A row made outside a list (its source is no array) is markup, which a
