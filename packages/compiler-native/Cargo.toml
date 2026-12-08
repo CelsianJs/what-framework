@@ -1,0 +1,30 @@
+[package]
+name = "what-compiler-native"
+version = "0.15.1"
+edition = "2024"
+license = "MIT"
+description = "Native Rust/OXC JSX compiler backend for What Framework"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "3.17", default-features = false, features = ["napi8"] }
+napi-derive = "3.8"
+oxc_allocator = "0.162"
+oxc_ast = "0.162"
+oxc_parser = "0.162"
+oxc_semantic = "0.162"
+oxc_span = "0.162"
+oxc_syntax = "0.162"
+rayon = "1.12"
+rustc-hash = "2.1"
+
+[build-dependencies]
+napi-build = "2.7"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3
+strip = "symbols"

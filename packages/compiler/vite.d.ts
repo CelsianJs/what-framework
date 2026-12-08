@@ -70,6 +70,12 @@ export interface WhatVitePluginOptions {
    * the client build has none of these.
    */
   hydratable?: boolean | 'auto';
+  /**
+   * Use the native Rust/OXC compiler backend when available, falling back
+   * automatically to Babel for unsupported constructs or missing binaries.
+   * Defaults to true. Set to false (or `WHAT_COMPILER_JS=1`) to force Babel.
+   */
+  native?: boolean;
 }
 
 // Structural Vite plugin shape — assignable to Vite's `PluginOption` without a

@@ -37,6 +37,7 @@ export default [
       '**/dist/**',
       '**/build/**',
       '**/.vite/**',
+      'packages/compiler-native/target/**',
       'smoke/apps/**',
       // Deliberately-broken inputs. They exist to be linted BY
       // packages/eslint-plugin/test, which asserts the violations they

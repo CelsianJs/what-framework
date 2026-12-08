@@ -22,8 +22,22 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import os from 'node:os';
 import { format } from 'node:util';
-import { transformSync } from '@babel/core';
-import whatBabelPlugin from './babel-plugin.js';
+import { compileNative, loadNativeCompiler } from './native.js';
+
+/** @type {any} */
+let babelTransformSync = null;
+/** @type {any} */
+let babelPlugin = null;
+
+async function ensureBabel() {
+  if (babelTransformSync && babelPlugin) return;
+  const [babel, pluginMod] = await Promise.all([
+    import('@babel/core'),
+    import('./babel-plugin.js'),
+  ]);
+  babelTransformSync = babel.transformSync;
+  babelPlugin = pluginMod.default;
+}
 
 const WORKER_FLAG = 'what-compiler:compile-worker';
 
@@ -92,7 +106,7 @@ export function productionCompileOptions(code, filename, sourceMaps, pluginOptio
     retainLines: false,
     configFile: false,
     babelrc: false,
-    plugins: [[whatBabelPlugin, pluginOptions]],
+    plugins: [[babelPlugin, pluginOptions]],
     parserOpts: { plugins: ['jsx', 'typescript'] },
   };
 }
@@ -211,12 +225,36 @@ if (!isMainThread && workerData && workerData.flag === WORKER_FLAG && parentPort
   for (const method of /** @type {const} */ (['log', 'info', 'warn', 'error', 'debug'])) {
     console[method] = (...args) => { printed.push([method, format(...args)]); };
   }
-  port.on('message', ({ code, filename, sourceMaps, pluginOptions }) => {
+  port.on('message', async ({ code, filename, sourceMaps, pluginOptions }) => {
     printed = [];
     const actionIds = [];
+    if (pluginOptions?.native !== false && !pluginOptions?.devMetadata && !pluginOptions?.verbose) {
+      const nativeResult = compileNative(code, {
+        filename,
+        generate: pluginOptions?.generate || 'dom',
+        hydratable: Boolean(pluginOptions?.hydratable),
+        production: Boolean(pluginOptions?.production),
+        devMetadata: false,
+        autoSelector: pluginOptions?.autoSelector !== false,
+        sourceMaps: Boolean(sourceMaps),
+        frameworkFile: false,
+      });
+      if (nativeResult !== null) {
+        port.postMessage({
+          failed: false,
+          code: nativeResult.code,
+          map: nativeResult.map,
+          whatBuildsDom: Boolean(nativeResult.metadata && nativeResult.metadata.whatBuildsDom),
+          actionIds,
+          diagnostics: printed,
+        });
+        return;
+      }
+    }
     let result;
     try {
-      result = transformSync(code, productionCompileOptions(code, filename, sourceMaps, {
+      await ensureBabel();
+      result = babelTransformSync(code, productionCompileOptions(code, filename, sourceMaps, {
         ...pluginOptions,
         onActionId: (metadata) => { actionIds.push(metadata); },
       }));
@@ -233,14 +271,36 @@ if (!isMainThread && workerData && workerData.flag === WORKER_FLAG && parentPort
       diagnostics: printed,
     });
   });
-  // Babel sets itself up on its first compile. Do that before saying ready,
-  // so the first module sent here does not pay for it.
-  try {
-    const warm = 'export const Warm = () => <div class="warm">{1}</div>;';
-    transformSync(warm, productionCompileOptions(warm, '/warm.jsx', false, {}));
-  } catch {
-    // A compile that fails here fails for a real module too, which reports it.
+  // Warm up whichever backend is active before marking ready: native warms in
+  // <1 ms without paying ~250 ms and ~90 MB to load Babel in every worker.
+  const warm = 'export const Warm = () => <div class="warm">{1}</div>;';
+  const hasNative = process.env.WHAT_COMPILER_JS !== '1' && loadNativeCompiler() !== null;
+  if (hasNative) {
+    try {
+      compileNative(warm, {
+        filename: '/warm.jsx',
+        generate: 'dom',
+        hydratable: false,
+        production: true,
+        devMetadata: false,
+        autoSelector: true,
+        sourceMaps: false,
+        frameworkFile: false,
+      });
+    } catch {
+      // Fall through; real compiles handle errors individually.
+    }
+    printed = [];
+    Atomics.add(workerData.ready, 0, 1);
+  } else {
+    ensureBabel().then(() => {
+      try {
+        babelTransformSync(warm, productionCompileOptions(warm, '/warm.jsx', false, {}));
+      } catch {
+        // A compile that fails here fails for a real module too, which reports it.
+      }
+      printed = [];
+      Atomics.add(workerData.ready, 0, 1);
+    });
   }
-  printed = [];
-  Atomics.add(workerData.ready, 0, 1);
 }

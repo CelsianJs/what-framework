@@ -12,7 +12,7 @@
 //                  (PRODUCTION below). The `production` export condition.
 
 import { build } from 'esbuild';
-import { mkdirSync, statSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { cpSync, existsSync, mkdirSync, statSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { join, resolve, relative, dirname } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -356,6 +356,10 @@ async function runBuild() {
     totalBundle += bundle;
     totalMinified += minified;
     console.log(`  @what/${name}  bundler ${formatSize(bundle)}  production ${formatSize(minified)}  (per module)`);
+
+    if (name === 'compiler') {
+      syncNativeCompilerBinary(pkgDir);
+    }
   }
 
   console.log(`\n  Total:  bundler ${formatSize(totalBundle)}  production ${formatSize(totalMinified)}`);
@@ -365,6 +369,24 @@ async function runBuild() {
   } else {
     console.log('  Done!\n');
   }
+}
+
+function syncNativeCompilerBinary(compilerDir) {
+  const triple = `${process.platform}-${process.arch}`;
+  const nativePkgDir = join(root, 'packages', 'compiler-native');
+  const candidates = [
+    join(nativePkgDir, `what-compiler-native.${triple}.node`),
+    join(nativePkgDir, 'target', 'release', 'libwhat_compiler_native.so'),
+    join(nativePkgDir, 'target', 'release', 'libwhat_compiler_native.dylib'),
+    join(nativePkgDir, 'target', 'release', 'what_compiler_native.dll'),
+  ];
+  const src = candidates.find((p) => existsSync(p));
+  if (!src) return;
+  const outDir = join(compilerDir, 'native');
+  mkdirSync(outDir, { recursive: true });
+  const dest = join(outDir, `what-compiler.${triple}.node`);
+  cpSync(src, dest);
+  console.log(`  @what/compiler  native ${formatSize(statSync(dest).size)}  (${triple})`);
 }
 
 function formatSize(bytes) {

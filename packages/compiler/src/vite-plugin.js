@@ -14,15 +14,22 @@
 import path from 'path';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import * as babelCore from '@babel/core';
-import { transformSync } from '@babel/core';
 import whatBabelPlugin from './babel-plugin.js';
+
+const requireFromHere = createRequire(import.meta.url);
+/** @type {any} */
+let cachedBabel = null;
+function getBabel() {
+  if (cachedBabel === null) cachedBabel = requireFromHere('@babel/core');
+  return cachedBabel;
+}
 import whatHotPlugin, { runsStatements } from './hot.js';
 import { generateRoutesModule, generateServerRoutesModule } from './file-router.js';
 import { IMPORT_CHANGES, SUBPATH_ONLY } from './tables/import-changes.js';
 import { runtimeMismatch } from './release.js';
 import { isFrameworkFile } from './framework-files.js';
 import { createCompilePool, inputSourceMapOption, workerCount, WORKER_THRESHOLD } from './compile-pool.js';
+import { compileNative } from './native.js';
 
 const VIRTUAL_ROUTES_ID = 'virtual:what-routes';
 const RESOLVED_VIRTUAL_ID = '\0' + VIRTUAL_ROUTES_ID;
@@ -166,7 +173,7 @@ function dependencyJsx(code) {
   /** @type {{ line: number, column: number } | null} */
   let location = null;
   try {
-    transformSync(code, {
+    getBabel().transformSync(code, {
       ast: false, code: false, configFile: false, babelrc: false,
       parserOpts: { plugins: ['jsx', 'typescript'] },
       plugins: [() => ({
@@ -359,6 +366,10 @@ export default function whatVitePlugin(options = {}) {
     // a pool, false (the default) compiles on the main thread.
     // WHAT_COMPILER_WORKERS overrides it (0 is off). See src/compile-pool.js.
     workers,
+    // Use the native Rust/OXC compiler backend when available, falling back
+    // automatically to Babel for unsupported constructs or missing binaries.
+    // Set to false (or WHAT_COMPILER_JS=1) to force Babel.
+    native = true,
   } = options;
 
   let rootDir = '';
@@ -563,7 +574,7 @@ export default function whatVitePlugin(options = {}) {
       if (rootClauses.some(([, names]) => names.split(',').some((n) => changeFor(n.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0])))) {
         let body = [];
         try {
-          body = transformSync(code, { ast: true, code: false, configFile: false, babelrc: false, parserOpts: { plugins: ['jsx', 'typescript'] } }).ast.program.body;
+          body = getBabel().transformSync(code, { ast: true, code: false, configFile: false, babelrc: false, parserOpts: { plugins: ['jsx', 'typescript'] } }).ast.program.body;
         } catch {
           // Unparseable here; the rest of the pipeline reports the syntax error.
         }
@@ -637,8 +648,23 @@ export default function whatVitePlugin(options = {}) {
       };
 
       const compileInline = () => {
+        if (native !== false && !hotModule && !whatOptions.devMetadata && !whatOptions.verbose) {
+          const nativeResult = compileNative(code, {
+            filename: id,
+            generate,
+            hydratable: whatOptions.hydratable,
+            production,
+            devMetadata: false,
+            autoSelector,
+            sourceMaps: Boolean(sourceMaps),
+            frameworkFile: !whatOptions.appSource && frameworkFile,
+          });
+          if (nativeResult !== null) {
+            return finish(nativeResult);
+          }
+        }
         try {
-          return finish(transformSync(code, {
+          return finish(getBabel().transformSync(code, {
             filename: id,
             sourceMaps,
             ...inputSourceMapOption(code),
@@ -687,7 +713,7 @@ export default function whatVitePlugin(options = {}) {
       // Until a worker has loaded the compiler the main thread keeps
       // compiling: a module never waits for a worker to start.
       if (!active.warm) return compileInline();
-      const pluginOptions = { ...whatOptions, onActionId: undefined };
+      const pluginOptions = { ...whatOptions, onActionId: undefined, native };
       return active.compile({ code, filename: id, sourceMaps, pluginOptions }).then((out) => {
         // The main thread compiles a failed module again: it throws the
         // error the inline path throws, with its code frame and log line.
@@ -712,7 +738,7 @@ export default function whatVitePlugin(options = {}) {
     // update, reloads the page instead: running it again would run them twice.
     async handleHotUpdate({ file, modules, read, server: devServer }) {
       if (!hotServer || !hotModes.has(file)) return;
-      const reload = runsStatements(babelCore, await read(), file) || modules.some((mod) => reachesStatements(mod, new Set()));
+      const reload = runsStatements(getBabel(), await read(), file) || modules.some((mod) => reachesStatements(mod, new Set()));
       if (!reload) return;
       devServer.ws.send({ type: 'full-reload' });
       return [];

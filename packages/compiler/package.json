@@ -63,6 +63,7 @@
   "files": [
     "src",
     "dist/**/*.min.js",
+    "native/*.node",
     "index.d.ts",
     "babel.d.ts",
     "vite.d.ts",
