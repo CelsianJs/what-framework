@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { build, createServer } from 'vite';
@@ -8,7 +9,7 @@ import what from '../src/vite-plugin.js';
 const repo = path.resolve(import.meta.dirname, '../../..');
 
 async function fixture(t, setup) {
-  const root = await fs.mkdtemp(path.join(repo, '.tool-dependency-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'what-dependency-jsx-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(path.join(root, 'package.json'), '{"name":"fixture","type":"module"}');
   await fs.writeFile(path.join(root, 'index.html'), '<script type="module" src="/entry.js"></script>');
@@ -17,12 +18,14 @@ async function fixture(t, setup) {
   const dependency = setup.linked ? path.join(root, 'linked') : installed;
   const file = `index.${setup.extension ?? 'jsx'}`;
   await fs.mkdir(dependency, { recursive: true });
+  await fs.mkdir(path.join(root, 'node_modules'), { recursive: true });
+  await fs.symlink(path.join(repo, 'packages', 'what'), path.join(root, 'node_modules', 'what-framework'), 'dir');
+  await fs.symlink(path.join(repo, 'packages', 'core'), path.join(root, 'node_modules', 'what-core'), 'dir');
   await fs.writeFile(path.join(dependency, 'package.json'), JSON.stringify({
     name: 'widget', type: 'module', exports: './' + file, ...setup.manifest,
   }));
   await fs.writeFile(path.join(dependency, file), setup.source ?? 'export default function Widget() { return <b>widget</b>; }');
   if (setup.linked) {
-    await fs.mkdir(path.dirname(installed), { recursive: true });
     await fs.symlink(dependency, installed, 'dir');
   }
   return {

@@ -54,8 +54,41 @@ if (files.length === 0) {
 
 // Tests that bundle the packages as a production build does resolve the
 // `production` export condition, dist/*.min.js, which `npm run build` writes.
-if (!gcOnly && !isDir(join(root, 'packages', 'what', 'dist'))) {
-  console.warn('[run-all-tests] packages/what/dist is missing: the tests that bundle the production exports will fail. Run `npm run build` first.');
+function newestMtimeMs(dir) {
+  let newest = 0;
+  if (!isDir(dir)) return newest;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      newest = Math.max(newest, newestMtimeMs(full));
+    } else if (entry.isFile() && /\.(js|jsx|mjs)$/.test(entry.name)) {
+      newest = Math.max(newest, statSync(full).mtimeMs);
+    }
+  }
+  return newest;
+}
+
+if (!gcOnly) {
+  const builtPackages = ['core', 'router', 'server', 'what', 'cache', 'devtools', 'react-compat'];
+  const missing = [];
+  const stale = [];
+  for (const pkg of builtPackages) {
+    const distDir = join(root, 'packages', pkg, 'dist');
+    const srcDir = join(root, 'packages', pkg, 'src');
+    if (!isDir(distDir)) {
+      missing.push(pkg);
+      continue;
+    }
+    const srcTime = newestMtimeMs(srcDir);
+    const distTime = newestMtimeMs(distDir);
+    if (distTime === 0) missing.push(pkg);
+    else if (srcTime > distTime + 1000) stale.push(pkg);
+  }
+  if (missing.length) {
+    console.warn(`[run-all-tests] Missing dist/ for ${missing.join(', ')}: tests that bundle production exports may fail. Run \`npm run build\` first.`);
+  } else if (stale.length) {
+    console.warn(`[run-all-tests] Stale dist/ detected for ${stale.join(', ')} (src/ is newer than dist/): tests that bundle production exports may fail. Run \`npm run build\` first.`);
+  }
 }
 
 const suites = new Set(files.map((f) => relative(root, dirname(f))));
