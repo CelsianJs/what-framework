@@ -684,7 +684,7 @@ export const _$Island = /* @__PURE__ */ deferChildren(function Island({ componen
   const onHydrationError = _hydrationErrorHook();
 
   function hydrateInto(el) {
-    if (hydrated || (owner !== null && _isDisposed(owner))) return;
+    if (hydrated || (owner !== null && _isDisposed(owner)) || el.hasAttribute('data-island-hydrated')) return;
     hydrated = true;
 
     const vnode = h(Component, props, ...childList);
@@ -701,7 +701,7 @@ export const _$Island = /* @__PURE__ */ deferChildren(function Island({ componen
 
     el.removeAttribute('data-hydrate');
     el.removeAttribute('data-island-self');
-    el.setAttribute('data-island-hydrated', '');
+    el.setAttribute('data-island-hydrated', 'true');
     // Build the event in the element's own realm. A global CustomEvent belongs
     // to a different realm inside an iframe or a DOM shim, and dispatchEvent
     // rejects it as "not of type 'Event'".

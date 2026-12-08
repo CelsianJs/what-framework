@@ -935,8 +935,8 @@ export function List({ items }: { items: Item[] }) {
 // and a page without islands never loads the island runtime.
 
 async function waitForIslandHydration(page) {
-  // hydrateIslands() strips data-island from the host once it has hydrated.
-  await page.waitForSelector('[data-island]', { state: 'detached', timeout: 15000 });
+  // hydrateIslands() keeps data-island stable and marks data-island-hydrated="true".
+  await page.waitForSelector('[data-island][data-island-hydrated="true"]', { timeout: 15000 });
 }
 
 async function smokeIslands(workDir, tarballs, browser) {

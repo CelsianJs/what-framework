@@ -22,6 +22,7 @@ import { serializeState } from './serialize.js';
 
 const islandRegistry = new Map();
 const hydratedIslands = new Set();
+const scheduledIslands = new WeakSet();
 const hydrationQueue = [];
 let isProcessingQueue = false;
 
@@ -380,6 +381,10 @@ export function hydrateIslands(options) {
     // the registry and must not be claimed here.
     if (el.dataset.islandSelf) continue;
 
+    // Skip if already hydrated or scheduled (keeps repeated hydrateIslands()
+    // calls idempotent and avoids touching islands hydrated by another runtime).
+    if (hydratedIslands.has(el) || scheduledIslands.has(el) || el.hasAttribute('data-island-hydrated')) continue;
+
     const name = el.dataset.island;
     const mode = el.dataset.islandMode || 'idle';
     const props = reviveIslandProps(el.dataset.islandProps, el.dataset.islandVnodes);
@@ -392,16 +397,14 @@ export function hydrateIslands(options) {
       continue;
     }
 
-    // Skip if already hydrated
-    if (hydratedIslands.has(el)) continue;
-
+    if (mode !== 'static') scheduledIslands.add(el);
     scheduleHydration(el, entry, props, mode, priority, name, stores, options);
   }
 }
 
 function scheduleHydration(el, entry, props, mode, priority, name, stores, options) {
   const hydrateIsland = async () => {
-    if (hydratedIslands.has(el)) return;
+    if (hydratedIslands.has(el) || el.hasAttribute('data-island-hydrated')) return;
     hydratedIslands.add(el);
 
     const mod = await entry.loader();
@@ -423,8 +426,10 @@ function scheduleHydration(el, entry, props, mode, priority, name, stores, optio
       mount(vnode, el);
     }
 
-    // Clean up data attributes
-    el.removeAttribute('data-island');
+    // Keep data-island on the host so [data-island] CSS rules do not stop
+    // matching and cause layout reflows; mark completion with
+    // data-island-hydrated="true" and strip transient payload attributes.
+    el.setAttribute('data-island-hydrated', 'true');
     el.removeAttribute('data-island-mode');
     el.removeAttribute('data-island-props');
     el.removeAttribute('data-island-vnodes');
