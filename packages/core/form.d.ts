@@ -37,7 +37,7 @@ export type RegisterProps = {
   onFocus: () => void;
   ref?: ((el: HTMLElement | null) => void) | { current: HTMLElement | null };
   /** text/select/textarea, and the option's own value on a radio. */
-  value?: unknown;
+  value?: string | number | (() => string | number);
   /** checkbox/radio only. */
   checked?: boolean | (() => boolean);
   /** Every control: each edit of a text field or a textarea, as the user types, a select's pick and a checkbox's or a radio's. */

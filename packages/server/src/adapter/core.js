@@ -539,7 +539,7 @@ export function createRequestHandler(options = {}) {
         at.protocol = scheme;
         routeMatch.request = new Request(at, { method: request.method, headers: request.headers, signal: request.signal });
       }
-      const result = await cache.handle(routeMatch, (match, cacheCtx) => renderRoute(match, cacheCtx));
+      const result = await cache.handle(routeMatch, (match, cacheCtx) => renderRoute(/** @type {import('../../index.js').RouteMatchContext} */ (match), cacheCtx));
       const status = result.status || 200;
       const headers = responseHeaders(HTML_HEADERS, result.headers, csrfHeaders);
       if (csrfHeaders && /\bpublic\b/i.test(headers.get('cache-control') || '')) headers.set('cache-control', 'private, no-store');

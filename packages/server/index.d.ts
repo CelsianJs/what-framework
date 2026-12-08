@@ -584,19 +584,43 @@ export interface RenderRouteResult {
   partial?: boolean;
 }
 
+/** Structural mirror of what-isr's PageCacheConfig so what-server works without what-isr installed. */
+export interface PageCacheConfigLike {
+  mode?: 'static' | 'hybrid' | 'server';
+  revalidate?: number;
+  swr?: number;
+  tags?: string[];
+  vary?: string[] | string;
+  fallback?: 'blocking' | boolean;
+  onMiss?: 'stale-if-error' | 'blocking' | string;
+}
+
+/** Structural mirror of what-isr's RouteMatch so what-server's adapter accepts a real CacheEngine without importing what-isr. */
+export interface CacheRouteMatchLike {
+  path: string;
+  base?: string;
+  query?: Record<string, string | string[]>;
+  config?: PageCacheConfigLike;
+  params?: Record<string, string>;
+  route?: unknown;
+  request?: Request;
+  varyHeaders?: Record<string, string>;
+  signal?: AbortSignal;
+}
+
 /**
  * The subset of what-isr's CacheEngine the adapter touches. Structural so
  * what-server never has to import what-isr (an optional peer).
  */
 export interface CacheEngineLike {
-  handle(routeMatch: RouteMatchContext, render?: (routeMatch: RouteMatchContext, ctx?: CacheRenderContext) => RenderRouteResult | Promise<RenderRouteResult>): Promise<{
+  handle(routeMatch: CacheRouteMatchLike, render?: (routeMatch: CacheRouteMatchLike, ctx?: CacheRenderContext) => RenderRouteResult | Promise<RenderRouteResult>): Promise<{
     html: string;
     status?: number;
     /** `set-cookie` may be an array: a render made for this request keeps its cookies. */
     headers?: Record<string, string | string[]>;
   }>;
-  revalidatePath?: (path: string, options?: unknown) => unknown;
-  revalidateTag?: (tag: string, options?: unknown) => unknown;
+  revalidatePath?: (path: string, options?: { regenerate?: boolean }) => unknown;
+  revalidateTag?: (tag: string, options?: { regenerate?: boolean }) => unknown;
   /** @internal what-isr's engine: the request handler's `basePath`, which a CDN purge names a page's URL below. */
   _setBasePath?: (basePath: string) => void;
 }
@@ -612,7 +636,7 @@ export interface RequestHandlerOptions {
   /** Replace the built-in route renderer. On the cache path it also receives the cache's context. */
   render?: (routeMatch: RouteMatchContext, cacheCtx?: CacheRenderContext) => RenderRouteResult | Promise<RenderRouteResult>;
   /** Handler for POST /__what_revalidate, e.g. what-isr's createRevalidateWebhook. */
-  revalidateWebhook?: (req: { headers: Record<string, string>; body: unknown }) => Promise<{ status: number; body: unknown }>;
+  revalidateWebhook?: (req: { headers?: Record<string, string>; body?: { paths?: string[]; tags?: string[]; secret?: string } }) => Promise<{ status: number; body: unknown }>;
   /** Document shell options passed to renderDocument. */
   document?: DocumentOptions;
   /** Body for unmatched paths. */

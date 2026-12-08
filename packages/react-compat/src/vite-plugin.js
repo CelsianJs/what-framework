@@ -554,6 +554,12 @@ export function reactCompat(options = {}) {
             ? 'translated'
             : null;
       if (siblingStem !== null) {
+        if (ownEntries !== null && ownEntries['what-react']) {
+          const target = ownEntries['what-react'];
+          const suffix = target.endsWith('.min.js') ? '.min.js' : '.js';
+          const candidate = path.join(path.dirname(target), `${siblingStem}${suffix}`);
+          if (fs.existsSync(candidate)) return candidate;
+        }
         const resolved = await this.resolve('what-react', importer, { ...opts, skipSelf: true });
         if (resolved && !resolved.external) {
           const target = resolved.id.split('?')[0];
