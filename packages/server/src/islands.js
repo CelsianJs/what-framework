@@ -22,7 +22,10 @@ import { serializeState } from './serialize.js';
 
 const islandRegistry = new Map();
 const hydratedIslands = new Set();
-const scheduledIslands = new WeakSet();
+// Islands scheduled or loading. A hydrateIslands() call skips them, so one
+// island never hydrates twice in parallel. A failed load releases its island
+// for the next call to retry.
+const claimedIslands = new WeakSet();
 const hydrationQueue = [];
 let isProcessingQueue = false;
 
@@ -208,6 +211,24 @@ export function hydrateIslandStores(serialized) {
   } catch (e) {
     console.warn('[what] Failed to hydrate island stores:', e);
   }
+}
+
+// The payload value each store was last hydrated from. A later
+// hydrateIslands() call (a retry after a failed loader, a rescan) leaves a
+// store alone unless the page carries a new value for it, so it never resets
+// state the client has changed since.
+const appliedStoreData = new Map();
+
+function hydrateNewIslandStores(stores) {
+  const fresh = {};
+  let any = false;
+  for (const [name, data] of Object.entries(stores)) {
+    if (appliedStoreData.get(name) === data) continue;
+    appliedStoreData.set(name, data);
+    fresh[name] = data;
+    any = true;
+  }
+  if (any) hydrateIslandStores(fresh);
 }
 
 // --- Register an island component ---
@@ -414,7 +435,7 @@ export function hydrateIslands(options) {
   // First, hydrate any shared stores from the page's hydration data (the
   // #__what_data payload, plus any streamed data elements).
   const payload = __readHydrationData();
-  if (payload && payload.islandStores) hydrateIslandStores(payload.islandStores);
+  if (payload && payload.islandStores) hydrateNewIslandStores(payload.islandStores);
 
   const islands = document.querySelectorAll('[data-island]');
 
@@ -428,9 +449,10 @@ export function hydrateIslands(options) {
     // lifecycle and must not be claimed by the full hydration runtime.
     if (el.hasAttribute('data-island-lite') || el.dataset.islandMode === 'light') continue;
 
-    // Skip if already hydrated or scheduled (keeps repeated hydrateIslands()
-    // calls idempotent and avoids touching islands hydrated by another runtime).
-    if (hydratedIslands.has(el) || scheduledIslands.has(el) || el.hasAttribute('data-island-hydrated')) continue;
+    // Skip if already hydrated, scheduled/loading, or marked hydrated by
+    // another runtime (keeps repeated hydrateIslands() calls idempotent while
+    // letting a failed loader release its claim for retry).
+    if (hydratedIslands.has(el) || claimedIslands.has(el) || el.hasAttribute('data-island-hydrated')) continue;
 
     const name = el.dataset.island;
     const mode = el.dataset.islandMode || 'idle';
@@ -444,7 +466,8 @@ export function hydrateIslands(options) {
       continue;
     }
 
-    if (mode !== 'static') scheduledIslands.add(el);
+    if (mode !== 'static') claimedIslands.add(el);
+
     scheduleHydration(el, entry, props, mode, priority, name, stores, options);
   }
 }
@@ -452,9 +475,21 @@ export function hydrateIslands(options) {
 function scheduleHydration(el, entry, props, mode, priority, name, stores, options) {
   const hydrateIsland = async () => {
     if (hydratedIslands.has(el) || el.hasAttribute('data-island-hydrated')) return;
-    hydratedIslands.add(el);
+    // An island taken out of the page before its turn is not loaded or
+    // mounted. Released, so it hydrates if it comes back and is scanned again.
+    if (!el.isConnected) { claimedIslands.delete(el); return; }
 
-    const mod = await entry.loader();
+    let mod;
+    try {
+      mod = await entry.loader();
+    } catch (e) {
+      // Not hydrated: the next hydrateIslands() call tries the loader again.
+      claimedIslands.delete(el);
+      throw e;
+    }
+    if (hydratedIslands.has(el) || el.hasAttribute('data-island-hydrated')) return;
+    if (!el.isConnected) { claimedIslands.delete(el); return; }
+    hydratedIslands.add(el);
     const Component = mod.default || mod;
 
     // Inject shared stores into props
