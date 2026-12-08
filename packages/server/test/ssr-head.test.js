@@ -171,3 +171,68 @@ describe('document viewport meta configuration', () => {
     assert.match(html, /viewport-fit=cover/);
   });
 });
+
+describe('document htmlAttrs and bodyAttrs', () => {
+  it('merges bodyClass with bodyAttrs.class and lang with htmlAttrs.lang without duplicates', async () => {
+    const html = await renderDocument(
+      { default: () => h('main', {}, 'hi') },
+      {},
+      {
+        lang: 'en',
+        htmlAttrs: { lang: 'fr', dir: 'rtl', class: 'theme-dark', 'data-env': 'prod', 'data-flag': true, 'data-off': false, hidden: true, inert: false, 'data-skip': null, 'data-undef': undefined },
+        bodyClass: 'site-shell dark',
+        bodyAttrs: { class: 'dark page-docs', 'data-page': 'docs', 'data-ready': true, 'data-modal': false },
+      },
+    );
+    const htmlOpen = html.match(/<html\b[^>]*>/)?.[0] || '';
+    const bodyOpen = html.match(/<body\b[^>]*>/)?.[0] || '';
+
+    assert.equal((htmlOpen.match(/\blang=/gi) || []).length, 1, 'only one lang attribute on <html>');
+    assert.match(htmlOpen, /<html lang="fr"/);
+    assert.match(htmlOpen, /\bdir="rtl"/);
+    assert.match(htmlOpen, /\bclass="theme-dark"/);
+    assert.match(htmlOpen, /\bdata-env="prod"/);
+    assert.match(htmlOpen, /\bdata-flag="true"/);
+    assert.match(htmlOpen, /\bdata-off="false"/);
+    assert.match(htmlOpen, /\bhidden(?=[\s>])/);
+    assert.doesNotMatch(htmlOpen, /\binert\b/);
+    assert.doesNotMatch(htmlOpen, /data-skip|data-undef/);
+
+    assert.equal((bodyOpen.match(/\bclass=/gi) || []).length, 1, 'only one class attribute on <body>');
+    assert.match(bodyOpen, /<body class="site-shell dark page-docs"/);
+    assert.match(bodyOpen, /\bdata-page="docs"/);
+    assert.match(bodyOpen, /\bdata-ready="true"/);
+    assert.match(bodyOpen, /\bdata-modal="false"/);
+  });
+
+  it('rejects unsafe attribute names and escapes values on htmlAttrs and bodyAttrs', async () => {
+    const html = await renderDocument(
+      { default: () => h('main', {}, 'safe') },
+      {},
+      {
+        htmlAttrs: {
+          'data-safe': 'a"b<script>',
+          onload: 'alert(1)',
+          ONCLICK: 'alert(2)',
+          'bad attr': '1',
+          'x" onload="alert(3)': '1',
+          'a>b': '1',
+          srcdoc: '<script>x</script>',
+          outerHTML: '<img src=x>',
+        },
+        bodyAttrs: {
+          'data-note': 'ok & "quoted"',
+          onmouseover: 'alert(4)',
+          'foo<bar': '1',
+        },
+      },
+    );
+    const htmlOpen = html.match(/<html\b[^>]*>/)?.[0] || '';
+    const bodyOpen = html.match(/<body\b[^>]*>/)?.[0] || '';
+
+    assert.match(htmlOpen, /data-safe="a&quot;b&lt;script&gt;"/);
+    assert.doesNotMatch(htmlOpen, /onload|onclick|bad attr|srcdoc|outerHTML/i);
+    assert.match(bodyOpen, /data-note="ok &amp; &quot;quoted&quot;"/);
+    assert.doesNotMatch(bodyOpen, /onmouseover|foo<bar/i);
+  });
+});

@@ -20,7 +20,7 @@ import {
   isVNode,
   __DEV__,
 } from 'what-core/internal';
-import { childNamespace } from 'what-core/internal/markup-rules';
+import { childNamespace, SAFE_ATTR_NAME, isEnumeratedAttr, isRefusedAttr } from 'what-core/internal/markup-rules';
 import { serializeState } from './serialize.js';
 import { getIslandStoresSnapshot } from './islands.js';
 import { csrfMetaTag } from './actions.js';
@@ -699,15 +699,76 @@ function wrapHtmlDocument({ body, head, payload, options = {} }) {
 }
 
 /**
- * @typedef {{ lang?: string, clientEntry?: string, csrfToken?: string, head?: string, bodyClass?: string, nonce?: string, viewport?: string | false }} DocumentOptions
+ * @typedef {Record<string, string | boolean | null | undefined>} DocumentAttrMap
+ * @typedef {{ lang?: string, htmlAttrs?: DocumentAttrMap, clientEntry?: string, csrfToken?: string, head?: string, viewport?: string | false, bodyClass?: string, bodyAttrs?: DocumentAttrMap, nonce?: string }} DocumentOptions
  */
 
 const DEFAULT_VIEWPORT = 'width=device-width, initial-scale=1';
 const VIEWPORT_META_RE = /<meta\b[^>]*[\s/]name\s*=\s*(?:"viewport"|'viewport'|viewport(?=[\s/>]))/i;
+const HTML_SKIP_ATTRS = new Set(['lang']);
+const BODY_SKIP_ATTRS = new Set(['class']);
+
+function isSafeDocumentAttrName(name) {
+  if (typeof name !== 'string' || !SAFE_ATTR_NAME.test(name)) return false;
+  const lower = name.toLowerCase();
+  if (lower.length > 2 && lower.startsWith('on')) return false;
+  if (isRefusedAttr(lower)) return false;
+  return true;
+}
+
+function mergeClassStrings(a, b) {
+  /** @type {string[]} */
+  const parts = [];
+  for (const raw of [a, b]) {
+    if (typeof raw !== 'string') continue;
+    for (const token of raw.trim().split(/\s+/)) {
+      if (token && !parts.includes(token)) parts.push(token);
+    }
+  }
+  return parts.join(' ');
+}
+
+function serializeDocumentAttrs(attrs, skipKeys) {
+  if (!attrs || typeof attrs !== 'object') return '';
+  /** @type {Map<string, { name: string, value: string | true }>} */
+  const normalized = new Map();
+  for (const [rawKey, val] of Object.entries(attrs)) {
+    if (!isSafeDocumentAttrName(rawKey)) continue;
+    const lower = rawKey.toLowerCase();
+    if (skipKeys && skipKeys.has(lower)) continue;
+    if (val == null) {
+      normalized.delete(lower);
+      continue;
+    }
+    if (val === false) {
+      if (isEnumeratedAttr(lower)) normalized.set(lower, { name: rawKey, value: 'false' });
+      else normalized.delete(lower);
+      continue;
+    }
+    normalized.set(lower, { name: rawKey, value: val === true ? (isEnumeratedAttr(lower) ? 'true' : true) : String(val) });
+  }
+  let out = '';
+  for (const { name, value } of normalized.values()) {
+    if (value === true) out += ` ${name}`;
+    else out += ` ${name}="${escapeHtml(value)}"`;
+  }
+  return out;
+}
 
 /** @param {string} head @param {DocumentOptions} options */
 function documentOpen(head, options) {
-  const lang = options.lang || 'en';
+  /** @type {string | undefined} */
+  let htmlAttrLang;
+  if (options.htmlAttrs && typeof options.htmlAttrs === 'object') {
+    for (const [key, val] of Object.entries(options.htmlAttrs)) {
+      if (key.toLowerCase() === 'lang' && typeof val === 'string' && val.length > 0) {
+        htmlAttrLang = val;
+      }
+    }
+  }
+  const lang = htmlAttrLang ?? (options.lang || 'en');
+  const htmlExtraAttrs = serializeDocumentAttrs(options.htmlAttrs, HTML_SKIP_ATTRS);
+
   // CSRF auto-provisioning: when the caller (e.g. the deploy adapter with
   // default-on CSRF) passes the per-request token, embed it as the meta tag
   // the client action() wrapper and plain <form> posts read it from.
@@ -717,11 +778,24 @@ function documentOpen(head, options) {
   const viewportTag = hasCustomViewport || options.viewport === false
     ? ''
     : `<meta name="viewport" content="${escapeHtml(options.viewport ?? DEFAULT_VIEWPORT)}">`;
-  const bodyClass = options.bodyClass ? ` class="${escapeHtml(options.bodyClass)}"` : '';
+
+  /** @type {string | undefined} */
+  let bodyAttrClass;
+  if (options.bodyAttrs && typeof options.bodyAttrs === 'object') {
+    for (const [key, val] of Object.entries(options.bodyAttrs)) {
+      if (key.toLowerCase() === 'class' && typeof val === 'string') {
+        bodyAttrClass = val;
+      }
+    }
+  }
+  const mergedBodyClass = mergeClassStrings(options.bodyClass, bodyAttrClass);
+  const bodyClass = mergedBodyClass ? ` class="${escapeHtml(mergedBodyClass)}"` : '';
+  const bodyExtraAttrs = serializeDocumentAttrs(options.bodyAttrs, BODY_SKIP_ATTRS);
+
   return (
-    `<!DOCTYPE html><html lang="${escapeHtml(lang)}"><head>` +
+    `<!DOCTYPE html><html lang="${escapeHtml(lang)}"${htmlExtraAttrs}><head>` +
     `<meta charset="utf-8">${viewportTag}` +
-    `${head || ''}${extraHead}</head><body${bodyClass}>`
+    `${head || ''}${extraHead}</head><body${bodyClass}${bodyExtraAttrs}>`
   );
 }
 

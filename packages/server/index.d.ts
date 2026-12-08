@@ -120,6 +120,10 @@ export type RenderResponse = ServerResponse & { readonly headers: Headers };
 export function createResponse(): RenderResponse;
 
 export interface RenderRequestContext {
+  /** The concrete URL path for this render (set by exportStatic and route adapters). */
+  path?: string;
+  /** The matched route definition (set by exportStatic and route adapters). */
+  route?: RouteDefinition;
   params?: Record<string, string>;
   /** The parsed query: a key the URL repeats (`?tag=a&tag=b`) holds its values in order, as what-router's `parseQuery` gives them. */
   query?: Record<string, string | string[]>;
@@ -357,10 +361,14 @@ export function renderToStringAsync(
   response: RenderResponse;
 }>;
 
+export type DocumentAttrMap = Record<string, string | boolean | null | undefined>;
+
 // Keys wrapHtmlDocument / documentOpen read.
 export interface DocumentOptions {
-  /** <html lang>, default 'en'. */
+  /** <html lang>, default 'en'. Merged cleanly with `htmlAttrs.lang`. */
   lang?: string;
+  /** Extra attributes applied to <html> (e.g. `dir`, `class`, `data-*`). Merged cleanly with `lang`. */
+  htmlAttrs?: DocumentAttrMap;
   /** Raw markup appended to <head>. */
   head?: string;
   /**
@@ -369,8 +377,10 @@ export interface DocumentOptions {
    * when `<Head>` or `options.head` already renders a `<meta name="viewport">` tag.
    */
   viewport?: string | false;
-  /** class attribute for <body>. */
+  /** class attribute for <body>. Merged cleanly with `bodyAttrs.class`. */
   bodyClass?: string;
+  /** Extra attributes applied to <body> (e.g. `class`, `data-*`). Merged cleanly with `bodyClass`. */
+  bodyAttrs?: DocumentAttrMap;
   /** Module script src for the hydration entry. */
   clientEntry?: string;
   /** Per-request CSRF token, inlined as <meta name="what-csrf-token">. The deploy adapter supplies this. */
@@ -500,6 +510,19 @@ export function fetchActionHandler(options?: ActionHandlerOptions): (request: Re
  * A route the adapter can match and render. Open on purpose: routes carry
  * app-specific metadata (titles, guards, nested children) the adapter ignores.
  */
+export interface ExportStaticDocumentContext {
+  path: string;
+  route: RouteDefinition;
+  params: Record<string, string>;
+  pageModule: {
+    default: RouteDefinition['component'];
+    loader?: RouteDefinition['loader'];
+    documentOptions?: DocumentOptions | ((ctx: ExportStaticDocumentContext) => DocumentOptions | Promise<DocumentOptions>);
+  };
+}
+
+export type DocumentOptionsResolver = DocumentOptions | ((ctx: ExportStaticDocumentContext) => DocumentOptions | Promise<DocumentOptions>);
+
 export interface RouteDefinition {
   path: string;
   /**
@@ -517,6 +540,8 @@ export interface RouteDefinition {
   /** Runs per request before the component. Receives `csrfToken` on directly-rendered (uncached) routes. */
   loader?: (ctx: RenderRequestContext) => unknown;
   mode?: 'static' | 'server' | 'client' | 'hybrid';
+  /** Optional per-route document options merged during static export. */
+  documentOptions?: DocumentOptionsResolver;
   /** The route's cache config. Mirrors what-isr's PageCacheConfig structurally so what-server keeps working without what-isr installed. */
   page?: {
     mode?: 'static' | 'server' | 'client' | 'hybrid';
@@ -526,6 +551,8 @@ export interface RouteDefinition {
     vary?: string[] | string;
     /** A server-mode route streams its document shell-first unless this is false. */
     stream?: boolean;
+    /** Optional per-route document options merged during static export. */
+    documentOptions?: DocumentOptionsResolver;
     [key: string]: unknown;
   };
   [key: string]: unknown;

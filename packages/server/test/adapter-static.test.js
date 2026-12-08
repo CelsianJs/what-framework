@@ -202,4 +202,87 @@ describe('exportStatic', () => {
     const { pages } = await exportStatic({ routes, outDir });
     assert.deepEqual(pages, []);
   });
+
+  it('supports route-aware documentOptions function and per-page documentOptions overrides', async () => {
+    const seenContexts = [];
+    const routes = [
+      {
+        path: '/per-route-home',
+        mode: 'static',
+        component: () => h('main', {}, 'home'),
+        page: {
+          mode: 'static',
+          documentOptions: {
+            bodyAttrs: { 'data-section': 'marketing' },
+          },
+        },
+      },
+      {
+        path: '/per-route-docs/:topic',
+        mode: 'static',
+        getStaticPaths: async () => ({ paths: [{ params: { topic: 'islands' } }] }),
+        component: ({ params }) => h('main', {}, `topic:${params?.topic || 'doc'}`),
+        documentOptions: ({ params }) => ({
+          lang: 'de',
+          bodyAttrs: { 'data-topic': params.topic },
+        }),
+      },
+    ];
+
+    const { pages } = await exportStatic({
+      routes,
+      outDir,
+      documentOptions: async (ctx) => {
+        seenContexts.push({ path: ctx.path, routePath: ctx.route.path, params: ctx.params, hasDefault: typeof ctx.pageModule.default === 'function' });
+        if (ctx.path === '/per-route-home') {
+          return {
+            lang: 'en',
+            htmlAttrs: { 'data-theme': 'light' },
+            bodyClass: 'page-home',
+            bodyAttrs: { 'data-layout': 'full' },
+          };
+        }
+        return {
+          lang: 'en',
+          htmlAttrs: { 'data-theme': 'dark', dir: 'ltr' },
+          bodyClass: 'page-docs',
+          bodyAttrs: { 'data-layout': 'sidebar' },
+        };
+      },
+    });
+
+    assert.deepEqual(pages.sort(), ['/per-route-docs/islands', '/per-route-home']);
+    assert.deepEqual(seenContexts, [
+      { path: '/per-route-home', routePath: '/per-route-home', params: {}, hasDefault: true },
+      { path: '/per-route-docs/islands', routePath: '/per-route-docs/:topic', params: { topic: 'islands' }, hasDefault: true },
+    ]);
+
+    const homeHtml = await readFile(join(outDir, 'per-route-home/index.html'), 'utf8');
+    assert.match(homeHtml, /<html lang="en" data-theme="light">/);
+    assert.match(homeHtml, /<body class="page-home" data-layout="full" data-section="marketing">/);
+
+    const docsHtml = await readFile(join(outDir, 'per-route-docs/islands/index.html'), 'utf8');
+    assert.match(docsHtml, /<html lang="de" data-theme="dark" dir="ltr">/);
+    assert.match(docsHtml, /<body class="page-docs" data-layout="sidebar" data-topic="islands">/);
+  });
+
+  it('exposes path and route on reqCtx for custom render hooks', async () => {
+    const inspected = [];
+    const routes = [
+      { path: '/custom-ctx/:id', mode: 'static', getStaticPaths: async () => ({ paths: [{ params: { id: '42' } }] }), component: () => h('main', {}, 'ok') },
+    ];
+    await exportStatic({
+      routes,
+      outDir,
+      render: async (pageModule, reqCtx) => {
+        inspected.push({ path: reqCtx.path, routePath: reqCtx.route.path, params: reqCtx.params, hasRequest: reqCtx.request instanceof Request });
+        return renderDocument(pageModule, reqCtx, { bodyClass: `page-${reqCtx.params.id}` });
+      },
+    });
+    assert.deepEqual(inspected, [
+      { path: '/custom-ctx/42', routePath: '/custom-ctx/:id', params: { id: '42' }, hasRequest: true },
+    ]);
+    const html = await readFile(join(outDir, 'custom-ctx/42/index.html'), 'utf8');
+    assert.match(html, /<body class="page-42">/);
+  });
 });

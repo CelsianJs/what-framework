@@ -4,7 +4,7 @@
 // browser and edge consumer six functions their runtime does not have.
 
 export * from './index.js';
-import type { RequestHandlerOptions, RenderRequestContext, DocumentOptions, RouteDefinition, NodeIncomingLike, NodeResponseLike } from './index.js';
+import type { RequestHandlerOptions, RenderRequestContext, DocumentOptions, DocumentOptionsResolver, RouteDefinition, NodeIncomingLike, NodeResponseLike } from './index.js';
 
 
 /**
@@ -128,7 +128,7 @@ export interface ExportStaticOptions {
   routes?: RouteDefinition[];
   outDir: string;
   render?: (pageModule: RouteDefinition | Record<string, unknown>, reqCtx: RenderRequestContext) => Promise<string> | string;
-  documentOptions?: DocumentOptions;
+  documentOptions?: DocumentOptionsResolver;
   /**
    * The path the site is served below (`'/app'`, or `'/app/'` as Vite writes
    * it): each page is rendered for its URL below it, so a `<Router>` with the
