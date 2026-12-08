@@ -6,12 +6,18 @@ Thanks for your interest in contributing! Here's how to get started.
 
 Use Node 24 LTS for repository development and release verification. The public runtime packages retain their Node 20+ contract; Node 20 is a legacy compatibility lane, not the recommended development environment. Older Node 20 and 22 point releases may not satisfy the locked ESLint/JSDOM tooling engines.
 
+On Node 24, `npm install` prints one `EBADENGINE` warning for `@celsian/vura-contract`, a devDependency the Vura adapter tests validate manifests with. Its 0.10.0 release declares `node >=20 <23`, though it has no dependencies and runs on Node 24, where the tests pass. The warning cannot be silenced from this repository without hiding every install warning; it goes away when Vura publishes `@celsian/vura-contract` 0.10.1 with `"engines": { "node": ">=20" }` and this repository's devDependency moves to `^0.10.1`.
+
 ```bash
 git clone https://github.com/CelsianJs/what-framework.git
 cd what-framework
 npm install
-npm test  # 2,500+ tests should pass
+npm test  # builds packages/*/dist, then runs every test
 ```
+
+Some tests import the built `dist/` files, so `npm test` runs `npm run build`
+first (the `pretest` script). Running `node scripts/run-all-tests.mjs` on its
+own skips that step: build first after a fresh clone or a source change.
 
 Two maps, and they answer different questions:
 
@@ -30,7 +36,7 @@ The repo is a monorepo with packages in `packages/`:
 | `what-router` | Client-side routing with file-based routes |
 | `what-server` | SSR, islands architecture, server actions |
 | `what-isr` | Origin-first ISR cache engine |
-| `what-compiler` | JSX compiler (Babel + Vite plugin) |
+| `what-compiler` | JSX compiler (Babel + Vite plugin, with optional Rust/OXC native backend in `packages/compiler-native`) |
 | `what-framework` | Umbrella package re-exporting all of the above |
 | `what-text` | Optional text engine (`@chenglou/pretext`) |
 | `create-what` | Project scaffolder (`npx create-what`) |
@@ -39,7 +45,7 @@ The repo is a monorepo with packages in `packages/`:
 | `eslint-plugin-what` | ESLint rules for What |
 | `what-devtools` | Browser devtools |
 | `what-devtools-mcp` | MCP-based AI debugging bridge |
-| `what-mcp` | MCP documentation server |
+| `what-mcp` | Deprecated and frozen at `0.12.4` (superseded by `what-devtools-mcp`) |
 
 ## Running Tests
 
@@ -54,12 +60,18 @@ Tests use Node's built-in test runner. No external test framework needed.
 
 | Command | What it protects |
 |---|---|
-| `npm run lint` | The framework passes its own ESLint rules |
+| `npm run lint` | The framework passes its own ESLint rules with zero warnings (`--max-warnings=0`) |
 | `npm run typecheck` | The hand-written `.d.ts` files compile |
 | `npm run typecheck:src` | `allowJs` + `checkJs` over every implementation file |
 | `npm run hygiene:types` | Declarations and runtime exports match, both directions |
-| `npm run hygiene:publish` | Export maps resolve, tarballs are complete, packed types typecheck in a clean consumer |
+| `npm run hygiene:publish` | Export maps resolve, dependency floors meet overrides, tarballs are complete, packed types typecheck in a clean consumer |
+| `npm run check:cycles` | No intra-package circular imports in `packages/*/src` |
+| `npm run check:secrets` | Static secret scan across all git-tracked files |
+| `npm run check:audit` | Zero production dependency advisories (`npm audit --omit=dev`) |
+| `npm run check:node-floor` | No source or test uses a Node API newer than `engines.node` |
 | `npm run check:error-codes` | Every thrown `ERR_*` is catalogued |
+| `npm run check:error-docs` | Generated `docs/ERRORS.md` matches the catalogue |
+| `npm run check:import-docs` | Generated upgrade/import tables match their sources |
 | `npm run check:size` | Bundle budgets in `.size-budgets.json` |
 | `npm run test:prod` | The production build renders its smoke fixture |
 | `npm run test:prod:runtime` | After a build, compiled JSX behaves correctly using the production exports |
@@ -67,6 +79,7 @@ Tests use Node's built-in test runner. No external test framework needed.
 | `npm run --prefix benchmark/reactivity bench -- --check` | With the benchmark dependencies installed, What passes pinned graph workloads and callback-count checks |
 | `npm run bench:gate` | Performance has not regressed |
 | `npm run smoke:scaffold` | `create-what` produces something that runs |
+| `npm run smoke:fresh-install` | A new project installs the packed packages by version range, with no lockfile, on the running npm (CI: npm 10 and npm 11) |
 | `npm run smoke:apps` | Runs real apps in a browser and prints the app and check totals. See the `smoke-apps` artifact on the [CI run](https://github.com/CelsianJs/what-framework/actions/workflows/ci.yml) |
 
 The default `npm test` suite includes the packed NodeNext SSR and bundler JSX consumer type checks. The runner discovers `*.gc.test.js` separately through `npm run test:gc` and supplies `--expose-gc`.
@@ -190,34 +203,7 @@ Local publish is emergency-only and still requires a fresh `npm run release:veri
 
 ## Adding MCP Tools
 
-The framework ships two MCP servers. When adding tools, follow these patterns:
-
-### Documentation MCP (`packages/mcp-server/`)
-
-The documentation server provides static content. To add a new documentation topic:
-
-1. Add the content string to the `DOCS` object in `packages/mcp-server/src/index.js`
-2. Add a tool entry in the `ListToolsRequestSchema` handler
-3. Add a case in the `CallToolRequestSchema` switch
-
-```js
-// In DOCS object:
-myTopic: `
-## My Topic
-Content here with code examples.
-`,
-
-// In tools list:
-{
-  name: 'what_my_topic',
-  description: 'Learn about my topic',
-  inputSchema: { type: 'object', properties: {}, required: [] },
-},
-
-// In handler switch:
-case 'what_my_topic':
-  return { content: [{ type: 'text', text: DOCS.myTopic }] };
-```
+New MCP tools belong in `packages/devtools-mcp/` (`what-devtools-mcp`). The legacy `packages/mcp-server/` (`what-mcp`) package is deprecated and frozen at `0.12.4`; do not add new tools there.
 
 ### DevTools MCP (`packages/devtools-mcp/`)
 
@@ -339,7 +325,7 @@ When adding a guardrail:
 
 ## Continuous Integration
 
-**`.github/workflows/` is the only CI.** Every workflow (`ci`, `size`,
+**`.github/workflows/` is the only CI.** Every workflow (`ci`, `security`, `size`,
 `benchmarks`, `release-and-deploy`) runs on GitHub-hosted runners. This is a
 public repository, so those minutes are free, and it never uses self-hosted
 runners, because a fork pull request could run code on them. CI ran on Depot CI

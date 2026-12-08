@@ -923,7 +923,7 @@ function functionName(fn) {
   const holder = fn.parentPath;
   if (holder.isVariableDeclarator({ init: fn.node }) && t.isIdentifier(holder.node.id)) {
     const binding = holder.scope.getBinding(holder.node.id.name);
-    return binding && binding.constant ? binding : null;
+    return binding && binding.constantViolations.length === 0 ? binding : null;
   }
   return null;
 }
@@ -933,8 +933,8 @@ function declaredFunction(callee, scope) {
   if (!t.isIdentifier(callee)) return null;
   const binding = bindingOf(callee, scope);
   if (!binding) return null;
-  if (binding.path.isFunctionDeclaration()) return binding.constant ? binding.path : null;
-  if (!binding.constant || !binding.path.isVariableDeclarator()) return null;
+  if (binding.path.isFunctionDeclaration()) return binding.constantViolations.length === 0 ? binding.path : null;
+  if (binding.constantViolations.length > 0 || !binding.path.isVariableDeclarator()) return null;
   const init = binding.path.get('init');
   return init.isArrowFunctionExpression() || init.isFunctionExpression() ? init : null;
 }
@@ -1042,7 +1042,7 @@ function declaredKind(binding) {
 function declarationKind(binding, lookup) {
   if (binding.kind === 'module' || binding.kind === 'param') return U;
   const path = binding.path;
-  if (!binding.constant) return countedKind(binding, lookup);
+  if (binding.constantViolations.length > 0) return countedKind(binding, lookup);
   if (path.isFunctionDeclaration()) return { f: path };
   if (!path.isVariableDeclarator() || !t.isIdentifier(path.node.id)) return U;
   const init = path.get('init');
@@ -1361,7 +1361,7 @@ function identKind(id, ev) {
     const kind = at.env.get(binding);
     if (kind !== undefined) return kind;
   }
-  if (!binding.constant) {
+  if (binding.constantViolations.length > 0) {
     const around = binding.scope.getFunctionParent();
     for (let at = ev; at !== null; at = at.outer) {
       if (around !== null && at.fn !== null && at.fn.node === around.block) return writtenKind(binding, at);
@@ -1528,7 +1528,7 @@ function assign(e, ev) {
 function destructure(pattern, kind, ev) {
   if (t.isIdentifier(pattern)) {
     const binding = bindingOf(pattern, ev.scope) || (ev.fn ? ev.fn.scope.getBinding(pattern.name) : null);
-    if (binding && binding.constant) ev.env.set(binding, kind);
+    if (binding && binding.constantViolations.length === 0) ev.env.set(binding, kind);
     else if (binding && binding.kind === 'param') ev.params.set(binding, kind);
     return;
   }
@@ -1878,13 +1878,23 @@ function readsThrough(start) {
 // whether it comes before or after the JSX that calls it. What every
 // identifier names, and where each function and declaration stands, is
 // recorded first, so the bodies read see each of them.
-export function resolveCallees(program, callPaths, importedIds) {
+//
+// Only the lowering of JSX asks what a call reads (isPotentiallyReactive and
+// what it reaches), so a module with no JSX, which the plugin still compiles
+// for its server actions and development names, passes `callPaths` null: the
+// records of the module before it are let go of, and nothing is read.
+//
+// `onJsxElement` is called for each JSX element as the walk enters it, before
+// the names in it are recorded, for a rewrite of the element's own children
+// that has to come before them (the plugin's spreadChildren).
+export function resolveCallees(program, callPaths, importedIds, onJsxElement) {
   references = new WeakMap();
   functionPaths = new WeakMap();
   declaratorPaths = new WeakMap();
   decided = new WeakMap();
   declaredKinds = new WeakMap();
   opaqueBindings = new WeakMap();
+  if (callPaths === null) return;
   program.traverse({
     ReferencedIdentifier(path) {
       if (path.isIdentifier()) references.set(path.node, path.scope.getBinding(path.node.name) || null);
@@ -1894,6 +1904,9 @@ export function resolveCallees(program, callPaths, importedIds) {
     },
     VariableDeclarator(path) {
       declaratorPaths.set(path.node, path);
+    },
+    JSXElement(path) {
+      onJsxElement(path);
     },
   });
   scopeNamesCache = new WeakMap();

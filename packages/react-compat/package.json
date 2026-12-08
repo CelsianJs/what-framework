@@ -7,7 +7,15 @@
     "./src/hydrate-islands.js",
     "./src/claim-islands.js",
     "./src/class.js",
-    "./src/mixed-translate.js"
+    "./src/mixed-translate.js",
+    "./dist/hydrate-islands.js",
+    "./dist/claim-islands.js",
+    "./dist/class.js",
+    "./dist/mixed-translate.js",
+    "./dist/hydrate-islands.min.js",
+    "./dist/claim-islands.min.js",
+    "./dist/class.min.js",
+    "./dist/mixed-translate.min.js"
   ],
   "main": "src/index.js",
   "types": "index.d.ts",
@@ -17,77 +25,132 @@
   "exports": {
     ".": {
       "types": "./index.d.ts",
+      "development": "./src/index.js",
+      "production": "./dist/index.min.js",
+      "node": "./src/index.js",
+      "module": "./dist/index.js",
       "import": "./src/index.js",
       "default": "./src/index.js"
     },
     "./dom": {
       "types": "./dom.d.ts",
+      "development": "./src/dom.js",
+      "production": "./dist/dom.min.js",
+      "node": "./src/dom.js",
+      "module": "./dist/dom.js",
       "import": "./src/dom.js",
       "default": "./src/dom.js"
     },
     "./mixed": {
       "types": "./mixed.d.ts",
+      "development": "./src/mixed-entry.js",
+      "production": "./dist/mixed-entry.min.js",
+      "node": "./src/mixed-entry.js",
+      "module": "./dist/mixed-entry.js",
       "import": "./src/mixed-entry.js",
       "default": "./src/mixed-entry.js"
     },
     "./hydrate-islands": {
       "types": "./hydrate-islands.d.ts",
+      "development": "./src/hydrate-islands.js",
+      "production": "./dist/hydrate-islands.min.js",
+      "node": "./src/hydrate-islands.js",
+      "module": "./dist/hydrate-islands.js",
       "import": "./src/hydrate-islands.js",
       "default": "./src/hydrate-islands.js"
     },
     "./claim-islands": {
       "types": "./claim-islands.d.ts",
+      "development": "./src/claim-islands.js",
+      "production": "./dist/claim-islands.min.js",
+      "node": "./src/claim-islands.js",
+      "module": "./dist/claim-islands.js",
       "import": "./src/claim-islands.js",
       "default": "./src/claim-islands.js"
     },
     "./class": {
       "types": "./class.d.ts",
+      "development": "./src/class.js",
+      "production": "./dist/class.min.js",
+      "node": "./src/class.js",
+      "module": "./dist/class.js",
       "import": "./src/class.js",
       "default": "./src/class.js"
     },
     "./jsx-runtime": {
       "types": "./jsx-runtime.d.ts",
+      "development": "./src/jsx-runtime.js",
+      "production": "./dist/jsx-runtime.min.js",
+      "node": "./src/jsx-runtime.js",
+      "module": "./dist/jsx-runtime.js",
       "import": "./src/jsx-runtime.js",
       "default": "./src/jsx-runtime.js"
     },
     "./jsx-dev-runtime": {
       "types": "./jsx-dev-runtime.d.ts",
+      "development": "./src/jsx-dev-runtime.js",
+      "production": "./dist/jsx-dev-runtime.min.js",
+      "node": "./src/jsx-dev-runtime.js",
+      "module": "./dist/jsx-dev-runtime.js",
       "import": "./src/jsx-dev-runtime.js",
       "default": "./src/jsx-dev-runtime.js"
     },
     "./compiler-runtime": {
       "types": "./compiler-runtime.d.ts",
+      "development": "./src/compiler-runtime.js",
+      "production": "./dist/compiler-runtime.min.js",
+      "node": "./src/compiler-runtime.js",
+      "module": "./dist/compiler-runtime.js",
       "import": "./src/compiler-runtime.js",
       "default": "./src/compiler-runtime.js"
     },
     "./vite": {
       "types": "./vite.d.ts",
+      "development": "./src/vite-plugin.js",
+      "production": "./dist/vite-plugin.min.js",
       "import": "./src/vite-plugin.js",
       "default": "./src/vite-plugin.js"
     },
     "./dom/server": {
       "types": "./dom-server.d.ts",
+      "development": "./src/dom-server.js",
+      "production": "./dist/dom-server.min.js",
+      "node": "./src/dom-server.js",
+      "module": "./dist/dom-server.js",
       "import": "./src/dom-server.js",
       "default": "./src/dom-server.js"
     },
     "./dom/static": {
       "types": "./dom-static.d.ts",
+      "development": "./src/dom-static.js",
+      "production": "./dist/dom-static.min.js",
+      "node": "./src/dom-static.js",
+      "module": "./dist/dom-static.js",
       "import": "./src/dom-static.js",
       "default": "./src/dom-static.js"
     },
     "./reconciler": {
       "types": "./reconciler.d.ts",
+      "development": "./src/reconciler.js",
+      "production": "./dist/reconciler.min.js",
+      "node": "./src/reconciler.js",
+      "module": "./dist/reconciler.js",
       "import": "./src/reconciler.js",
       "default": "./src/reconciler.js"
     },
     "./reconciler/constants": {
       "types": "./reconciler-constants.d.ts",
+      "development": "./src/reconciler-constants.js",
+      "production": "./dist/reconciler-constants.min.js",
+      "node": "./src/reconciler-constants.js",
+      "module": "./dist/reconciler-constants.js",
       "import": "./src/reconciler-constants.js",
       "default": "./src/reconciler-constants.js"
     }
   },
   "files": [
     "src",
+    "dist/**/*.js",
     "index.d.ts",
     "dom.d.ts",
     "jsx-runtime.d.ts",
@@ -123,7 +186,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/CelsianJs/what-framework"
+    "url": "https://github.com/CelsianJs/what-framework",
+    "directory": "packages/react-compat"
   },
   "bugs": {
     "url": "https://github.com/CelsianJs/what-framework/issues"

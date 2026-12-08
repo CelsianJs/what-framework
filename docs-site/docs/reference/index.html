@@ -70,6 +70,7 @@
           <li><a href="#accessibility">Focus / ARIA / Keys</a></li>
           <li><a href="#scheduler">scheduleRead / scheduleWrite</a></li>
           <li><a href="#ssr">renderToString / Stream</a></li>
+          <li><a href="#islands">Islands &amp; islands-lite</a></li>
           <li><a href="#server-actions">action / Form</a></li>
         </ul>
       </div>
@@ -334,7 +335,7 @@
 
           <div class="callout">
             <p class="callout-title">An <code>element</code> below can come from <code>h()</code>, the automatic JSX runtime, or what-compiler's server target</p>
-            <p>The What Vite plugin compiles every module it transforms for the server with what-compiler's server target (<code>generate: "ssr"</code> on the Babel plugin), which lowers JSX to string templates these renderers accept; JSX compiled for the client builds DOM and is refused in a server build (<code>ERR_COMPILED_JSX_IN_SSR</code>). <code>hydrate()</code> adopts the server DOM for an <code>h()</code> tree, and for compiled JSX built with what-compiler's <code>hydratable</code> option, which the Vite plugin turns on (<code>hydratable: 'auto'</code>) for a project that renders on the server; JSX compiled without it is rendered again on the client and reported once as an <code>ERR_HYDRATION_MISMATCH</code> of kind <code>not-hydratable</code>.</p>
+            <p>The What Vite plugin compiles every module it transforms for the server with what-compiler's server target (<code>generate: "ssr"</code> on the Babel plugin), which lowers JSX to string templates these renderers accept; JSX compiled for the client builds DOM and is refused in a server build (<code>ERR_COMPILED_JSX_IN_SSR</code>). When the optional Rust/OXC native backend (<code>packages/compiler-native</code>) is available, <code>what-compiler/vite</code> uses it automatically with transparent Babel fallback (set <code>WHAT_COMPILER_JS=1</code> or <code>what({ native: false })</code> to force Babel). <code>hydrate()</code> adopts the server DOM for an <code>h()</code> tree, and for compiled JSX built with what-compiler's <code>hydratable</code> option, which the Vite plugin turns on (<code>hydratable: 'auto'</code>) for a project that renders on the server; JSX compiled without it is rendered again on the client and reported once as an <code>ERR_HYDRATION_MISMATCH</code> of kind <code>not-hydratable</code>.</p>
           </div>
 
           <table>
@@ -347,11 +348,27 @@
               <tr><td><code>renderToHydratableString(element)</code></td><td>Render with hydration markers so the client can reuse the server DOM</td></tr>
               <tr><td><code>renderToStringAsync(element, ctx?, options?)</code></td><td>The settled page as one string. Renders on the streaming engine and waits for everything a stream waits for: a resource inside or outside a <code>&lt;Suspense&gt;</code>, an async component, a <code>lazy()</code> component. Returns <code>{ body, head, loaderData, resources, owned, ctx }</code>: keyed resources are in <code>resources</code>, a resource with no <code>key</code> is in <code>owned</code>, by owner. Rejects with the error that failed the render; <code>options.onError</code> receives the errors the render contains</td></tr>
               <tr><td><code>renderToStream(element, options?)</code></td><td>Streaming SSR, shell first: returns <code>{ shellReady, allReady, response, pipe, readable, abort }</code>, also async-iterable. Each <code>&lt;Suspense&gt;</code> boundary follows when its data is ready</td></tr>
-              <tr><td><code>renderDocument(pageModule, reqCtx, opts)</code></td><td>The full-stack entry: runs the page's <code>loader</code>, renders through <code>renderToStringAsync</code>, and returns a complete HTML document with the collected head and one <code>&lt;script id="__what_data"&gt;</code> hydration payload (<code>loaderData</code> is <code>null</code> there when the module has no loader). <code>pageModule</code> may be <code>{ default, loader }</code> or a bare component, and <code>reqCtx.params</code> are spread onto it as props beside <code>loaderData</code>. Because it goes through <code>renderToStringAsync</code>, the page it returns is settled: resources, async components and <code>lazy()</code> components included. Options: <code>clientEntry</code> (the only thing that emits a client <code>&lt;script type="module"&gt;</code>), <code>lang</code>, <code>bodyClass</code>, <code>head</code>, <code>csrfToken</code></td></tr>
+              <tr><td><code>renderDocument(pageModule, reqCtx, opts)</code></td><td>The full-stack entry: runs the page's <code>loader</code>, renders through <code>renderToStringAsync</code>, and returns a complete HTML document with the collected head and one <code>&lt;script id="__what_data"&gt;</code> hydration payload (<code>loaderData</code> is <code>null</code> there when the module has no loader). <code>pageModule</code> may be <code>{ default, loader }</code> or a bare component, and <code>reqCtx.params</code> are spread onto it as props beside <code>loaderData</code>. Because it goes through <code>renderToStringAsync</code>, the page it returns is settled: resources, async components and <code>lazy()</code> components included. Options: <code>clientEntry</code> (the only thing that emits a client <code>&lt;script type="module"&gt;</code>), <code>lang</code>, <code>htmlAttrs</code>, <code>bodyClass</code>, <code>bodyAttrs</code>, <code>viewport</code> (<code>string | false</code>, auto-deduped when <code>&lt;Head&gt;</code> or <code>head</code> supplies a viewport meta tag), <code>head</code>, <code>csrfToken</code>, <code>nonce</code></td></tr>
               <tr><td><code>generateStaticPage(page, data)</code></td><td>Build-time HTML for a <code>definePage()</code> config. The page component renders inside a component frame, so hooks in its own body (useState, useEffect, onMount, a root Context.Provider) work</td></tr>
               <tr><td><code>hydrate(element, container, { onHydrationError }?)</code></td><td>Client counterpart to <code>mount()</code>: adopts the server-rendered DOM (no node created where it matches, nothing the server sent fetched again) and returns the unmount function. A mismatch reports <code>ERR_HYDRATION_MISMATCH</code> in development and calls <code>onHydrationError</code> in every build, and only the differing part is rendered again</td></tr>
               <tr><td><code>definePage(config)</code></td><td>Page config: mode (static/server/client/hybrid), title, meta, islands</td></tr>
               <tr><td><code>server(Component)</code></td><td>Mark component as server-only (no JS shipped)</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="islands">Islands &amp; Light Islands</h2>
+          <p>Full islands come from <code>what-framework/server</code> (or <code>what-server/islands</code>); the zero-core lightweight client loader comes from <code>what-framework/islands-lite</code> (or <code>what-server/islands-lite</code>). <a href="../learn/islands.html">Learn more →</a></p>
+
+          <table>
+            <thead>
+              <tr><th>Function</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>Island({ name, as?, class?, className?, style?, mode?, props?, clientOnly?, lite? })</code></td><td>Server island host marker (default <code>&lt;div&gt;</code>). Validates <code>as</code> against safe lowercase HTML container tags; preserves <code>data-island</code> after hydration and marks <code>data-island-hydrated="true"</code>. Pass <code>clientOnly</code>, <code>lite</code>, or <code>mode="light"</code> to emit <code>data-island-lite="true"</code> for <code>islands-lite</code></td></tr>
+              <tr><td><code>island(name, loader, opts?)</code> / <code>hydrateIslands(opts?)</code> / <code>autoIslands(registry, opts?)</code></td><td>Register and hydrate full What islands idempotently across <code>load</code>, <code>idle</code>, <code>visible</code>, <code>action</code>, <code>media</code>, and <code>static</code> modes. Automatically skips <code>[data-island-hydrated]</code> and <code>[data-island-lite]</code> hosts</td></tr>
+              <tr><td><code>registerLightIsland(name, loader, opts?)</code></td><td>From <code>what-framework/islands-lite</code>: register a client-only setup function or <code>{ mount }</code> / <code>{ setup }</code> loader (~1.8 KB gzipped, zero <code>what-core</code> dependency)</td></tr>
+              <tr><td><code>mountLightIslands(opts?)</code></td><td>From <code>what-framework/islands-lite</code>: scan and mount registered light islands and return a <code>dispose()</code> cleanup function</td></tr>
+              <tr><td><code>onLightMount(fn)</code> / <code>onMount(fn)</code></td><td>Register a mount callback (and optional cleanup) inside a light island setup function. Use <code>onLightMount</code> from <code>what-framework/islands-lite</code> or <code>onMount</code> from <code>what-server/islands-lite</code></td></tr>
             </tbody>
           </table>
 
@@ -453,11 +470,16 @@
   renderToString, renderToStringWithHead,
   renderToHydratableString, renderToStringAsync,
   renderToStream, renderDocument, generateStaticPage,
-  definePage, server,
+  definePage, server, Island, island, hydrateIslands,
   action, Form,
   generateCsrfToken,
 } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
-<span class="comment">// (what-framework/server also exports useOptimistic: the root entry's, above)</span></code></pre>
+<span class="comment">// (what-framework/server also exports useOptimistic: the root entry's, above)</span>
+
+<span class="comment">// Lightweight client-only islands (~1.8 KB gzipped, zero what-core dependency)</span>
+<span class="keyword">import</span> {
+  registerLightIsland, mountLightIslands, onLightMount,
+} <span class="keyword">from</span> <span class="string">'what-framework/islands-lite'</span>;</code></pre>
 
         </div>
 
@@ -479,6 +501,7 @@
             <li><a href="#head">Head Management</a></li>
             <li><a href="#helpers">Helpers</a></li>
             <li><a href="#ssr">SSR</a></li>
+            <li><a href="#islands">Islands &amp; Light Islands</a></li>
             <li><a href="#server-actions">Server Actions</a></li>
             <li><a href="#routing">Router</a></li>
             <li><a href="#quick-reference">Quick Reference</a></li>

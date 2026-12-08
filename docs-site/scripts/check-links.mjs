@@ -62,8 +62,9 @@ export function checkLinks(dist) {
   for (const file of files.filter((path) => /\/llms[^/]*\.txt$/.test(path))) {
     for (const [, link] of readFileSync(file, 'utf8').matchAll(/\]\(([^)]+)\)/g)) check(file, link);
   }
-  const indexPath = join(dist, 'search-index.json');
-  for (const entry of JSON.parse(readFileSync(indexPath, 'utf8'))) check(indexPath, entry.route);
+  for (const indexPath of files.filter((path) => /(^|\/)search-index\.json$/.test(path))) {
+    for (const entry of JSON.parse(readFileSync(indexPath, 'utf8'))) check(indexPath, entry.route);
+  }
 
   if (problems.length) {
     throw new Error(`docs-site build: ${problems.length} broken internal links\n${problems.join('\n')}`);

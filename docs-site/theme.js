@@ -19,7 +19,7 @@
   // Apply immediately (before paint)
   apply(getPreferred());
 
-  // Wire up toggle buttons once DOM is ready
+  // Wire up toggle buttons and accessible version switcher once DOM is ready
   function init() {
     document.querySelectorAll('.theme-toggle').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -27,6 +27,24 @@
         apply(current === 'dark' ? 'light' : 'dark');
       });
     });
+
+    var switchers = document.querySelectorAll('[data-version-switcher]');
+    switchers.forEach(function (el) {
+      el.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && el.open) {
+          el.open = false;
+          var trigger = el.querySelector('summary');
+          if (trigger) trigger.focus();
+        }
+      });
+    });
+    if (switchers.length) {
+      document.addEventListener('click', function (e) {
+        switchers.forEach(function (el) {
+          if (el.open && !el.contains(e.target)) el.open = false;
+        });
+      });
+    }
   }
 
   if (document.readyState === 'loading') {

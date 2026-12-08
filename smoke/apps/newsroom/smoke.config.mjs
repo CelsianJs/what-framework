@@ -13,7 +13,7 @@
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
-import { startProcess, waitForHttp, withPage } from '../../harness/index.mjs';
+import { appServerEnv, startProcess, waitForHttp, withPage } from '../../harness/index.mjs';
 
 const SLOW_MS = 1200; // the "most read" query (src/db.js default)
 const FAST_MS = 120; // the markets brief
@@ -62,6 +62,9 @@ export default {
   // Buildless: `npm run dev` is `node --watch server.js`, the server and the
   // development tier the suite runs in either mode (smoke/README.md).
   dev: 'buildless: `npm run dev` runs the same server and development tier as the build mode',
+  // `--mode=production` serves it with NODE_ENV=production and asserts the
+  // page loaded what-core's buildless tier (smoke/README.md).
+  production: true,
 
   covers: [
     'render:server',
@@ -96,7 +99,7 @@ export default {
 
     const server = startProcess('node', ['--expose-gc', 'server.js'], {
       cwd: workDir,
-      env: { ...process.env, PORT: String(appPort), NEWSROOM_DIAGNOSTICS: '1' },
+      env: appServerEnv({ PORT: String(appPort), NEWSROOM_DIAGNOSTICS: '1' }),
     });
     await waitForHttp(`${base}/__diag/heap`, { child: server });
 

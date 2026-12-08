@@ -39,19 +39,34 @@
 
 import { h, Fragment } from 'what-core';
 import { _$Island } from 'what-core/render';
-import { _enterRow, _leaveRow, _symbolChild, _tracksRows, getServerContext, isVNode } from 'what-core/internal';
+import {
+  _assignOwnerPath,
+  _beginComponentSSR,
+  _endComponentSSR,
+  _enterRow,
+  _leaveRow,
+  _runComponentSync,
+  _symbolChild,
+  _tracksRows,
+  __DEV__,
+  getServerContext,
+  isVNode,
+} from 'what-core/internal';
 import { TEXT_ONLY_ELEMENTS, isUnsafeUrl } from 'what-core/internal/markup-rules';
-import { _afterOpen, _enterSelect, _field, _isDevMode, _leaveSelect, _rawText, _renderOption, _resolveInnerHTML, ElementParts, escapeHtml, OWN_PROPS, renderAttrs, styleText, VOID_ELEMENTS } from './html.js';
-import { ARRAY_CLOSE, ARRAY_OPEN, Html, claim, isForeignHtml, isHtml, rowKeys } from './compiled.js';
+import { _afterOpen, _claimThrow, _componentProps, _enterSelect, _field, _isDevMode, _leaveSelect, _rawText, _renderOption, _resolveInnerHTML, ElementParts, escapeHtml, NO_CHILDREN, OWN_PROPS, renderAttrs, sink, styleText, VOID_ELEMENTS } from './html.js';
+import { ARRAY_CLOSE, ARRAY_OPEN, Html, REGION_CLOSE, REGION_EMPTY, REGION_OPEN, arrayOpenRowKeys, claim, isForeignHtml, isHtml, placeKey, rowKeys, splitHead } from './compiled.js';
 
 // Compiled JSX: HTML, or HTML with what is rendered when it is placed. The
 // HTML is `h` followed by `s`, or by the parts in `p`: `h` is the markup's
 // leading template string, kept apart so that a hydration key can go into its
 // first element without reading (and copying) everything after it.
 class Markup extends Html {
-  constructor(h, f, list) {
+  constructor(h, f, list, hs) {
     super();
     this.h = h;
+    // Pre-split [beforeKey, afterKey] for O(1) data-hk insertion on `h`, or null.
+    /** @type {[string, string] | null} */
+    this.hs = hs;
     // The HTML after `h`; null once there are parts.
     /** @type {string | null} */
     this.s = '';
@@ -77,11 +92,35 @@ class Markup extends Html {
   // hydration key for a hydratable one (compiled.js): what is written first
   // goes through claim() while one is pending.
   render(renderChild, hk, ns) {
-    let html = hk !== null && this.list ? keyed(hk, ARRAY_OPEN) + this.rowKeys() : '';
-    html += keyed(hk, this.h);
-    if (this.s !== null) html += keyed(hk, this.s);
-    else if (hk === null || hk.key === null) html += this.renderParts(renderChild, hk, ns);
-    else {
+    return this.renderInto('', renderChild, hk, ns);
+  }
+
+  renderInto(html, renderChild, hk, ns) {
+    if (hk !== null && hk.key !== null) {
+      if (this.list) {
+        html += this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN;
+        hk.key = null;
+        html += this.h;
+      } else if (this.hs !== null) {
+        const key = hk.key;
+        hk.key = null;
+        html += this.hs[0];
+        html += key;
+        html += this.hs[1];
+      } else {
+        html += claim(hk, this.h);
+      }
+    } else {
+      if (hk !== null && this.list) {
+        html += this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN;
+      }
+      html += this.h;
+    }
+    if (this.s !== null) {
+      html += hk !== null && hk.key !== null ? claim(hk, this.s) : this.s;
+    } else if (hk === null || hk.key === null) {
+      html = this.renderPartsInto(html, renderChild, hk, ns);
+    } else {
       // A fragment can start without a string. Until something writes, a
       // deferred part may still be the first element of the component.
       const partNs = this.childNs(ns);
@@ -89,28 +128,68 @@ class Markup extends Html {
       for (let i = 0; i < p.length; i++) {
         const part = p[i];
         if (typeof part === 'string') html += keyed(hk, part);
-        else if (!isMarkupPart(part)) html += renderChild(part, partNs, true);
-        else if (part instanceof AttrSlot) {
-          html += keyed(hk, part.take(p, i));
-          i += part.n;
-        } else html += part.render(renderChild, hk, partNs);
+        else if (typeof part === 'function') html += renderChild(part, partNs, true);
+        else if (part instanceof Html && Html.is(part)) {
+          if (part instanceof AttrSlot) {
+            html += keyed(hk, part.take(p, i));
+            i += part.n;
+          } else if (part.renderInto !== undefined) html = part.renderInto(html, renderChild, hk, partNs);
+          else html += part.render(renderChild, hk, partNs);
+        } else if (isForeignHtml(part)) html += part.render(renderChild, hk, partNs);
+        else html += renderChild(part, partNs, true);
       }
     }
-    return hk !== null && this.list ? html + keyed(hk, ARRAY_CLOSE) : html;
+    return hk !== null && this.list ? html + ARRAY_CLOSE : html;
   }
 
-  renderParts(renderChild, hk, ns) {
+  renderPartsInto(html, renderChild, hk, ns) {
     const partNs = this.childNs(ns);
     const p = /** @type {any[]} */ (this.p);
-    let html = '';
     for (let i = 0; i < p.length; i++) {
       const part = p[i];
       if (typeof part === 'string') html += part;
-      else if (!isMarkupPart(part)) html += renderChild(part, partNs, true);
-      else if (part instanceof AttrSlot) {
-        html += part.take(p, i);
-        i += part.n;
-      } else html += part.render(renderChild, hk, partNs);
+      else if (typeof part === 'function') {
+        if (part._signal || part._mapArray) {
+          html += renderChild(part, partNs, true);
+        } else {
+          const savedHtml = html;
+          try {
+            const v = part();
+            if (typeof v === 'number') {
+              if (sink.text !== null) sink.text += v;
+              if (hk !== null) { html += REGION_OPEN; html += v; html += REGION_CLOSE; }
+              else html += v;
+            } else if (typeof v === 'string') {
+              if (sink.text !== null) sink.text += v;
+              if (hk !== null) { html += REGION_OPEN; html += escapeHtml(v); html += REGION_CLOSE; }
+              else html += escapeHtml(v);
+            } else if (v == null || v === false || v === true) {
+              if (hk !== null) html += REGION_EMPTY;
+            } else if (v instanceof Html && Html.is(v)) {
+              if (hk !== null) {
+                html += REGION_OPEN;
+                html = v.renderInto !== undefined ? v.renderInto(html, renderChild, hk, partNs) : html + v.render(renderChild, hk, partNs);
+                html += REGION_CLOSE;
+              } else {
+                html = v.renderInto !== undefined ? v.renderInto(html, renderChild, null, partNs) : html + v.render(renderChild, null, partNs);
+              }
+            } else {
+              html += renderChild(() => v, partNs, true);
+            }
+          } catch (e) {
+            if (!_claimThrow(e)) throw e;
+            html = savedHtml;
+            if (hk !== null) html += REGION_EMPTY;
+          }
+        }
+      } else if (part instanceof Html && Html.is(part)) {
+        if (part instanceof AttrSlot) {
+          html += part.take(p, i);
+          i += part.n;
+        } else if (part.renderInto !== undefined) html = part.renderInto(html, renderChild, hk, partNs);
+        else html += part.render(renderChild, hk, partNs);
+      } else if (isForeignHtml(part)) html += part.render(renderChild, hk, partNs);
+      else html += renderChild(part, partNs, true);
     }
     return html;
   }
@@ -123,10 +202,10 @@ class Markup extends Html {
   // Its HTML as a string, or the strings and what is rendered between them
   // (compiled.js). Hydratable markup, list markers included.
   parts() {
-    if (this.s !== null) return this.list ? ARRAY_OPEN + this.rowKeys() + this.h + this.s + ARRAY_CLOSE : this.h + this.s;
+    if (this.s !== null) return this.list ? (this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN) + this.h + this.s + ARRAY_CLOSE : this.h + this.s;
     const p = /** @type {any[]} */ (this.p);
     /** @type {any[]} */
-    const parts = this.list ? [ARRAY_OPEN + this.rowKeys()] : [];
+    const parts = this.list ? [this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN] : [];
     if (this.h) parts.push(this.h);
     for (let i = 0; i < p.length; i++) {
       const part = p[i];
@@ -145,7 +224,7 @@ class Markup extends Html {
   // has to render itself.
   pour(put, seg, from, frame, root, skip) {
     if (from === 0) {
-      if (this.list) put(seg, ARRAY_OPEN + this.rowKeys());
+      if (this.list) put(seg, this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN);
       put(seg, this.h);
       if (this.s !== null) put(seg, this.s);
     }
@@ -182,6 +261,954 @@ class Markup extends Html {
   // a <script> or <style> is never raw text.
   childNs(ns) {
     return ns === null && !this.f ? null : 'foreign';
+  }
+}
+
+// Compact compiled markup for templates with a single leading plain/class/enum
+// attribute slot and 0..4 string-or-function child holes (e.g. small components).
+// Avoids allocating a parts array or intermediate ConsString trees during ssr(),
+// and renders directly left-leaning into the caller's string accumulator.
+function renderChildFnInto(html, fn, renderChild, hk, partNs) {
+  if (fn._signal || fn._mapArray) {
+    html += renderChild(fn, partNs, true);
+    return html;
+  }
+  const savedHtml = html;
+  try {
+    const v = fn();
+    if (typeof v === 'number') {
+      if (sink.text !== null) sink.text += v;
+      if (hk !== null) { html += REGION_OPEN; html += v; html += REGION_CLOSE; }
+      else html += v;
+    } else if (typeof v === 'string') {
+      if (sink.text !== null) sink.text += v;
+      if (hk !== null) { html += REGION_OPEN; html += escapeHtml(v); html += REGION_CLOSE; }
+      else html += escapeHtml(v);
+    } else if (v == null || v === false || v === true) {
+      if (hk !== null) html += REGION_EMPTY;
+    } else if (v instanceof Html && Html.is(v)) {
+      if (hk !== null) {
+        html += REGION_OPEN;
+        html = v.renderInto !== undefined ? v.renderInto(html, renderChild, hk, partNs) : html + v.render(renderChild, hk, partNs);
+        html += REGION_CLOSE;
+      } else {
+        html = v.renderInto !== undefined ? v.renderInto(html, renderChild, null, partNs) : html + v.render(renderChild, null, partNs);
+      }
+    } else {
+      html += renderChild(() => v, partNs, true);
+    }
+  } catch (e) {
+    if (!_claimThrow(e)) throw e;
+    html = savedHtml;
+    if (hk !== null) html += REGION_EMPTY;
+  }
+  return html;
+}
+
+class FastMarkup extends Html {
+  constructor(t, a0, a1, a2, a3, a4) {
+    super();
+    this.t = t;
+    this.a0 = a0;
+    this.a1 = a1;
+    this.a2 = a2;
+    this.a3 = a3;
+    this.a4 = a4;
+  }
+
+  render(renderChild, hk, ns) {
+    return hk === null
+      ? this.renderIntoPlain('', renderChild, ns)
+      : this.renderIntoHyd('', renderChild, hk, ns);
+  }
+
+  renderInto(html, renderChild, hk, ns) {
+    return hk === null
+      ? this.renderIntoPlain(html, renderChild, ns)
+      : this.renderIntoHyd(html, renderChild, hk, ns);
+  }
+
+  renderIntoPlain(html, renderChild, ns) {
+    const t = this.t;
+    const n = t.length - 1;
+    const a0 = this.a0;
+    let v0;
+    if (typeof a0 === 'function') {
+      try {
+        v0 = a0();
+      } catch (e) {
+        if (_isDevMode) {
+          console.warn(`[what-server] Skipping attribute ${JSON.stringify(t.slots[0].name)}: its value threw during SSR: ${e.message}`);
+        }
+        v0 = undefined;
+      }
+      if (typeof v0 === 'function') v0 = undefined;
+    } else {
+      v0 = a0;
+    }
+    if (v0 === '') {
+      html += t._headEmptyT1;
+    } else if (typeof v0 === 'string') {
+      html += t._headOpen;
+      html += escapeHtml(v0);
+      html += t._closeT1;
+    } else if (v0 == null) {
+      html += t._headT1;
+    } else {
+      html += t[0];
+      html += attribute(t.slots[0], v0);
+      html += t[1];
+    }
+    if (n === 1) return html;
+    const partNs = ns === null ? null : 'foreign';
+    if (n === 5 && typeof this.a1 === 'string' && typeof this.a2 === 'string' && typeof this.a3 === 'string') {
+      html += this.a1;
+      html += t[2];
+      html += this.a2;
+      html += t[3];
+      html += this.a3;
+      const a4 = this.a4;
+      if (typeof a4 === 'string') {
+        html += t[4];
+        html += a4;
+        html += t[5];
+        return html;
+      }
+      if (!a4._signal && !a4._mapArray) {
+        const savedHtml = html;
+        try {
+          const v = a4();
+          if (typeof v === 'number') {
+            if (sink.text !== null) sink.text += v;
+            html += t[4];
+            html += v;
+            html += t[5];
+            return html;
+          }
+          if (typeof v === 'string') {
+            if (sink.text !== null) sink.text += v;
+            html += t[4];
+            html += escapeHtml(v);
+            html += t[5];
+            return html;
+          }
+          if (v == null || v === false || v === true) {
+            html += t[4];
+            html += t[5];
+            return html;
+          }
+          html += t[4];
+          if (v instanceof Html && Html.is(v)) {
+            html = v.renderInto !== undefined ? v.renderInto(html, renderChild, null, partNs) : html + v.render(renderChild, null, partNs);
+          } else {
+            html += renderChild(() => v, partNs, true);
+          }
+          html += t[5];
+          return html;
+        } catch (e) {
+          if (!_claimThrow(e)) throw e;
+          html = savedHtml;
+          html += t[4];
+          html += t[5];
+          return html;
+        }
+      }
+      html += t[4];
+      html += renderChild(a4, partNs, true);
+      html += t[5];
+      return html;
+    }
+    for (let k = 1; k < n; k++) {
+      const hole = k === 1 ? this.a1 : k === 2 ? this.a2 : k === 3 ? this.a3 : this.a4;
+      if (typeof hole === 'string') html += hole;
+      else html = renderChildFnInto(html, hole, renderChild, null, partNs);
+      html += t[k + 1];
+    }
+    return html;
+  }
+
+  renderIntoHyd(html, renderChild, hk, ns) {
+    const t = this.t;
+    const n = t.length - 1;
+    const a0 = this.a0;
+    let v0;
+    if (typeof a0 === 'function') {
+      try {
+        v0 = a0();
+      } catch (e) {
+        if (_isDevMode) {
+          console.warn(`[what-server] Skipping attribute ${JSON.stringify(t.slots[0].name)}: its value threw during SSR: ${e.message}`);
+        }
+        v0 = undefined;
+      }
+      if (typeof v0 === 'function') v0 = undefined;
+    } else {
+      v0 = a0;
+    }
+    if (hk.key !== null) {
+      const key = hk.key;
+      hk.key = null;
+      const hs = t._hsplit;
+      if (hs !== null) {
+        html += hs[0];
+        html += key;
+        if (v0 === '') {
+          html += t._hs1EmptyT1;
+        } else if (typeof v0 === 'string') {
+          html += t._hs1Open;
+          html += escapeHtml(v0);
+          html += t._closeT1;
+        } else if (v0 == null) {
+          html += t._hs1T1;
+        } else {
+          html += hs[1];
+          html += attribute(t.slots[0], v0);
+          html += t[1];
+        }
+      } else {
+        html += placeKey(t[0], key);
+        if (v0 === '') {
+          html += t.slots[0].empty;
+          html += t[1];
+        } else if (typeof v0 === 'string') {
+          html += t.slots[0].open;
+          html += escapeHtml(v0);
+          html += t._closeT1;
+        } else if (v0 == null) {
+          html += t[1];
+        } else {
+          html += attribute(t.slots[0], v0);
+          html += t[1];
+        }
+      }
+    } else if (v0 === '') {
+      html += t._headEmptyT1;
+    } else if (typeof v0 === 'string') {
+      html += t._headOpen;
+      html += escapeHtml(v0);
+      html += t._closeT1;
+    } else if (v0 == null) {
+      html += t._headT1;
+    } else {
+      html += t[0];
+      html += attribute(t.slots[0], v0);
+      html += t[1];
+    }
+    if (n === 1) return html;
+    const partNs = ns === null ? null : 'foreign';
+    if (n === 5 && typeof this.a1 === 'string' && typeof this.a2 === 'string' && typeof this.a3 === 'string') {
+      html += this.a1;
+      html += t[2];
+      html += this.a2;
+      html += t[3];
+      html += this.a3;
+      const a4 = this.a4;
+      if (typeof a4 === 'string') {
+        html += t[4];
+        html += a4;
+        html += t[5];
+        return html;
+      }
+      if (!a4._signal && !a4._mapArray) {
+        const savedHtml = html;
+        try {
+          const v = a4();
+          if (typeof v === 'number') {
+            if (sink.text !== null) sink.text += v;
+            html += t._lastRegOpen;
+            html += v;
+            html += t._lastRegClose;
+            return html;
+          }
+          if (typeof v === 'string') {
+            if (sink.text !== null) sink.text += v;
+            html += t._lastRegOpen;
+            html += escapeHtml(v);
+            html += t._lastRegClose;
+            return html;
+          }
+          if (v == null || v === false || v === true) {
+            html += t._lastRegEmpty;
+            return html;
+          }
+          if (v instanceof Html && Html.is(v)) {
+            html += t._lastRegOpen;
+            html = v.renderInto !== undefined ? v.renderInto(html, renderChild, hk, partNs) : html + v.render(renderChild, hk, partNs);
+            html += t._lastRegClose;
+            return html;
+          }
+          html += t[4];
+          html += renderChild(() => v, partNs, true);
+          html += t[5];
+          return html;
+        } catch (e) {
+          if (!_claimThrow(e)) throw e;
+          html = savedHtml;
+          html += t._lastRegEmpty;
+          return html;
+        }
+      }
+      html += t[4];
+      html += renderChild(a4, partNs, true);
+      html += t[5];
+      return html;
+    }
+    for (let k = 1; k < n; k++) {
+      const hole = k === 1 ? this.a1 : k === 2 ? this.a2 : k === 3 ? this.a3 : this.a4;
+      if (typeof hole === 'string') html += hole;
+      else html = renderChildFnInto(html, hole, renderChild, hk, partNs);
+      html += t[k + 1];
+    }
+    return html;
+  }
+
+  parts() {
+    const t = this.t;
+    const n = t.length - 1;
+    const a0 = this.a0;
+    /** @type {any[]} */
+    const out = [];
+    if (typeof a0 === 'function') {
+      out.push(t[0], new Attr(t.slots[0], [t.slots[0], a0], 0));
+      let s = t[1];
+      for (let k = 1; k < n; k++) {
+        const hole = k === 1 ? this.a1 : k === 2 ? this.a2 : k === 3 ? this.a3 : this.a4;
+        if (typeof hole === 'string') {
+          s += hole;
+          s += t[k + 1];
+        } else {
+          if (s) out.push(s);
+          out.push(hole);
+          s = t[k + 1];
+        }
+      }
+      if (s) out.push(s);
+      return out;
+    }
+    let s = t[0] + attribute(t.slots[0], a0) + t[1];
+    let hasFn = false;
+    for (let k = 1; k < n; k++) {
+      const hole = k === 1 ? this.a1 : k === 2 ? this.a2 : k === 3 ? this.a3 : this.a4;
+      if (typeof hole === 'string') {
+        s += hole;
+        s += t[k + 1];
+      } else {
+        hasFn = true;
+        if (s) out.push(s);
+        out.push(hole);
+        s = t[k + 1];
+      }
+    }
+    if (!hasFn) return s;
+    if (s) out.push(s);
+    return out;
+  }
+
+  pour(put, seg, from, _frame, _root, skip) {
+    const t = this.t;
+    const n = t.length - 1;
+    if (from === 0) {
+      let head = t[0];
+      if (!skip) {
+        const a0 = this.a0;
+        if (typeof a0 === 'function') {
+          let v0;
+          try {
+            v0 = a0();
+          } catch (e) {
+            if (_isDevMode) {
+              console.warn(`[what-server] Skipping attribute ${JSON.stringify(t.slots[0].name)}: its value threw during SSR: ${e.message}`);
+            }
+            v0 = undefined;
+          }
+          if (v0 != null && typeof v0 !== 'function') {
+            head += v0 === '' ? t.slots[0].empty : typeof v0 === 'string' ? t.slots[0].open + escapeHtml(v0) + '"' : attribute(t.slots[0], v0);
+          }
+        } else if (a0 != null) {
+          head += attribute(t.slots[0], a0);
+        }
+      }
+      put(seg, head + t[1]);
+    } else {
+      put(seg, t[from]);
+    }
+    for (let k = from === 0 ? 1 : from; k < n; k++) {
+      const hole = k === 1 ? this.a1 : k === 2 ? this.a2 : k === 3 ? this.a3 : this.a4;
+      if (typeof hole === 'string') {
+        put(seg, hole + t[k + 1]);
+      } else if (!skip) {
+        return k;
+      } else {
+        put(seg, t[k + 1]);
+      }
+    }
+    return -1;
+  }
+
+  held(at) {
+    return at === 1 ? this.a1 : at === 2 ? this.a2 : at === 3 ? this.a3 : this.a4;
+  }
+
+  rootTag() {
+    const open = /^<([A-Za-z][\w:.-]*)/.exec(this.t[0]);
+    return open === null ? null : open[1];
+  }
+
+  childNs(ns) {
+    return ns === null ? null : 'foreign';
+  }
+}
+
+function callComponentVNode(vnode) {
+  return vnode.tag(_componentProps(vnode));
+}
+
+function renderComponentsPlain(html, vnodes, renderChild, root) {
+  const len = vnodes.length;
+  for (let i = 0; i < len; i++) {
+    const vnode = vnodes[i];
+    const tag = vnode.tag;
+    if (typeof tag !== 'function' || vnode.key !== null) {
+      html += renderChild(vnode, null, true);
+      continue;
+    }
+    const ctx = _beginComponentSSR(tag);
+    const site = /** @type {any} */ (vnode)._site;
+    _assignOwnerPath(ctx, ctx._parentCtx, root, site);
+    try {
+      const output = !__DEV__ && vnode.children === OWN_PROPS
+        ? (vnode.children = NO_CHILDREN, tag(vnode.props))
+        : _runComponentSync(ctx, callComponentVNode, vnode);
+      if (output !== null && typeof output === 'object') {
+        if (Html.is(output)) {
+          if (output instanceof FastMarkup) {
+            html = output.renderIntoPlain(html, renderChild, null);
+          } else if (output.renderInto !== undefined) {
+            html = output.renderInto(html, renderChild, null, null);
+          } else {
+            html += output.render(renderChild, null, null);
+          }
+        } else if (isForeignHtml(output)) {
+          html += output.render(renderChild, null, null);
+        } else {
+          html += renderChild(output, null, true);
+        }
+      } else if (typeof output === 'string') {
+        if (sink.text !== null) sink.text += output;
+        html += escapeHtml(output);
+      } else if (typeof output === 'number') {
+        if (sink.text !== null) sink.text += output;
+        html += output;
+      } else if (output != null && output !== false && output !== true) {
+        html += renderChild(output, null, true);
+      }
+    } catch (e) {
+      if (!_claimThrow(e)) throw e;
+    } finally {
+      _endComponentSSR(ctx);
+    }
+  }
+  return html;
+}
+
+function renderComponentsHyd(html, vnodes, renderChild, hk, root) {
+  const len = vnodes.length;
+  for (let i = 0; i < len; i++) {
+    const vnode = vnodes[i];
+    const tag = vnode.tag;
+    if (typeof tag !== 'function' || vnode.key !== null) {
+      html += renderChild(vnode, null, true);
+      continue;
+    }
+    const ctx = _beginComponentSSR(tag);
+    const site = /** @type {any} */ (vnode)._site;
+    if (!_assignOwnerPath(ctx, ctx._parentCtx, root, site)) {
+      try {
+        const output = !__DEV__ && vnode.children === OWN_PROPS
+          ? (vnode.children = NO_CHILDREN, tag(vnode.props))
+          : _runComponentSync(ctx, callComponentVNode, vnode);
+        if (output !== null && typeof output === 'object') {
+          if (Html.is(output)) {
+            if (output instanceof FastMarkup) {
+              html = output.renderIntoHyd(html, renderChild, hk, null);
+            } else if (output.renderInto !== undefined) {
+              html = output.renderInto(html, renderChild, hk, null);
+            } else {
+              html += output.render(renderChild, hk, null);
+            }
+          } else if (isForeignHtml(output)) {
+            html += output.render(renderChild, hk, null);
+          } else {
+            html += renderChild(output, null, true);
+          }
+        } else if (output != null && output !== false && output !== true) {
+          html += renderChild(output, null, true);
+        }
+      } catch (e) {
+        if (!_claimThrow(e)) throw e;
+      } finally {
+        _endComponentSSR(ctx);
+      }
+      continue;
+    }
+    const outer = hk.key;
+    const key = /** @type {string} */ (ctx._ownerPath);
+    hk.key = key;
+    try {
+      const output = !__DEV__ && vnode.children === OWN_PROPS
+        ? (vnode.children = NO_CHILDREN, tag(vnode.props))
+        : _runComponentSync(ctx, callComponentVNode, vnode);
+      if (output !== null && typeof output === 'object') {
+        if (Html.is(output)) {
+          if (output instanceof FastMarkup) {
+            html = output.renderIntoHyd(html, renderChild, hk, null);
+          } else if (output.renderInto !== undefined) {
+            html = output.renderInto(html, renderChild, hk, null);
+          } else {
+            html += output.render(renderChild, hk, null);
+          }
+        } else if (isForeignHtml(output)) {
+          html += output.render(renderChild, hk, null);
+        } else {
+          html += renderChild(output, null, true);
+        }
+      } else if (output != null && output !== false && output !== true) {
+        html += renderChild(output, null, true);
+      }
+    } catch (e) {
+      if (!_claimThrow(e)) throw e;
+    } finally {
+      _endComponentSSR(ctx);
+      if (hk.key === key) hk.key = outer;
+    }
+  }
+  return html;
+}
+
+// Compact compiled representation for a list whose rows are all component
+// VNodes (e.g. `cards.map(card => <Card ... />)`). Renders components in a
+// tight loop directly onto the caller's left-leaning HTML accumulator, skipping
+// per-row generic part/vnode dispatch while preserving owner paths, hydration
+// keys, OWN_PROPS first-render semantics, and streaming pour().
+class ComponentList extends Html {
+  constructor(vnodes, asArray, keys) {
+    super();
+    this.vnodes = vnodes;
+    this.list = asArray;
+    this.keys = keys;
+  }
+
+  rowKeys() {
+    return this.keys === null ? '' : rowKeys(this.keys);
+  }
+
+  render(renderChild, hk, ns) {
+    return this.renderInto('', renderChild, hk, ns);
+  }
+
+  renderInto(html, renderChild, hk, ns) {
+    const vnodes = this.vnodes;
+    if (hk !== null && this.list) {
+      html += this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN;
+      hk.key = null;
+    }
+    if (ns !== null) {
+      for (let i = 0; i < vnodes.length; i++) html += renderChild(vnodes[i], 'foreign', true);
+      return hk !== null && this.list ? html + ARRAY_CLOSE : html;
+    }
+    const root = getServerContext();
+    if (hk === null) return renderComponentsPlain(html, vnodes, renderChild, root);
+    html = renderComponentsHyd(html, vnodes, renderChild, hk, root);
+    return this.list ? html + ARRAY_CLOSE : html;
+  }
+
+  parts() {
+    if (!this.list) return this.vnodes.slice();
+    /** @type {any[]} */
+    const out = [this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN];
+    for (let i = 0; i < this.vnodes.length; i++) out.push(this.vnodes[i]);
+    out.push(ARRAY_CLOSE);
+    return out;
+  }
+
+  pour(put, seg, from, _frame, _root, skip) {
+    if (from === 0 && this.list) {
+      put(seg, this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN);
+    }
+    if (!skip && from < this.vnodes.length) return from;
+    if (this.list) put(seg, ARRAY_CLOSE);
+    return -1;
+  }
+
+  held(at) {
+    return this.vnodes[at];
+  }
+
+  rootTag() {
+    return null;
+  }
+
+  childNs(ns) {
+    return ns === null ? null : 'foreign';
+  }
+}
+
+// Compact compiled representation for a uniform list of rows whose template
+// has a single leading hoisted row attribute and static/string children.
+// Keeps the exact same evaluation order (all eager row callbacks finish before
+// any deferred row attribute runs), stores raw flat hole strings rather than
+// per-row ConsString trees, and concatenates left-leaning flat strings so
+// Buffer.from() / UTF-8 encoding flattens the result in one linear pass.
+class RowList extends Html {
+  constructor(tmpl, items, fn, arity, h0, h1, asArray, keys) {
+    super();
+    this.tmpl = tmpl;
+    this.items = items;
+    this.fn = fn;
+    this.arity = arity;
+    this.h0 = h0;
+    this.h1 = h1;
+    this.list = asArray;
+    this.keys = keys;
+  }
+
+  rowKeys() {
+    return this.keys === null ? '' : rowKeys(this.keys);
+  }
+
+  rowTail(i) {
+    const tmpl = this.tmpl;
+    const arity = this.arity;
+    if (arity === 2) return tmpl[1] + this.h0[i] + tmpl[2] + this.h1[i] + tmpl[3];
+    if (arity === 1) return tmpl[1] + this.h0[i] + tmpl[2];
+    if (arity === 0) return tmpl[1];
+    return this.h0[i];
+  }
+
+  renderRows(start, prefix) {
+    const tmpl = this.tmpl;
+    const head = tmpl[0];
+    const slot = tmpl.slots[0];
+    const items = this.items;
+    const fn = this.fn;
+    const len = items.length;
+    if (start >= len) return prefix;
+    const kind = slot.kind;
+    const arity = this.arity;
+    const h0 = this.h0;
+    const h1 = this.h1;
+    let html = prefix;
+    if (kind === KINDS.class || kind === KINDS.plain || kind === KINDS.enum) {
+      const t1 = tmpl[1];
+      const headEmptyT1 = tmpl._headEmptyT1;
+      const headOpen = tmpl._headOpen;
+      const closeT1 = tmpl._closeT1;
+      const headT1 = tmpl._headT1;
+      const sep = tmpl._sep;
+      if (arity === 2) {
+        const t2 = tmpl[2];
+        const t3 = tmpl[3];
+        // Peel row `start` so every subsequent row is unconditionally preceded by `t3`.
+        {
+          let v;
+          try {
+            v = fn(items[start]);
+          } catch (e) {
+            if (_isDevMode) {
+              console.warn(`[what-server] Skipping attribute ${JSON.stringify(slot.name)}: its value threw during SSR: ${e.message}`);
+            }
+            v = undefined;
+          }
+          if (v === '') {
+            html += headEmptyT1;
+          } else if (typeof v === 'string') {
+            html += headOpen;
+            html += escapeHtml(v);
+            html += closeT1;
+          } else if (v == null || typeof v === 'function') {
+            html += headT1;
+          } else {
+            html += head;
+            html += attribute(slot, v);
+            html += t1;
+          }
+          html += h0[start];
+          html += t2;
+          html += h1[start];
+        }
+        const t3HeadOpen = tmpl._t3HeadOpen;
+        const t3HeadT1 = tmpl._t3HeadT1;
+        for (let i = start + 1; i < len; i++) {
+          let v;
+          try {
+            v = fn(items[i]);
+          } catch (e) {
+            if (_isDevMode) {
+              console.warn(`[what-server] Skipping attribute ${JSON.stringify(slot.name)}: its value threw during SSR: ${e.message}`);
+            }
+            html += t3HeadT1;
+            html += h0[i];
+            html += t2;
+            html += h1[i];
+            continue;
+          }
+          if (v === '') {
+            html += sep;
+            html += h0[i];
+            html += t2;
+            html += h1[i];
+          } else if (typeof v === 'string') {
+            html += t3HeadOpen;
+            html += escapeHtml(v);
+            html += closeT1;
+            html += h0[i];
+            html += t2;
+            html += h1[i];
+          } else if (v == null || typeof v === 'function') {
+            html += t3HeadT1;
+            html += h0[i];
+            html += t2;
+            html += h1[i];
+          } else {
+            html += t3;
+            html += head;
+            html += attribute(slot, v);
+            html += t1;
+            html += h0[i];
+            html += t2;
+            html += h1[i];
+          }
+        }
+        html += t3;
+        return html;
+      }
+      if (arity === 1) {
+        const t2 = tmpl[2];
+        {
+          let v;
+          try {
+            v = fn(items[start]);
+          } catch (e) {
+            if (_isDevMode) {
+              console.warn(`[what-server] Skipping attribute ${JSON.stringify(slot.name)}: its value threw during SSR: ${e.message}`);
+            }
+            v = undefined;
+          }
+          if (v === '') {
+            html += headEmptyT1;
+          } else if (typeof v === 'string') {
+            html += headOpen;
+            html += escapeHtml(v);
+            html += closeT1;
+          } else if (v == null || typeof v === 'function') {
+            html += headT1;
+          } else {
+            html += head;
+            html += attribute(slot, v);
+            html += t1;
+          }
+          html += h0[start];
+        }
+        const t3HeadOpen = tmpl._t3HeadOpen;
+        const t3HeadT1 = tmpl._t3HeadT1;
+        for (let i = start + 1; i < len; i++) {
+          let v;
+          try {
+            v = fn(items[i]);
+          } catch (e) {
+            if (_isDevMode) {
+              console.warn(`[what-server] Skipping attribute ${JSON.stringify(slot.name)}: its value threw during SSR: ${e.message}`);
+            }
+            html += t3HeadT1;
+            html += h0[i];
+            continue;
+          }
+          if (v === '') {
+            html += sep;
+            html += h0[i];
+          } else if (typeof v === 'string') {
+            html += t3HeadOpen;
+            html += escapeHtml(v);
+            html += closeT1;
+            html += h0[i];
+          } else if (v == null || typeof v === 'function') {
+            html += t3HeadT1;
+            html += h0[i];
+          } else {
+            html += t2;
+            html += head;
+            html += attribute(slot, v);
+            html += t1;
+            html += h0[i];
+          }
+        }
+        html += t2;
+        return html;
+      }
+      if (arity === 0) {
+        for (let i = start; i < len; i++) {
+          let v;
+          try {
+            v = fn(items[i]);
+          } catch (e) {
+            if (_isDevMode) {
+              console.warn(`[what-server] Skipping attribute ${JSON.stringify(slot.name)}: its value threw during SSR: ${e.message}`);
+            }
+            html += headT1;
+            continue;
+          }
+          if (v === '') html += headEmptyT1;
+          else if (typeof v === 'string') { html += headOpen; html += escapeHtml(v); html += closeT1; }
+          else if (v == null || typeof v === 'function') html += headT1;
+          else { html += head; html += attribute(slot, v); html += t1; }
+        }
+        return html;
+      }
+      const headEmpty = tmpl._headEmpty;
+      for (let i = start; i < len; i++) {
+        let v;
+        try {
+          v = fn(items[i]);
+        } catch (e) {
+          if (_isDevMode) {
+            console.warn(`[what-server] Skipping attribute ${JSON.stringify(slot.name)}: its value threw during SSR: ${e.message}`);
+          }
+          html += head;
+          html += h0[i];
+          continue;
+        }
+        if (v === '') {
+          html += headEmpty;
+          html += h0[i];
+        } else if (typeof v === 'string') {
+          html += headOpen;
+          html += escapeHtml(v);
+          html += '"';
+          html += h0[i];
+        } else if (v == null || typeof v === 'function') {
+          html += head;
+          html += h0[i];
+        } else {
+          html += head;
+          html += attribute(slot, v);
+          html += h0[i];
+        }
+      }
+    } else {
+      for (let i = start; i < len; i++) {
+        html += head;
+        html += resolveRowAttr(slot, fn, items[i]);
+        html += this.rowTail(i);
+      }
+    }
+    return html;
+  }
+
+  render(_renderChild, hk) {
+    return this.renderInto('', _renderChild, hk);
+  }
+
+  renderInto(html, _renderChild, hk) {
+    const len = this.items.length;
+    let start = 0;
+    if (hk !== null) {
+      if (this.list) {
+        html += this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN;
+        hk.key = null;
+      } else if (hk.key !== null && len > 0) {
+        const tmpl = this.tmpl;
+        const hs = tmpl._hsplit;
+        const key = hk.key;
+        hk.key = null;
+        if (hs !== null) {
+          html += hs[0];
+          html += key;
+          html += hs[1];
+        } else {
+          html += placeKey(tmpl[0], key);
+        }
+        html += resolveRowAttr(tmpl.slots[0], this.fn, this.items[0]);
+        html += this.rowTail(0);
+        start = 1;
+      }
+    }
+    html = this.renderRows(start, html);
+    return hk !== null && this.list ? html + ARRAY_CLOSE : html;
+  }
+
+  parts() {
+    const tmpl = this.tmpl;
+    const head = tmpl[0];
+    const slot = tmpl.slots[0];
+    const items = this.items;
+    const fn = this.fn;
+    const len = items.length;
+    /** @type {any[]} */
+    const out = this.list ? [this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN] : [];
+    for (let i = 0; i < len; i++) {
+      out.push(head, new RowAttr(slot, fn, items[i]), this.rowTail(i));
+    }
+    if (this.list) out.push(ARRAY_CLOSE);
+    return out;
+  }
+
+  pour(put, seg, _from, _frame, _root, skip) {
+    const tmpl = this.tmpl;
+    const head = tmpl[0];
+    const len = this.items.length;
+    if (skip) {
+      if (this.list) put(seg, this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN);
+      let html = '';
+      for (let i = 0; i < len; i++) {
+        html += head;
+        html += this.rowTail(i);
+      }
+      if (html !== '') put(seg, html);
+      if (this.list) put(seg, ARRAY_CLOSE);
+      return -1;
+    }
+    if (this.list) {
+      const prefix = this.keys !== null ? arrayOpenRowKeys(this.keys) : ARRAY_OPEN;
+      put(seg, this.renderRows(0, prefix) + ARRAY_CLOSE);
+    } else if (seg.key !== null && len > 0) {
+      put(seg, head);
+      put(seg, this.renderRows(1, resolveRowAttr(tmpl.slots[0], this.fn, this.items[0]) + this.rowTail(0)));
+    } else {
+      const html = this.renderRows(0, '');
+      if (html !== '') put(seg, html);
+    }
+    return -1;
+  }
+
+  rootTag() {
+    if (this.items.length === 0) return null;
+    const open = /^<([A-Za-z][\w:.-]*)/.exec(this.tmpl[0]);
+    return open === null ? null : open[1];
+  }
+
+  childNs(ns) {
+    return ns === null ? null : 'foreign';
+  }
+}
+
+class RowAttr extends Html {
+  constructor(slot, fn, item) {
+    super();
+    this.slot = slot;
+    this.fn = fn;
+    this.item = item;
+  }
+
+  render(_renderChild, hk) {
+    return keyed(hk, this.parts());
+  }
+
+  parts() {
+    return resolveRowAttr(this.slot, this.fn, this.item);
+  }
+
+  childNs(ns) {
+    return ns;
   }
 }
 
@@ -226,17 +1253,6 @@ function appendText(m, v) {
     }
   }
   append(m, ssrText(v));
-}
-
-// Whether a part of compiled markup that is not a string is markup (isHtml)
-// rather than a child to render. Such parts are mostly markup (a reactive
-// attribute's slot, a nested template) or a component's vnode: an Html
-// instance is asked for its brand, any other object whether it is a vnode
-// first, so neither costs a brand check that misses. No object is both.
-function isMarkupPart(part) {
-  if (typeof part !== 'object' || part === null) return false;
-  if (part instanceof Html) return isHtml(part);
-  return !isVNode(part) && isHtml(part);
 }
 
 // How many parts that can render a component (anything but a reactive
@@ -316,26 +1332,170 @@ function fill(m, slot, hole, fns) {
  * list's row functions before its holes: the row's callback was called with
  * them (ssrList) and hands them on.
  */
-export function ssr(t) {
-  const m = new Markup(t[0], false, false);
+export function ssr(t, a0, a1, a2, a3, a4) {
+  const len = arguments.length;
+  if (t._fastAttr0 === true && rows === null && len === t.length) {
+    if (len === 6) {
+      if (typeof a1 === 'string' && typeof a2 === 'string' && typeof a3 === 'string') {
+        if (typeof a4 === 'function') { deferred++; return new FastMarkup(t, a0, a1, a2, a3, a4); }
+        if (typeof a4 === 'string') return new FastMarkup(t, a0, a1, a2, a3, a4);
+      } else if ((typeof a1 === 'string' || typeof a1 === 'function')
+        && (typeof a2 === 'string' || typeof a2 === 'function')
+        && (typeof a3 === 'string' || typeof a3 === 'function')
+        && (typeof a4 === 'string' || typeof a4 === 'function')) {
+        deferred++;
+        return new FastMarkup(t, a0, a1, a2, a3, a4);
+      }
+    } else if (len === 5) {
+      if ((typeof a1 === 'string' || typeof a1 === 'function')
+        && (typeof a2 === 'string' || typeof a2 === 'function')
+        && (typeof a3 === 'string' || typeof a3 === 'function')) {
+        if (typeof a1 === 'function' || typeof a2 === 'function' || typeof a3 === 'function') deferred++;
+        return new FastMarkup(t, a0, a1, a2, a3, undefined);
+      }
+    } else if (len === 4) {
+      if ((typeof a1 === 'string' || typeof a1 === 'function')
+        && (typeof a2 === 'string' || typeof a2 === 'function')) {
+        if (typeof a1 === 'function' || typeof a2 === 'function') deferred++;
+        return new FastMarkup(t, a0, a1, a2, undefined, undefined);
+      }
+    } else if (len === 3) {
+      if (typeof a1 === 'string' || typeof a1 === 'function') {
+        if (typeof a1 === 'function') deferred++;
+        return new FastMarkup(t, a0, a1, undefined, undefined, undefined);
+      }
+    } else if (len === 2) {
+      return new FastMarkup(t, a0, undefined, undefined, undefined, undefined);
+    }
+  }
+  let hs = t._hsplit;
+  if (hs === undefined) {
+    hs = splitHead(t[0]);
+    if (Object.isExtensible(t)) t._hsplit = hs;
+  }
+  const m = new Markup(t[0], false, false, hs);
   const slots = t.slots;
+  // Fast non-row-fn path for common 1..5 hole templates without arguments indexing.
+  if (t.fns !== true && len <= 6) {
+    if (len === 1) return m;
+    if (slots === undefined) {
+      if (len === 2) {
+        if (typeof a0 === 'string') {
+          if (m.h !== '') m.s = a0 + t[1];
+          else { m.h = a0; m.s = t[1]; }
+          return m;
+        }
+        append(m, a0);
+        m.s += t[1];
+        return finish(m);
+      }
+      if (len === 3) {
+        if (typeof a0 === 'string') addHtml(m, a0); else append(m, a0);
+        m.s += t[1];
+        if (typeof a1 === 'string') addHtml(m, a1); else append(m, a1);
+        m.s += t[2];
+        return finish(m);
+      }
+    } else if (m.h !== '') {
+      // Fast local accumulator when template starts with static opening tag.
+      let s = '';
+      /** @type {any[] | null} */
+      let p = null;
+      for (let idx = 0; idx < len - 1; idx++) {
+        const hole = idx === 0 ? a0 : idx === 1 ? a1 : idx === 2 ? a2 : idx === 3 ? a3 : a4;
+        const slot = slots[idx];
+        if (slot === null || slot === undefined) {
+          if (typeof hole === 'string') {
+            s += hole;
+            s += t[idx + 1];
+          } else if (typeof hole === 'function') {
+            deferred++;
+            if (p === null) p = s ? [s, hole] : [hole];
+            else if (s) p.push(s, hole);
+            else p.push(hole);
+            s = t[idx + 1];
+          } else {
+            m.s = s;
+            m.p = p;
+            append(m, hole);
+            m.s += t[idx + 1];
+            s = m.s;
+            p = m.p;
+          }
+        } else {
+          if (typeof hole === 'function') {
+            if (p === null) p = s ? [s, slot, hole] : [slot, hole];
+            else if (s) p.push(s, slot, hole);
+            else p.push(slot, hole);
+            s = t[idx + 1];
+          } else {
+            s += attribute(slot, hole);
+            s += t[idx + 1];
+          }
+        }
+      }
+      if (p !== null) {
+        if (s) p.push(s);
+        m.p = p;
+        m.s = null;
+      } else {
+        m.s = s;
+      }
+      return m;
+    }
+  }
   // Where the holes start, and the row functions before them, if any.
   let at = 1;
   let fns;
   if (t.fns === true) {
-    fns = arguments[1];
+    fns = a0;
     at = 2;
   }
-  for (let i = at; i < arguments.length; i++) {
-    fill(m, slots === undefined ? null : slots[i - at], arguments[i], fns);
-    m.s += t[i - at + 1];
+  if (slots === undefined) {
+    for (let i = at; i < len; i++) {
+      const hole = arguments[i];
+      if (typeof hole === 'string') {
+        if (m.h !== '' || m.s !== '' || m.p !== null) m.s += hole + t[i - at + 1];
+        else { m.h = hole; m.s = t[i - at + 1]; }
+      } else {
+        append(m, hole);
+        m.s += t[i - at + 1];
+      }
+    }
+  } else {
+    for (let i = at; i < len; i++) {
+      const idx = i - at;
+      const slot = slots[idx];
+      const hole = arguments[i];
+      if (slot === null || slot === undefined) {
+        if (typeof hole === 'string') {
+          if (m.h !== '' || m.s !== '' || m.p !== null) m.s += hole + t[idx + 1];
+          else { m.h = hole; m.s = t[idx + 1]; }
+        } else {
+          append(m, hole);
+          m.s += t[idx + 1];
+        }
+      } else if (slot.at < 0) {
+        if (typeof hole === 'function') deferAttribute(m, slot, hole);
+        else addHtml(m, attribute(slot, hole));
+        m.s += t[idx + 1];
+      } else {
+        deferRowAttribute(m, slot, fns[slot.at], hole);
+        m.s += t[idx + 1];
+      }
+    }
   }
   return finish(m);
 }
 
 /** ssr() for a template holding SVG or MathML elements. */
 export function ssrForeign(t) {
-  const m = new Markup(t[0], true, false);
+  let hs = t._hsplit;
+  if (hs === undefined) {
+    hs = splitHead(t[0]);
+    if (Object.isExtensible(t)) t._hsplit = hs;
+  }
+  const m = new Markup(t[0], true, false, hs);
   const slots = t.slots;
   let at = 1;
   let fns;
@@ -356,26 +1516,176 @@ export function ssrForeign(t) {
 let rows = null;
 const WRITTEN = Object.freeze({});
 
+// Fast single-attribute row-list capture state (see RowList above).
+let fastActive = false;
+/** @type {any[] | null} */
+let fastList = null;
+/** @type {any[] | null} */
+let fastRowFns = null;
+/** @type {any} */
+let fastTmpl = null;
+let fastArity = -2;
+/** @type {string[] | null} */
+let fastH0 = null;
+/** @type {string[] | null} */
+let fastH1 = null;
+let fastLen = 0;
+let fastIdx = 0;
+/** @type {any} */
+let fastItem = undefined;
+let fastWrote = false;
+let fastAsArray = false;
+/** @type {any[] | null} */
+let fastKeys = null;
+/** @type {Markup | null} */
+let fastDemoted = null;
+
+function fastTailAt(i) {
+  const t = fastTmpl;
+  if (fastArity === 2) return t[1] + /** @type {string[]} */ (fastH0)[i] + t[2] + /** @type {string[]} */ (fastH1)[i] + t[3];
+  if (fastArity === 1) return t[1] + /** @type {string[]} */ (fastH0)[i] + t[2];
+  if (fastArity === 0) return t[1];
+  return /** @type {string[]} */ (fastH0)[i];
+}
+
+function demoteFast(count) {
+  const m = new Markup('', false, fastAsArray, null);
+  if (fastAsArray) m.keys = fastKeys;
+  if (count > 0) {
+    const t = fastTmpl;
+    const head = t[0];
+    const slot = t.slots[0];
+    const fn = /** @type {any[]} */ (fastRowFns)[0];
+    const items = /** @type {any[]} */ (fastList);
+    m.h = head;
+    m.hs = t._hsplit;
+    const p = new Array(count * 4 - 1);
+    let j = 0;
+    for (let i = 0; i < count; i++) {
+      if (i > 0) p[j++] = fastTailAt(i - 1) + head;
+      p[j++] = slot;
+      p[j++] = fn;
+      p[j++] = items[i];
+    }
+    m.p = p;
+    m.s = fastTailAt(count - 1);
+  }
+  fastDemoted = m;
+  fastActive = false;
+  rows = m;
+}
+
 /**
  * A `.map()` row the callback returns as its whole result (`item => <li/>`):
  * written straight into the list ssrList is building, the same HTML a row
  * returned as Markup would add to it, without the Markup. Outside a list
  * (a `.map()` on something that is not an array) it is ssr().
  */
-export function ssrRow(t) {
+export function ssrRow(t, a1, a2, a3, a4) {
+  if (fastActive) {
+    const argc = arguments.length;
+    if (fastTmpl === t && !fastWrote && a1 === fastRowFns && a2 === fastItem) {
+      const arity = fastArity;
+      if (arity === 2 && argc === 5 && typeof a3 === 'string' && typeof a4 === 'string') {
+        /** @type {string[]} */ (fastH0)[fastIdx] = a3;
+        /** @type {string[]} */ (fastH1)[fastIdx] = a4;
+        fastWrote = true;
+        return WRITTEN;
+      }
+      if (arity === 1 && argc === 4 && typeof a3 === 'string') {
+        /** @type {string[]} */ (fastH0)[fastIdx] = a3;
+        fastWrote = true;
+        return WRITTEN;
+      }
+      if (arity === 0 && argc === 3) {
+        fastWrote = true;
+        return WRITTEN;
+      }
+    }
+    if (!fastWrote && t._fastRow === true && a1 === fastRowFns && a2 === fastItem && argc === t.length + 1 && (fastTmpl === t || fastTmpl === null)) {
+      if (argc === 5) {
+        if (typeof a3 === 'string' && typeof a4 === 'string') {
+          if (fastTmpl === null) {
+            fastTmpl = t;
+            fastArity = 2;
+            fastH0 = new Array(fastLen);
+            fastH1 = new Array(fastLen);
+          }
+          /** @type {string[]} */ (fastH0)[fastIdx] = a3;
+          /** @type {string[]} */ (fastH1)[fastIdx] = a4;
+          fastWrote = true;
+          return WRITTEN;
+        }
+      } else if (argc === 4) {
+        if (typeof a3 === 'string') {
+          if (fastTmpl === null) {
+            fastTmpl = t;
+            fastArity = 1;
+            fastH0 = new Array(fastLen);
+            fastH1 = null;
+          }
+          /** @type {string[]} */ (fastH0)[fastIdx] = a3;
+          fastWrote = true;
+          return WRITTEN;
+        }
+      } else if (argc === 3) {
+        if (fastTmpl === null) {
+          fastTmpl = t;
+          fastArity = 0;
+          fastH0 = null;
+          fastH1 = null;
+        }
+        fastWrote = true;
+        return WRITTEN;
+      } else if (argc > 5) {
+        let tail = t[1];
+        let ok = true;
+        for (let k = 3; k < argc; k++) {
+          const h = arguments[k];
+          if (typeof h !== 'string') { ok = false; break; }
+          tail += h;
+          tail += t[k - 1];
+        }
+        if (ok) {
+          if (fastTmpl === null) {
+            fastTmpl = t;
+            fastArity = -1;
+            fastH0 = new Array(fastLen);
+            fastH1 = null;
+          }
+          /** @type {string[]} */ (fastH0)[fastIdx] = tail;
+          fastWrote = true;
+          return WRITTEN;
+        }
+      }
+    }
+    demoteFast(fastWrote ? fastIdx + 1 : fastIdx);
+  }
   const m = rows;
   if (m === null) return ssr.apply(null, /** @type {any} */ (arguments));
   addHtml(m, t[0]);
   const slots = t.slots;
-  let at = 1;
-  let fns;
-  if (t.fns === true) {
-    fns = arguments[1];
-    at = 2;
+  const offset = t.fns === true ? 2 : 1;
+  const fns = offset === 2 ? arguments[1] : undefined;
+  let i = offset;
+
+  // Keep a leading hoisted attribute deferred, then collect the text that
+  // follows it in one pass. If a later hole needs normal filling, resume at
+  // that hole with all the preceding text already in place.
+  const first = slots?.[0];
+  if (first != null && first.at >= 0 && i < arguments.length) {
+    deferRowAttribute(m, first, fns[first.at], arguments[i++]);
+    let text = t[1];
+    for (; i < arguments.length; i++) {
+      const hole = arguments[i];
+      if (slots[i - offset] != null || typeof hole !== 'string') break;
+      text += hole + t[i - offset + 1];
+    }
+    m.s = text;
   }
-  for (let i = at; i < arguments.length; i++) {
-    fill(m, slots === undefined ? null : slots[i - at], arguments[i], fns);
-    m.s += t[i - at + 1];
+  for (; i < arguments.length; i++) {
+    fill(m, slots === undefined ? null : slots[i - offset], arguments[i], fns);
+    m.s += t[i - offset + 1];
   }
   return WRITTEN;
 }
@@ -398,7 +1708,7 @@ export function ssrText(v) {
   }
   if (typeof v === 'function' || isHtml(v) || isVNode(v)) return v;
   if (Array.isArray(v)) {
-    const m = new Markup('', false, false);
+    const m = new Markup('', false, false, null);
     for (let i = 0; i < v.length; i++) appendText(m, v[i]);
     return finish(m);
   }
@@ -426,36 +1736,218 @@ export function ssrText(v) {
  */
 export function ssrList(list, fn, asArray, keyFn, slot, rowFns) {
   if (list == null) list = [];
-  const m = new Markup('', false, asArray);
   if (Array.isArray(list)) {
-    const keys = keyFn ? list.map((item, i) => keyFn(item, i)) : null;
+    const len = list.length;
+    /** @type {any[] | null} */
+    let keys = null;
+    if (keyFn) {
+      keys = new Array(len);
+      for (let i = 0; i < len; i++) {
+        const item = list[i];
+        if (item !== undefined || i in list) keys[i] = keyFn(item, i);
+      }
+    }
+    const tracking = keys !== null && _tracksRows();
+    if (rowFns !== undefined && rowFns.length === 1 && !tracking && len > 0) {
+      const prevActive = fastActive;
+      const prevList = fastList;
+      const prevRowFns = fastRowFns;
+      const prevTmpl = fastTmpl;
+      const prevArity = fastArity;
+      const prevH0 = fastH0;
+      const prevH1 = fastH1;
+      const prevLen = fastLen;
+      const prevIdx = fastIdx;
+      const prevItem = fastItem;
+      const prevWrote = fastWrote;
+      const prevAsArray = fastAsArray;
+      const prevKeys = fastKeys;
+      const prevDemoted = fastDemoted;
+      const outer = rows;
+      fastActive = true;
+      fastList = list;
+      fastRowFns = rowFns;
+      fastTmpl = null;
+      fastArity = -2;
+      fastH0 = null;
+      fastH1 = null;
+      fastLen = len;
+      fastAsArray = asArray;
+      fastKeys = keys;
+      fastDemoted = null;
+      rows = null;
+      try {
+        for (let i = 0; i < len; i++) {
+          const item = list[i];
+          if (fastActive) {
+            if (item === undefined && !(i in list)) {
+              demoteFast(i);
+              continue;
+            }
+            fastIdx = i;
+            fastItem = item;
+            fastWrote = false;
+            const row = fn(rowFns, item, i, list);
+            if (fastActive) {
+              if (row !== WRITTEN) {
+                demoteFast(fastWrote ? i + 1 : i);
+                appendText(fastDemoted, row);
+              } else if (!fastWrote) {
+                demoteFast(i);
+              }
+            } else if (row !== WRITTEN) {
+              appendText(fastDemoted, row);
+            }
+          } else {
+            if (item === undefined && !(i in list)) continue;
+            const row = fn(rowFns, item, i, list);
+            if (row !== WRITTEN) appendText(fastDemoted, row);
+          }
+        }
+        if (fastActive && fastTmpl !== null) {
+          return new RowList(fastTmpl, list, rowFns[0], fastArity, fastH0, fastH1, asArray, asArray ? keys : null);
+        }
+        const res = fastDemoted || new Markup('', false, asArray, null);
+        if (asArray && res.keys === null) res.keys = keys;
+        return finish(res);
+      } finally {
+        fastActive = prevActive;
+        fastList = prevList;
+        fastRowFns = prevRowFns;
+        fastTmpl = prevTmpl;
+        fastArity = prevArity;
+        fastH0 = prevH0;
+        fastH1 = prevH1;
+        fastLen = prevLen;
+        fastIdx = prevIdx;
+        fastItem = prevItem;
+        fastWrote = prevWrote;
+        fastAsArray = prevAsArray;
+        fastKeys = prevKeys;
+        fastDemoted = prevDemoted;
+        rows = outer;
+      }
+    }
+    if (rowFns === undefined && !tracking && len > 0) {
+      const outer = rows;
+      const prevActive = fastActive;
+      fastActive = false;
+      rows = null;
+      try {
+        const item0 = list[0];
+        if (item0 !== undefined || 0 in list) {
+          const row0 = fn(item0, 0, list);
+          if (row0 !== null && typeof row0 === 'object' && isVNode(row0) && typeof row0.tag === 'function' && row0.key === null) {
+            const vnodes = new Array(len);
+            vnodes[0] = row0;
+            let i = 1;
+            for (; i < len; i++) {
+              const item = list[i];
+              if (item === undefined && !(i in list)) {
+                const m = new Markup('', false, asArray, null);
+                if (asArray) m.keys = keys;
+                m.p = vnodes.slice(0, i);
+                deferred += i;
+                rows = m;
+                for (i++; i < len; i++) {
+                  const next = list[i];
+                  if (next === undefined && !(i in list)) continue;
+                  const r = fn(next, i, list);
+                  if (r !== WRITTEN) appendText(m, r);
+                }
+                return finish(m);
+              }
+              const row = fn(item, i, list);
+              if (row !== null && typeof row === 'object' && isVNode(row) && typeof row.tag === 'function' && row.key === null) {
+                vnodes[i] = row;
+              } else {
+                const m = new Markup('', false, asArray, null);
+                if (asArray) m.keys = keys;
+                m.p = vnodes.slice(0, i);
+                deferred += i;
+                rows = m;
+                if (row !== WRITTEN) appendText(m, row);
+                for (i++; i < len; i++) {
+                  const next = list[i];
+                  if (next === undefined && !(i in list)) continue;
+                  const r = fn(next, i, list);
+                  if (r !== WRITTEN) appendText(m, r);
+                }
+                return finish(m);
+              }
+            }
+            deferred += len;
+            return new ComponentList(vnodes, asArray, asArray ? keys : null);
+          }
+          const m = new Markup('', false, asArray, null);
+          if (asArray) m.keys = keys;
+          rows = m;
+          appendText(m, row0);
+          for (let i = 1; i < len; i++) {
+            const item = list[i];
+            if (item === undefined && !(i in list)) continue;
+            const row = fn(item, i, list);
+            if (row !== WRITTEN) appendText(m, row);
+          }
+          return finish(m);
+        }
+        const m = new Markup('', false, asArray, null);
+        if (asArray) m.keys = keys;
+        rows = m;
+        for (let i = 1; i < len; i++) {
+          const item = list[i];
+          if (item === undefined && !(i in list)) continue;
+          const row = fn(item, i, list);
+          if (row !== WRITTEN) appendText(m, row);
+        }
+        return finish(m);
+      } finally {
+        fastActive = prevActive;
+        rows = outer;
+      }
+    }
+    const m = new Markup('', false, asArray, null);
     if (asArray) m.keys = keys;
     // A keyed list's rows are keyed rows (what-core hydration-data.js
     // _enterRow) once keyed rows are tracked, which an app's first server
     // action turns on (_tracksRows): the list takes its place where it
     // starts, with no rows too, and the components a row renders take theirs
     // in that row. Until then nothing reads a row's place, and none is made.
-    const rowList = keys !== null && _tracksRows() ? { keys, slot } : null;
+    const rowList = tracking ? { keys, slot } : null;
     if (rowList !== null) defer(m, new RowEdge(rowList, undefined, 0, null));
     const outer = rows;
+    const prevActive = fastActive;
+    fastActive = false;
     rows = m;
     try {
-      for (let i = 0; i < list.length; i++) {
-        if (!(i in list)) continue;
+      for (let i = 0; i < len; i++) {
+        const item = list[i];
+        if (item === undefined && !(i in list)) continue;
         const at = rowList !== null ? /** @type {any[]} */ (m.p).length : 0;
         const before = deferred;
-        const row = rowFns === undefined ? fn(list[i], i, list) : fn(rowFns, list[i], i, list);
+        const row = rowFns === undefined ? fn(item, i, list) : fn(rowFns, item, i, list);
         if (row !== WRITTEN) appendText(m, row);
         if (rowList !== null && deferred !== before) keyRow(m, at, rowList, i);
       }
     } finally {
+      fastActive = prevActive;
       rows = outer;
     }
-  } else {
+    return finish(m);
+  }
+  const m = new Markup('', false, asArray, null);
+  const outer = rows;
+  const prevActive = fastActive;
+  fastActive = false;
+  rows = null;
+  try {
     // The source's own map() calls the callback, when it chooses to and with
     // what it chooses to pass: each call takes this list's functions first.
     const mapped = list.map(rowFns === undefined ? fn : (...args) => fn(rowFns, ...args));
     for (let i = 0; i < mapped.length; i++) appendText(m, mapped[i]);
+  } finally {
+    fastActive = prevActive;
+    rows = outer;
   }
   return finish(m);
 }
@@ -538,7 +2030,7 @@ export function ssrFor(each, fn, key, fallback, slot) {
 // A keyed list with no rows, which takes its place while keyed rows are
 // tracked (ssrList), and what shows in its stead.
 function emptyList(slot, fallback) {
-  const m = new Markup('', false, false);
+  const m = new Markup('', false, false, null);
   if (_tracksRows()) defer(m, new RowEdge({ keys: [], slot }, undefined, 0, null));
   appendText(m, fallback);
   return finish(m);
@@ -597,23 +2089,6 @@ export function ssrIsland(props, children) {
 
 const KINDS = { plain: 0, enum: 1, url: 2, class: 3, style: 4, refused: 5 };
 
-const UNRESOLVED = Symbol('unresolved');
-
-// What a reactive attribute's function gives when the markup is placed: a
-// row's is called with the row's item.
-function resolve(slot, fn, item) {
-  let v;
-  try {
-    v = slot.at < 0 ? fn() : fn(item);
-  } catch (e) {
-    if (_isDevMode) {
-      console.warn(`[what-server] Skipping attribute ${JSON.stringify(slot.name)}: its value threw during SSR: ${e.message}`);
-    }
-    return UNRESOLVED;
-  }
-  return typeof v === 'function' ? UNRESOLVED : v;
-}
-
 // ` name="value"`, the value escaped. An empty value is the slot's own string.
 function quoted(slot, v) {
   if (v === '') return slot.empty;
@@ -621,7 +2096,7 @@ function quoted(slot, v) {
 }
 
 function attribute(slot, v) {
-  if (v == null || v === UNRESOLVED) return '';
+  if (v == null) return '';
   switch (slot.kind) {
     case KINDS.enum:
       return quoted(slot, v);
@@ -644,6 +2119,25 @@ function attribute(slot, v) {
   }
 }
 
+function resolveRowAttr(slot, fn, item) {
+  let v;
+  try {
+    v = fn(item);
+  } catch (e) {
+    if (_isDevMode) {
+      console.warn(`[what-server] Skipping attribute ${JSON.stringify(slot.name)}: its value threw during SSR: ${e.message}`);
+    }
+    return '';
+  }
+  if (typeof v === 'string') {
+    if (slot.kind === KINDS.plain || slot.kind === KINDS.class || slot.kind === KINDS.enum) {
+      return v === '' ? slot.empty : slot.open + escapeHtml(v) + '"';
+    }
+  }
+  if (v == null || typeof v === 'function') return '';
+  return attribute(slot, v);
+}
+
 // One attribute hole of a template: its kind and name (a class slot's name is
 // `class`, a style slot's `style`: what-compiler names a slot by the attribute
 // it writes), and for a row's reactive attribute the index of its function
@@ -664,7 +2158,23 @@ class AttrSlot extends Html {
 
   // The attribute, from what follows the slot at `i` in the parts `p`.
   take(p, i) {
-    return attribute(this, resolve(this, p[i + 1], this.at < 0 ? undefined : p[i + 2]));
+    let v;
+    const fn = p[i + 1];
+    try {
+      v = this.at < 0 ? fn() : fn(p[i + 2]);
+    } catch (e) {
+      if (_isDevMode) {
+        console.warn(`[what-server] Skipping attribute ${JSON.stringify(this.name)}: its value threw during SSR: ${e.message}`);
+      }
+      return '';
+    }
+    if (typeof v === 'string') {
+      if (this.kind === KINDS.plain || this.kind === KINDS.class || this.kind === KINDS.enum) {
+        return v === '' ? this.empty : this.open + escapeHtml(v) + '"';
+      }
+    }
+    if (v == null || typeof v === 'function') return '';
+    return attribute(this, v);
   }
 }
 
@@ -700,14 +2210,76 @@ class Attr extends Html {
  * `rowFns`) and whose hole is the row's item. A template that declares one is
  * filled with its list's row functions before its holes (`fns`: ssr).
  */
+function flatten(s) {
+  s.indexOf('\0');
+  return s;
+}
+
 export function ssrTemplate(strings, slots) {
   let fns = false;
-  /** @type {any} */ (strings).slots = slots.map((slot) => {
+  const built = slots.map((slot) => {
     if (slot === null) return null;
     if (slot.length > 2) fns = true;
     return new AttrSlot(KINDS[slot[0]], slot[1], slot.length > 2 ? slot[2] : -1);
   });
+  /** @type {any} */ (strings).slots = built;
   /** @type {any} */ (strings).fns = fns;
+  /** @type {any} */ (strings)._hsplit = splitHead(strings[0]);
+  let fastRow = fns && strings[0] !== '' && built.length > 0 && built[0] !== null && built[0].at === 0;
+  if (fastRow) {
+    for (let i = 1; i < built.length; i++) {
+      if (built[i] !== null) { fastRow = false; break; }
+    }
+  }
+  /** @type {any} */ (strings)._fastRow = fastRow;
+  if (fastRow) {
+    const slot0 = /** @type {AttrSlot} */ (built[0]);
+    const t0 = strings[0];
+    const t1 = strings[1];
+    const tLast = strings[strings.length - 1];
+    const headEmpty = flatten(t0 + slot0.empty);
+    const headEmptyT1 = flatten(headEmpty + t1);
+    const headOpen = flatten(t0 + slot0.open);
+    const headT1 = flatten(t0 + t1);
+    /** @type {any} */ (strings)._headEmpty = headEmpty;
+    /** @type {any} */ (strings)._headEmptyT1 = headEmptyT1;
+    /** @type {any} */ (strings)._headOpen = headOpen;
+    /** @type {any} */ (strings)._closeT1 = flatten('"' + t1);
+    /** @type {any} */ (strings)._headT1 = headT1;
+    /** @type {any} */ (strings)._sep = flatten(tLast + headEmptyT1);
+    /** @type {any} */ (strings)._t3HeadOpen = flatten(tLast + headOpen);
+    /** @type {any} */ (strings)._t3HeadT1 = flatten(tLast + headT1);
+  }
+  let fastAttr0 = !fns && strings[0] !== '' && built.length >= 1 && built.length <= 5
+    && built[0] !== null && built[0].at < 0
+    && (built[0].kind === KINDS.plain || built[0].kind === KINDS.class || built[0].kind === KINDS.enum);
+  if (fastAttr0) {
+    for (let i = 1; i < built.length; i++) {
+      if (built[i] !== null) { fastAttr0 = false; break; }
+    }
+  }
+  /** @type {any} */ (strings)._fastAttr0 = fastAttr0;
+  if (fastAttr0) {
+    const slot0 = /** @type {AttrSlot} */ (built[0]);
+    const t0 = strings[0];
+    const t1 = strings[1];
+    const hs = /** @type {any} */ (strings)._hsplit;
+    /** @type {any} */ (strings)._headEmptyT1 = flatten(t0 + slot0.empty + t1);
+    /** @type {any} */ (strings)._headOpen = flatten(t0 + slot0.open);
+    /** @type {any} */ (strings)._closeT1 = flatten('"' + t1);
+    /** @type {any} */ (strings)._headT1 = flatten(t0 + t1);
+    if (hs !== null) {
+      /** @type {any} */ (strings)._hs1EmptyT1 = flatten(hs[1] + slot0.empty + t1);
+      /** @type {any} */ (strings)._hs1Open = flatten(hs[1] + slot0.open);
+      /** @type {any} */ (strings)._hs1T1 = flatten(hs[1] + t1);
+    }
+    if (built.length >= 2) {
+      const k = built.length - 1;
+      /** @type {any} */ (strings)._lastRegOpen = flatten(strings[k] + REGION_OPEN);
+      /** @type {any} */ (strings)._lastRegClose = flatten(REGION_CLOSE + strings[k + 1]);
+      /** @type {any} */ (strings)._lastRegEmpty = flatten(strings[k] + REGION_EMPTY + strings[k + 1]);
+    }
+  }
   return strings;
 }
 
@@ -781,7 +2353,7 @@ class Element extends Html {
     const inner = _resolveInnerHTML(props);
     if (inner != null) return open + String(inner) + '</' + tag + '>';
     const head = open + _afterOpen(tag, ns);
-    const content = field && field.text !== null ? escapeHtml(field.text) : children === null ? '' : children.parts(ns);
+    const content = field && field.text !== null ? escapeHtml(field.text) : children === null ? '' : Array.isArray(children) ? children.map(childPart) : children.parts(ns);
     if (typeof content !== 'string') return [head, ...content, '</' + tag + '>'];
     return head + content + '</' + tag + '>';
   }
@@ -793,6 +2365,12 @@ class Element extends Html {
   rootTag() {
     return this.tag;
   }
+}
+
+// One of an element's h() children as a part (compiled.js): its text as
+// HTML, or what the stream renders in its place.
+function childPart(child) {
+  return typeof child === 'string' ? escapeHtml(child) : child;
 }
 
 function renderContent(children, renderChild, hk, ns) {

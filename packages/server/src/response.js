@@ -35,7 +35,7 @@
 // pushes that same URL, or leaves the app for it when it is outside the base
 // ('../../x' at '/app/a/b' is '/x').
 
-import { safeLocalPath } from './action-handler.js';
+import { safeLocalPath } from './local-path.js';
 import { _base } from './actions.js';
 import { _isDevMode } from './html.js';
 

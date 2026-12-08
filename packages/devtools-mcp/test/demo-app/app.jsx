@@ -8,7 +8,7 @@ installDevTools(core);
 
 // Connect to MCP bridge with auth token (injected by Vite define in e2e tests)
 const bridgeToken = typeof __BRIDGE_AUTH_TOKEN__ !== 'undefined' ? __BRIDGE_AUTH_TOKEN__ : '';
-connectDevToolsMCP({ port: typeof __BRIDGE_PORT__ !== 'undefined' ? __BRIDGE_PORT__ : 9229, token: bridgeToken });
+connectDevToolsMCP({ port: typeof __BRIDGE_PORT__ !== 'undefined' ? __BRIDGE_PORT__ : 9428, token: bridgeToken });
 
 // ============================================================
 // Shared State (signals)
@@ -71,7 +71,7 @@ const stats = computed(() => {
 effect(() => {
   const current = tasks();
   if (current.length > 0) {
-    try { localStorage.setItem('taskboard-tasks', JSON.stringify(current)); } catch {}
+    try { localStorage.setItem('taskboard-tasks', JSON.stringify(current)); } catch { /* storage unavailable */ }
   }
 }, 'persistTasks');
 

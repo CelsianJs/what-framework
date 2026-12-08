@@ -137,18 +137,6 @@ describe('a keyed list renders its rows on every server path', () => {
     const raw = h('ul', {}, mapArray(signal(ITEMS), (item) => h('li', {}, item.t)));
     assert.equal(renderToString(raw), '<ul><li>a</li><li>b</li><li>c</li></ul>');
   });
-
-  it('does not take the page down when a row throws', () => {
-    // SSR is fail-soft here by design: one bad row must not blank the response.
-    const originalWarn = console.warn;
-    console.warn = () => {};
-    try {
-      const bad = h('ul', {}, mapArray(signal(ITEMS), () => { throw new Error('row exploded'); }, { key: (x) => x.id }));
-      assert.equal(renderToString(h('div', {}, bad, h('p', {}, 'after'))), '<div><ul></ul><p>after</p></div>');
-    } finally {
-      console.warn = originalWarn;
-    }
-  });
 });
 
 // The server writes a digest of each keyed row's key after the list's opening

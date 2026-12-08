@@ -63,30 +63,16 @@
 
 import { __DEV__ } from '#env';
 import { report, _setOwnerSource, _thrownMessage, nextBinding, clearNextBinding } from './diagnostics.js';
+import {
+  __devtools, devCreated, devHook, _devError, devSignal, devComputed, devName, devAsyncState, devNamed, devWriteInComputed,
+  devReportLoop, devUntrackedPending, devAsyncEffect, devWriteAfterAwait, devNestedFlush, devTracksCauses, devCauses, devStatefulComponents, devRebuilt, devOrphan, __ownerPath, installReactiveDevTools,
+} from './reactive-devtools.js';
 
 export { __DEV__ } from '#env';
-
-// DevTools hooks — set by what-devtools when installed. Development only.
-/** @type {WhatDevToolsHooks | null} */
-export let __devtools = null;
-
-// The hooks, kept once for every development tier of what-core the page
-// loaded (dist/*.js and the source each hold a copy of this module): hooks
-// installed through one reach the engine of each. Keyed by Symbol.for, so one
-// realm has one.
-const devtoolsSlot = __DEV__ ? /** @type {any} */ (globalThis)[Symbol.for('what.devtools.v1')] ??= { hooks: null, tiers: new Set() } : null;
-if (__DEV__) {
-  devtoolsSlot.tiers.add((hooks) => { __devtools = hooks; });
-  __devtools = devtoolsSlot.hooks;
-}
-
-/** @internal Install devtools hooks. Called by what-devtools. */
-export function __setDevToolsHooks(hooks) {
-  if (__DEV__) {
-    devtoolsSlot.hooks = hooks;
-    for (const install of devtoolsSlot.tiers) install(hooks);
-  }
-}
+export {
+  __devtools, __setDevToolsHooks, _devMounted, _devError, _devAction, _devCallSite, _devStackLoc, __depsOf,
+  __subsOf, __ownerOf, __ownerPath, _devAnchor, _devAsyncWork, _devHoldsState, _devHot, _devDropped, __drainPreinstallBuffer,
+} from './reactive-devtools.js';
 
 // ---------------------------------------------------------------------------
 // Flags (node.flags stays a small integer)
@@ -120,6 +106,9 @@ const OWNS_USER = 2097152;
 // An owner record's flag while a round of useEffect and onMount runs is
 // ordered (orderUserRound): it holds a re-run of that round.
 const RERUN_OWNER = 4194304;
+// A server component owner made with no disposals array and not yet linked to
+// its parent: materialized on its first disposal or child (attachLazy).
+const LAZY = 8388608;
 
 // ---------------------------------------------------------------------------
 // Global state
@@ -230,7 +219,8 @@ let onWrite = null;
  */
 let latestSub = null;
 
-// Development-only change sequence behind cause attribution (devCauses).
+// Development-only clock for cause attribution. A run advances it, so writes
+// between runs share one stamp (devCauses).
 let devSeq = 0;
 
 // ---------------------------------------------------------------------------
@@ -486,7 +476,7 @@ function stopWalk(changed, walker) {
 function updateComputed(c) {
   const causes = __DEV__ && devTracksCauses() ? devCauses(c) : null;
   const seen = __DEV__ ? c.devSeen : undefined;
-  if (__DEV__) c.devSeen = devSeq;
+  if (__DEV__) c.devSeen = devSeq++;
   if (c.owned !== null) disposeRun(c);
   const prevSub = activeSub;
   const mark = deferred.length;
@@ -543,7 +533,7 @@ function updateComputed(c) {
   }
   c.value = value;
   if (__DEV__) {
-    c.devSeq = ++devSeq;
+    c.devSeq = devSeq;
     if (__devtools?.trace) devHook('onComputedChange', c);
   }
   if (c.flags & SELECTOR) /** @type {any} */ (selectorOps).notify(c, old, oldFlags);
@@ -557,8 +547,14 @@ function updateComputed(c) {
  */
 function refresh(c) {
   if (evalDepth === 0) {
-    deferred.push(c);
-    settleDeferred();
+    try {
+      refreshOne(c);
+    } catch (err) {
+      if (err !== DEFER) throw err;
+      c.flags |= RUNNING;
+      deferred.unshift(c);
+      settleDeferred();
+    }
   } else if (evalDepth >= MAX_EVAL_DEPTH) {
     c.flags |= RUNNING;
     deferred.push(c);
@@ -668,7 +664,14 @@ function signalPrototype() {
   if (signalProto === null) {
     signalProto = Object.create(Function.prototype, {
       _signal: { value: true, writable: true, configurable: true },
-      set: lazyMethod('set', (s) => (next) => s(next)),
+      set: lazyMethod('set', (s) => {
+        if (__DEV__) {
+          const node = s[NODE];
+          // Use the call path when the accessor is wrapped, so its apply trap still runs.
+          if (node?.sig === s) return (next) => writeSignal(s, node, next);
+        }
+        return (next) => s(next);
+      }),
       peek: lazyMethod('peek', (s) => { const node = s[NODE]; return () => node.value; }),
       subscribe: lazyMethod('subscribe', (s) => (fn) => effect(() => fn(s()))),
       mutate: lazyMethod('mutate', (s) => { const node = s[NODE]; return (fn) => mutateSignal(s, node, fn); }),
@@ -706,9 +709,9 @@ function mutateSignal(sig, node, fn) {
 
 function notify(sig, node, prev) {
   if (__DEV__) {
-    node.devSeq = ++devSeq;
+    node.devSeq = devSeq;
     if (flushing && runningEffect !== null && devWrote[devWroteLen - 1] !== runningEffect) devWrote[devWroteLen++] = runningEffect;
-    if (txOps !== null) devWriteAfterAwait(sig, node);
+    if (txOps !== null) devWriteAfterAwait(sig, node, currentTx, runningEffect);
     if (__devtools) devHook('onSignalUpdate', sig, node.value, prev);
   }
   if (node.subHead !== null) {
@@ -717,27 +720,80 @@ function notify(sig, node, prev) {
     if (onWrite !== null) onWrite(node);
     propagate(node.subHead);
     if (selectorQueue.length !== 0) /** @type {any} */ (selectorOps).settle();
-    if (batchDepth === 0 && !flushing) scheduleFlush();
+    if (!flushScheduled && batchDepth === 0 && !flushing) scheduleFlush();
   }
 }
 
-/** @returns {WhatSignalFunction} */
-export function signal(initial, debugName) {
+/** @internal A signal declared by the runtime, with no application call site. */
+export function _internalSignal(initial) {
+  return signal(initial, undefined, false);
+}
+
+// Non-constructor methods bound to each signal/computed node in production:
+// avoids Object.setPrototypeOf() and per-signal closure contexts while keeping
+// every method detachable and overridable.
+const signalOps = {
+  /** @this {WhatSignalNode} */
+  a(next) {
+    if (arguments.length === 0) {
+      if (activeSub !== null) link(this, activeSub);
+      return this.value;
+    }
+    writeSignal(null, this, next);
+  },
+  /** @this {WhatSignalNode} */
+  b(next) {
+    writeSignal(null, this, next);
+  },
+  /** @this {WhatSignalNode} */
+  c() {
+    return this.value;
+  },
+  /** @this {WhatSignalNode} */
+  d(fn) {
+    return effect(() => (link(this, activeSub), fn(this.value)));
+  },
+  /** @this {WhatSignalNode} */
+  e(fn) {
+    mutateSignal(null, this, fn);
+  },
+};
+
+/**
+ * @param {any} initial
+ * @param {string} [debugName]
+ * @param {string | false} [meta] Compiler location, or false for runtime state.
+ * @returns {WhatSignalFunction}
+ */
+export function signal(initial, debugName, meta = undefined) {
+  if (__DEV__) {
+    // Include the DevTools back-reference in the node's initial shape.
+    /** @type {WhatSignalNode} */
+    const node = { value: initial, subHead: null, subTail: null, flags: 0, sig };
+
+    function sig(next) {
+      if (arguments.length === 0) {
+        if (activeSub !== null) link(node, activeSub);
+        return node.value;
+      }
+      writeSignal(sig, node, next);
+    }
+
+    sig[NODE] = node;
+    Object.setPrototypeOf(sig, signalPrototype());
+    devSignal(sig, node, devNamed(debugName, meta || undefined), meta !== false);
+    return /** @type {WhatSignalFunction} */ (/** @type {unknown} */ (sig));
+  }
   /** @type {WhatSignalNode} */
   const node = { value: initial, subHead: null, subTail: null, flags: 0 };
-
-  function sig(next) {
-    if (arguments.length === 0) {
-      if (activeSub !== null) link(node, activeSub);
-      return node.value;
-    }
-    writeSignal(sig, node, next);
-  }
-
-  sig[NODE] = node;
-  Object.setPrototypeOf(sig, signalPrototype());
-  if (__DEV__) devSignal(sig, node, devNamed(debugName, arguments[2]));
-  return /** @type {WhatSignalFunction} */ (/** @type {unknown} */ (sig));
+  /** @type {any} */
+  const sig = signalOps.a.bind(node);
+  sig._signal = true;
+  sig.set = signalOps.b.bind(node);
+  sig.peek = signalOps.c.bind(node);
+  sig.subscribe = signalOps.d.bind(node);
+  sig.mutate = signalOps.e.bind(node);
+  return sig;
 }
 
 /**
@@ -979,33 +1035,63 @@ function createComputedNode(fn) {
 // It still points at that owner, so what its runs create finds the handlers
 // and context above it.
 function own(node) {
-  const now = ownerNow();
-  if (now === null) return;
-  const o = scopeOf(now);
+  const o = getOwner();
+  if (o === null) return;
   node.owner = o;
-  if ((o.flags & DISPOSED) === 0) o.disposals.push(node);
+  if ((o.flags & DISPOSED) === 0) {
+    lazyAttach?.(o);
+    o.disposals.push(node);
+  }
 }
+
+const computedOps = {
+  /** @this {WhatComputedNode} */
+  a() {
+    const f = this.flags;
+    if (f & (DIRTY | PENDING | DISPOSED | RUNNING)) {
+      if (f & DISPOSED) {
+        if (f & ERRORED) throw this.value;
+        return this.value;
+      }
+      refreshRead(this);
+    }
+    if (activeSub !== null) link(this, activeSub);
+    if (this.flags & (ERRORED | NOT_READY)) return readFailed(this);
+    return this.value;
+  },
+  /** @this {WhatComputedNode} */
+  b() {
+    return untrack(() => computedOps.a.call(this));
+  },
+};
 
 /** @returns {WhatComputedFunction} */
 function computedReader(node) {
-  function read() {
-    const f = node.flags;
-    if (f & (DIRTY | PENDING | DISPOSED | RUNNING)) {
-      // A disposed computed keeps its last value (or error) and never
-      // subscribes again.
-      if (f & DISPOSED) {
-        if (f & ERRORED) throw node.value;
-        return node.value;
+  if (__DEV__) {
+    function read() {
+      const f = node.flags;
+      if (f & (DIRTY | PENDING | DISPOSED | RUNNING)) {
+        // A disposed computed keeps its last value (or error) and never
+        // subscribes again.
+        if (f & DISPOSED) {
+          if (f & ERRORED) throw node.value;
+          return node.value;
+        }
+        refreshRead(node);
       }
-      refreshRead(node);
+      if (activeSub !== null) link(node, activeSub);
+      if (node.flags & (ERRORED | NOT_READY)) return readFailed(node);
+      return node.value;
     }
-    if (activeSub !== null) link(node, activeSub);
-    if (node.flags & (ERRORED | NOT_READY)) return readFailed(node);
-    return node.value;
+    Object.setPrototypeOf(read, computedPrototype());
+    devComputed(read, node);
+    return /** @type {WhatComputedFunction} */ (/** @type {unknown} */ (read));
   }
-  Object.setPrototypeOf(read, computedPrototype());
-  if (__DEV__) devComputed(read, node);
-  return /** @type {WhatComputedFunction} */ (/** @type {unknown} */ (read));
+  /** @type {any} */
+  const read = computedOps.a.bind(node);
+  read._signal = true;
+  read.peek = computedOps.b.bind(node);
+  return read;
 }
 
 // A computed whose last run threw, or read a value that was not ready. Only
@@ -1030,8 +1116,7 @@ export function computed(fn) {
 export function memo(fn) {
   const node = createComputedNode(fn);
   const read = computedReader(node);
-  const now = ownerNow();
-  if (now !== null) node.owner = scopeOf(now);
+  node.owner = getOwner();
   refresh(node);
   if (node.flags & ERRORED) {
     disposeComputed(node);                      // roll back the partial graph
@@ -1139,7 +1224,7 @@ function settleSelectors() {
 
 function releaseKey(k) {
   const s = k.sel;
-  if (s.keys.get(k.value) === k) s.keys.delete(k.value);
+  s.keys.delete(k.value);
   if (s.keys.size === 0 && (s.flags & (RELEASE | DISPOSED)) === 0 && s.depHead !== null) scheduleRelease(s);
 }
 
@@ -1367,7 +1452,10 @@ function makeAsync(c) {
   a.companion = e;
   /** @type {WeakMap<any, any>} */ (companionOf).set(e, c);
   link(c, e);
-  if (o !== null) o.disposals.push(() => { disposeEffect(e); asyncDisposed(c); });
+  if (o !== null) {
+    lazyAttach?.(o);
+    o.disposals.push(() => { disposeEffect(e); asyncDisposed(c); });
+  }
 }
 
 // The argument a function that asks for one gets: the run's AbortSignal,
@@ -1553,7 +1641,7 @@ function apply(c, result, isError) {
     if (__DEV__) devAsyncState(c, 'ready');
   }
   if (__DEV__) {
-    c.devSeq = ++devSeq;
+    c.devSeq = devSeq;
     if (__devtools?.trace) devHook('onAsyncLanding', c);
   }
   if (a.store !== null) seedOps.settled(a, result, isError);
@@ -1685,7 +1773,11 @@ function countHeld(e, release) {
   if (__DEV__) held.inner = fn;
   held.release = done;
   e.fn = held;
-  if (e.owner !== null) scopeOf(e.owner).disposals.push(done);
+  if (e.owner !== null) {
+    const o = scopeOf(e.owner);
+    lazyAttach?.(o);
+    o.disposals.push(done);
+  }
 }
 
 function asyncDisposed(c) {
@@ -1871,26 +1963,60 @@ function peekAsync(node) {
   return node.value;
 }
 
-function asyncReader(node) {
-  function read() {
-    const f = node.flags;
+const asyncReadOps = {
+  /** @this {any} */
+  a() {
+    const f = this.flags;
     if (f & (DIRTY | PENDING | DISPOSED | RUNNING)) {
-      // A disposed computed keeps its last value; an error stays its error
-      // unless the computed was async (its value is then the last to land).
       if (f & DISPOSED) {
-        if ((f & ERRORED) && node.a === null) throw node.value;
-        return node.value;
+        if ((f & ERRORED) && this.a === null) throw this.value;
+        return this.value;
       }
-      refreshRead(node);
+      refreshRead(this);
     }
-    if (activeSub !== null) link(node, activeSub);
-    if (node.flags & (ERRORED | NOT_READY | WAITING | NO_VALUE | STAGED)) return readAsync(node);
-    return node.value;
+    if (activeSub !== null) link(this, activeSub);
+    if (this.flags & (ERRORED | NOT_READY | WAITING | NO_VALUE | STAGED)) return readAsync(this);
+    return this.value;
+  },
+  /** @this {any} */
+  b() {
+    return peekAsync(this);
+  },
+  /** @this {any} */
+  c() {
+    return pendingOf(this);
+  },
+};
+
+function asyncReader(node) {
+  if (__DEV__) {
+    function read() {
+      const f = node.flags;
+      if (f & (DIRTY | PENDING | DISPOSED | RUNNING)) {
+        // A disposed computed keeps its last value; an error stays its error
+        // unless the computed was async (its value is then the last to land).
+        if (f & DISPOSED) {
+          if ((f & ERRORED) && node.a === null) throw node.value;
+          return node.value;
+        }
+        refreshRead(node);
+      }
+      if (activeSub !== null) link(node, activeSub);
+      if (node.flags & (ERRORED | NOT_READY | WAITING | NO_VALUE | STAGED)) return readAsync(node);
+      return node.value;
+    }
+    read[NODE] = node;
+    Object.setPrototypeOf(read, asyncPrototype());
+    devComputed(read, node);
+    return /** @type {WhatComputedFunction} */ (/** @type {unknown} */ (read));
   }
+  /** @type {any} */
+  const read = asyncReadOps.a.bind(node);
+  read._signal = true;
   read[NODE] = node;
-  Object.setPrototypeOf(read, asyncPrototype());
-  if (__DEV__) devComputed(read, node);
-  return /** @type {WhatComputedFunction} */ (/** @type {unknown} */ (read));
+  read.peek = asyncReadOps.b.bind(node);
+  read.pending = asyncReadOps.c.bind(node);
+  return read;
 }
 
 // Is `fn` declared to be async: an async function or async generator, or one
@@ -2730,7 +2856,12 @@ export function _committingTransition() {
 
 const noopDispose = () => {};
 
-export function effect(fn, opts) {
+/**
+ * @param {() => any} fn
+ * @param {any} [opts]
+ * @param {any} [bare]
+ */
+export function effect(fn, opts, bare) {
   const parent = runningEffect;
   const createdUnder = ownerNow();
   /** @type {WhatEffectNode} */
@@ -2754,12 +2885,12 @@ export function effect(fn, opts) {
       if (opts.name) e.devName = opts.name;
       if (opts.binding) e.devBinding = opts.binding;
     }
-    if (arguments[2]) e.devName = devNamed(e.devName, arguments[2]);
+    if (typeof bare === 'string') e.devName = devNamed(e.devName, bare);
     devCreated('effects', e);
     if (__devtools?.trace) devHook('onEffectBegin', e, null, parent);
     // Stamped before the run, so a write the run makes to its own dependency
     // is the cause of the re-run it triggers.
-    e.devSeen = devSeq;
+    e.devSeen = devSeq++;
   }
 
   // The first run is synchronous and tracked, and owns what it creates.
@@ -2808,11 +2939,12 @@ export function effect(fn, opts) {
       disposeEffect(e);
       return noopDispose;
     }
+    lazyAttach?.(o);
     o.disposals.push(e);
   } else if (__DEV__) {
     devOrphan(e);
   }
-  return () => dropEffect(e);
+  return (!__DEV__ ? bare : bare === 1) ? noopDispose : () => dropEffect(e);
 }
 
 /**
@@ -2841,7 +2973,7 @@ export function _effectWhenNeeded(read, bind, a, b, opts) {
     // No effect: what it read (a row's item) reaches the binding another way,
     // and with nothing read the effect is released.
     if (run === null) unlinkAllDeps(e);
-  }, opts);
+  }, opts, 1);
 }
 
 /**
@@ -2854,8 +2986,7 @@ export function _effectWhenNeeded(read, bind, a, b, opts) {
  * @param {() => any} fn
  */
 export function _userEffect(fn) {
-  const now = ownerNow();
-  const o = now === null ? null : scopeOf(now);
+  const o = getOwner();
   if (o !== null && (o.flags & DISPOSED)) return;
   userOps = USER_OPS;
   // The owners above it learn they hold one, up to the first that knew.
@@ -2877,7 +3008,10 @@ export function _userEffect(fn) {
     if (arguments[1]) e.devName = arguments[1];
     devCreated('effects', e);
   }
-  if (o !== null) o.disposals.push(e);
+  if (o !== null) {
+    lazyAttach?.(o);
+    o.disposals.push(e);
+  }
   if (building > 0) held.push(e);
   else queueUser(e);
 }
@@ -3096,7 +3230,7 @@ function executeEffect(e) {
     ++cycle;
   }
   if (__DEV__) {
-    e.devSeen = devSeq;
+    e.devSeen = devSeq++;
     e.devNew = false;
     if (__devtools?.trace) devHook('onEffectBegin', e, causes);
     if (flushing) devRan[devRanLen++] = e;
@@ -3279,8 +3413,10 @@ function flush() {
 // date runs user code, which may queue more effects; those are dropped the
 // same way, a bounded number of times.
 function stopLoop() {
-  if (__DEV__) devReportLoop();
-  else {
+  if (__DEV__) {
+    const stuck = queueLen > 0 ? queue.slice(0, queueLen) : userQueue.slice(0, userQueueLen);
+    devReportLoop(stuck, devWrote, devRunsOf);
+  } else {
     try { console.warn('[what] Possible infinite effect loop detected'); } catch { /* no console */ }
   }
   for (let pass = 0; queueLen > 0 || userQueueLen > 0; pass++) {
@@ -3325,10 +3461,10 @@ export function batch(fn) {
 // microtask) picks the effects up.
 export function flushSync() {
   if (flushing || runningEffect !== null || evalDepth !== 0) {
-    if (__DEV__) devNestedFlush();
+    if (__DEV__) devNestedFlush(activeSub, evalDepth, runningEffect);
     return;
   }
-  flush();
+  if (queueLen > 0 || userQueueLen > 0) flush();
 }
 
 // Read signals without subscribing. What fn creates still belongs to the run
@@ -3372,8 +3508,7 @@ export function untrack(fn) {
  * made on first use.
  */
 function scopeOf(o) {
-  if ((o.flags & (EFFECT | COMPUTED)) === 0) return o;
-  return o.owned !== null ? o.owned : (o.owned = createOwner(o, o.flags & DISPOSED));
+  return (o.flags & (EFFECT | COMPUTED)) === 0 ? o : (o.owned ??= createOwner(o, o.flags & DISPOSED));
 }
 
 // Where work created now belongs when no owner is current: the root of the
@@ -3398,12 +3533,12 @@ export function _setOwnerFallback(fn) {
 }
 
 /** @internal what-server: this copy of the engine, as a render's rootFor() takes it: a root owned by nothing, and its disposal. */
-export const _engine = { root: () => createOwner(null, 0), dispose: (root) => disposeOwner(root) };
+export const _engine = { root: () => createOwner(null, 0), dispose: disposeOwner };
 
 // The innermost run executing: the node tracking reads, or under untrack()
 // the effect whose function is executing.
 function runNow() {
-  return activeSub !== null ? activeSub : runningEffect;
+  return activeSub || runningEffect;
 }
 
 // What receives work created now: the run executing, if it started inside the
@@ -3411,14 +3546,14 @@ function runNow() {
 // that owner, else the fallback. An owner set during a run is current until
 // the run it was set in ends or another run starts inside it.
 function ownerNow() {
-  const run = activeSub !== null ? activeSub : runningEffect;
+  const run = runNow();
   if (run !== null && run !== ownerRun) return run;
   if (currentOwner !== null) return currentOwner;
   // A copy of this module that never touched the server store (a library
   // bundled with its own engine, rendered by another copy's server) takes
   // the lookup the store hands out (server-context.js `adopt`).
   if (!fallbackSet) /** @type {any} */ (globalThis)[_serverStoreKey]?.adopt?.(_setOwnerFallback, _engine);
-  return ownerFallback === null ? null : ownerFallback();
+  return ownerFallback && ownerFallback();
 }
 
 /** @internal The key of the server render store every copy of what-core shares (server-context.js). */
@@ -3449,10 +3584,6 @@ function disposeRun(node) {
   disposeOwner(o, node);
 }
 
-function cleanupFailed(node, err) {
-  handleEffectError(node, err, true, (node.flags & EFFECT) === 0);
-}
-
 /**
  * Hand what waits to the nearest live owner above `owner` (itself included)
  * that has an `_onPending` handler, as a Suspense boundary installs on the
@@ -3471,7 +3602,7 @@ export function _handlePending(owner, waiting) {
 
 export function getOwner() {
   const now = ownerNow();
-  return now === null ? null : scopeOf(now);
+  return now && scopeOf(now);
 }
 
 /**
@@ -3480,7 +3611,7 @@ export function getOwner() {
  * effect or computed, which is disposed when that run is over. Null for null.
  */
 export function _ownerRecord(o) {
-  return o === null ? null : scopeOf(o);
+  return o && scopeOf(o);
 }
 
 export function runWithOwner(owner, fn) {
@@ -3505,11 +3636,25 @@ function createOwner(parent, flags) {
     firstChild: null, lastChild: null,
     prevSibling: null, nextSibling: null,
     dropped: 0,
+    item: null,
   };
   return owner;
 }
 
+/** @type {any[]} */
+const EMPTY_DISPOSALS = [];
+/** @type {((o: any) => void) | null} */
+let lazyAttach = null;
+
+function _attachLazy(o) {
+  if ((o.flags & LAZY) === 0) return;
+  o.flags &= ~LAZY;
+  o.disposals = [];
+  if (o.owner !== null && (o.owner.flags & DISPOSED) === 0) linkChild(o.owner, o);
+}
+
 function linkChild(parent, child) {
+  lazyAttach?.(parent);
   const last = parent.lastChild;
   child.prevSibling = last;
   if (last !== null) last.nextSibling = child; else parent.firstChild = child;
@@ -3520,8 +3665,7 @@ function linkChild(parent, child) {
 // included) is disposed with it. A root whose function throws is disposed
 // before the error propagates: the caller never received its disposer.
 export function createRoot(fn) {
-  const now = ownerNow();
-  const parent = now === null ? null : scopeOf(now);
+  const parent = getOwner();
   const root = createOwner(parent, 0);
   if (parent !== null && (parent.flags & DISPOSED) === 0) linkChild(parent, root);
   return runOwned(root, parent, fn);
@@ -3533,22 +3677,23 @@ export function createRoot(fn) {
 // parent, so errors from a row's effects reach the parent's handlers. `cell`
 // is the row's item (_rowItem), when it has one. `fn(dispose)` runs under it.
 export function _createItemScope(fn, cell) {
-  const scope = _itemScope(cell, [], 0);
+  const scope = _itemScope(cell);
   return runOwned(scope, scope.owner, fn);
 }
 
 /**
- * @internal A list row's item scope (render.js), made under the current owner
- * as _createItemScope makes one, its dispose function in `disposeArr[slot]`.
- * Run the row in it with _runScope.
+ * @internal A list row's item scope (render.js), made under `parent` (or the
+ * current owner) as _createItemScope makes one. Run the row in it with
+ * _runScope and dispose it with _disposeOwner.
  */
-export function _itemScope(cell, disposeArr, slot) {
-  const parent = ownerNow();
+export function _itemScope(cell, parent = ownerNow()) {
   const scope = __DEV__ ? devRow(createOwner(parent, 0)) : createOwner(parent, 0);
   // What the row builds can tell that it lives as long as the row does
   // (_livesWithRow).
-  if (cell !== undefined) cell.building = scope;
-  disposeArr[slot] = () => disposeOwner(scope);
+  if (cell !== undefined) {
+    cell.building = scope;
+    scope.item = cell;
+  }
   return scope;
 }
 
@@ -3619,8 +3764,7 @@ function runOwned(scope, parent, fn) {
  * @param {any} [props]
  */
 export function _componentOwner(Component, props) {
-  const now = ownerNow();
-  const parent = now === null ? null : scopeOf(now);
+  const parent = getOwner();
   /** @type {WhatOwner} */
   const owner = {
     flags: parent !== null ? parent.flags & DISPOSED : 0,
@@ -3655,12 +3799,14 @@ export function _componentOwner(Component, props) {
  * @param {any} [under]
  */
 export function _serverComponentOwner(Component, under) {
+  if (!__DEV__ && lazyAttach === null) lazyAttach = _attachLazy;
   const now = under != null ? under : ownerNow();
   const parent = now === null ? null : scopeOf(now);
+  const disposed = parent !== null ? parent.flags & DISPOSED : 0;
   const owner = {
-    flags: parent !== null ? parent.flags & DISPOSED : 0,
+    flags: __DEV__ || disposed ? disposed : LAZY,
     owner: parent,
-    disposals: [],
+    disposals: __DEV__ ? [] : EMPTY_DISPOSALS,
     firstChild: null, lastChild: null,
     prevSibling: null, nextSibling: null,
     dropped: 0,
@@ -3677,7 +3823,7 @@ export function _serverComponentOwner(Component, under) {
     _row: undefined,
     _places: undefined,
   };
-  if (parent !== null && (parent.flags & DISPOSED) === 0) linkChild(parent, owner);
+  if (__DEV__ && parent !== null && disposed === 0) linkChild(parent, owner);
   return /** @type {any} */ (owner);
 }
 
@@ -3723,9 +3869,8 @@ export function _runOwned(owner, fn, a, b, c) {
  * which disposes it from then on.
  */
 export function _adoptOwner(o) {
-  const now = ownerNow();
-  if (now === null || o.owner !== null || (o.flags & DISPOSED)) return;
-  const parent = scopeOf(now);
+  const parent = getOwner();
+  if (parent === null || o.owner !== null || (o.flags & DISPOSED)) return;
   o.owner = parent;
   if (parent.flags & DISPOSED) disposeOwner(o);
   else linkChild(parent, o);
@@ -3810,11 +3955,13 @@ export function _symbolChild(value, path) {
 }
 
 export function onCleanup(fn) {
-  const now = ownerNow();
-  if (now === null) return;
-  const o = scopeOf(now);
+  const o = getOwner();
+  if (o === null) return;
   if (o.flags & DISPOSED) untrack(fn);
-  else o.disposals.push(fn);
+  else {
+    lazyAttach?.(o);
+    o.disposals.push(fn);
+  }
 }
 
 function unlinkChild(parent, child) {
@@ -3822,8 +3969,7 @@ function unlinkChild(parent, child) {
   const next = child.nextSibling;
   if (prev !== null) prev.nextSibling = next; else parent.firstChild = next;
   if (next !== null) next.prevSibling = prev; else parent.lastChild = prev;
-  child.prevSibling = null;
-  child.nextSibling = null;
+  child.prevSibling = child.nextSibling = null;
 }
 
 // Dispose an owner record. A failing cleanup must not strand the others: for
@@ -3863,7 +4009,7 @@ function disposeOwner(root, runNode) {
       else /** @type {any} */ (pullOps).dispose(d);
     } catch (err) {
       if (runNode !== undefined) {
-        cleanupFailed(runNode, err);
+        handleEffectError(runNode, err, true, (runNode.flags & EFFECT) === 0);
       } else {
         if (__DEV__ && __devtools) _devError(err, { type: 'cleanup' });
         if (!failed) { failed = true; firstError = err; }
@@ -3877,373 +4023,10 @@ function disposeOwner(root, runNode) {
   if (failed) throw firstError;
 }
 
-// ---------------------------------------------------------------------------
-// Development-only instrumentation. Reached only behind __DEV__; production
-// builds remove it.
-// ---------------------------------------------------------------------------
-
-// Late-install replay buffer. Devtools that install after signals, effects or
-// components already exist (a module-scope store imported before the devtools
-// entry) register them from here: __drainPreinstallBuffer() hands them over.
-// Only creations are recorded, and only while no hooks are installed, so a
-// write or a run costs nothing extra. Signals and effects are held as weak
-// refs, components until they unmount. Capped, so an app that never installs
-// devtools does not accumulate entries; `dropped` counts what the cap missed.
-const PREINSTALL_CAP = 2000;
-/** @type {{ signals: Set<WeakRef<any>>, effects: Set<WeakRef<any>>, components: Set<any>, dropped: { signals: number, effects: number, components: number } } | null} */
-const preinstall = __DEV__ && typeof WeakRef !== 'undefined'
-  ? { signals: new Set(), effects: new Set(), components: new Set(), dropped: { signals: 0, effects: 0, components: 0 } }
-  : null;
-
-/** Development: whether a creation of `kind` reaches a tool, now or on install. */
-function devWatched(kind) {
-  return __devtools !== null || (preinstall !== null && preinstall[kind].size < PREINSTALL_CAP);
-}
-
-/** Development: a signal, or an effect or computed (`effects`), was created. */
-function devCreated(kind, x) {
-  if (__devtools !== null) devHook(kind === 'signals' ? 'onSignalCreate' : 'onEffectCreate', x);
-  else if (preinstall !== null) {
-    if (preinstall[kind].size < PREINSTALL_CAP) preinstall[kind].add(new WeakRef(x));
-    else preinstall.dropped[kind]++;
-  }
-}
-
-/** @internal Development: a component mounted (render.js). Devtools hear of it, and of its unmount. */
-export function _devMounted(owner) {
-  if (!__DEV__) return;
-  if (__devtools !== null) devHook('onComponentMount', owner);
-  else if (preinstall !== null) {
-    if (preinstall.components.size < PREINSTALL_CAP) preinstall.components.add(owner);
-    else preinstall.dropped.components++;
-  }
-  owner.disposals.push(() => {
-    if (__devtools !== null) devHook('onComponentUnmount', owner);
-    preinstall?.components.delete(owner);
-  });
-}
-
-// Every hook call goes through here: a hook that throws is reported and
-// ignored, so devtools can never leave the graph or the scheduler half-updated.
-function devHook(name, a, b, c) {
-  const hooks = __devtools;
-  const fn = hooks !== null ? hooks[name] : undefined;
-  if (typeof fn !== 'function') return;
-  try {
-    fn.call(hooks, a, b, c);
-  } catch (err) {
-    try { console.error(`[what] devtools hook ${name} threw:`, err); } catch { /* no console */ }
-  }
-}
-
-// Development: errors already handed to the devtools onError hook, so an
-// error seen at more than one site (an effect's first run, then the component
-// it threw out of) is reported once.
-const devReported = /* @__PURE__ */ new WeakSet();
-
-/** @internal Development: hand a thrown error to the devtools onError hook, once. */
-export function _devError(err, context) {
-  if (!__DEV__) return;
-  if (err !== null && (typeof err === 'object' || typeof err === 'function')) {
-    if (devReported.has(err)) return;
-    devReported.add(err);
-  }
-  devHook('onError', err, context);
-}
-
-function devSignal(sig, node, debugName) {
-  node.sig = sig;
-  const where = ownerNow();
-  devMarkState(where);
-  if (where !== null && typeof WeakRef !== 'undefined') node.devOwnerRef = new WeakRef(where);
-  if (debugName) sig._debugName = debugName;
-  if (devSplit(debugName)[1] === null) sig._devLoc = devSplit(_devCallSite('', signal, 'signals'))[1];
-  devCreated('signals', sig);
-}
-
-function devComputed(read, node) {
-  read[NODE] = node;
-  node.sig = read;
-  if (node.owner === null) node.devOwner = ownerNow();
-  devCreated('effects', node);
-}
-
-// How a diagnostic names an effect or computed: the compiler's name for it,
-// else its function's name, else the start of its source.
-function devName(node) {
-  return devLabel(node) || String(devFn(node)).slice(0, 60);
-}
-
-function devAsyncState(c, status, run, error) {
-  c.devAsync = status;
-  if (run !== undefined) {
-    c.devFlight = { run, startedAt: Date.now() };
-  } else {
-    c.devFlight = null;
-  }
-  if (status === 'errored') {
-    try { c.devLastError = String(error?.message ?? error).slice(0, 300); }
-    catch { c.devLastError = 'Error could not be displayed'; }
-  }
-  if (__devtools?.onRecord) devHook('onRecord', `async:${run !== undefined ? 'start' : status}`, c);
-}
-
-// The compiler's name for a node, unless that is only the primitive's name
-// ("effect", given to an effect assigned to nothing) and its function has a
-// name of its own; else its function's name; else ''.
-function devLabel(node) {
-  const meta = node.devName ? devSplit(node.devName)[0] : '';
-  const name = devFn(node).name;
-  return meta && !(meta === (node.flags & EFFECT ? 'effect' : 'computed') && name) ? meta : name;
-}
-
-// The user's function of a node, through a development or held wrapper
-// around it (`inner`).
-function devFn(node) {
-  const fn = node.fn;
-  return fn.inner !== undefined ? fn.inner : fn;
-}
-
-/** @internal Publish a browser action completion to devtools. */
-export function _devAction(data) {
-  if (__DEV__ && __devtools?.onRecord) devHook('onRecord', 'action', null, data);
-}
-
-/**
- * @internal Add the caller's location when the compiler supplied none, for a
- * creation of `kind` that a tool will see (devWatched). A stack trace costs
- * some thirty times the primitive it locates, so a page without devtools pays
- * for at most the pre-install buffer's worth, not for every signal, computed
- * and useEffect it makes.
- */
-export function _devCallSite(name, primitive, kind = 'effects') {
-  if (!__DEV__ || !devWatched(kind) || devSplit(name)[1] !== null) return name;
-  const loc = _devStackLoc(primitive);
-  return loc === null ? name : `${name || ''}@${loc}`;
-}
-
-/**
- * @internal Development: where the app called `primitive`, from a stack trace,
- * as "path:line:column": a page's URL is made relative to its origin, without
- * the dev server's query (`?t=…`), so it reads as the compiler's locations do
- * (`src/App.jsx:10:3`); a Vite `/@fs/` path is the file's absolute path. Null
- * outside a browser, and for a frame of What's own or of node_modules.
- */
-export function _devStackLoc(primitive) {
-  if (!__DEV__ || typeof window === 'undefined') return null;
-  const error = new Error();
-  const capture = /** @type {{ captureStackTrace?: (error: Error, skip: Function) => void }} */ (Error).captureStackTrace;
-  if (capture) capture(error, primitive);
-  // A stack formatter of the app's (Error.prepareStackTrace) may return
-  // something else than a string, or throw.
-  let stack;
-  try {
-    stack = error.stack;
-  } catch {
-    return null;
-  }
-  if (typeof stack !== 'string') return null;
-  const frames = stack.split('\n');
-  const caller = capture ? frames[1] : frames[frames.findIndex((line) => line.startsWith(primitive.name + '@')) + 1];
-  const loc = caller?.trim().match(/(?:^at (?:.*? \()?|@)((?:https?:|file:|\/).+?:\d+:\d+)\)?$/)?.[1];
-  if (!loc || /\/(?:node_modules|packages\/(?:core|router|server)\/src)\//.test(loc)) return null;
-  const [, file, pos] = /** @type {RegExpMatchArray} */ (loc.match(/^(.*?)(:\d+:\d+)$/));
-  const page = file.match(/^https?:\/\/[^/]+\/([^?#]*)/);
-  if (page === null) return loc;
-  return (page[1].startsWith('@fs/') ? page[1].slice(3) : page[1]) + pos;
-}
-
-// A runtime name given the compiler's location, unless it carries its own.
-function devNamed(name, meta) {
-  if (!meta || !name || devSplit(name)[1] !== null) return name || meta;
-  return `${name}@${devSplit(meta)[1]}`;
-}
-
-// "name@path:line:column" (what-compiler's development metadata) as
-// [name, location]. The name never holds an "@"; the path may.
-/** @returns {[string, string | null]} */
-function devSplit(meta) {
-  if (typeof meta !== 'string') return ['', null];
-  const at = /@(?=[^\n]+:\d+:\d+$)/.exec(meta)?.index ?? -1;
-  return at === -1 ? [meta, null] : [meta.slice(0, at), meta.slice(at + 1)];
-}
-
-// A signal or computed coerced to a string or a number (`Total: ${count}`,
-// count + 1, count > 5, obj[count]) stands where its value was meant. Every
-// such coercion ends in toString(), because a function's valueOf() returns the
-// function itself, so one override per prototype reports them all. It returns
-// what production renders, the function's source text: a development page that
-// showed the value would hide the bug from whoever checks the page. The report
-// is where the coercion ran: the scope running now, at the line of the app's
-// that coerced when the stack names one (_devStackLoc), else at that scope's
-// location. Where the signal was created travels as `data.createdAt`.
-if (__DEV__) {
-  const readGuard = (kind) => ({
-    configurable: true,
-    writable: true,
-    /** @this {any} */
-    value: function toString() {
-      const text = Function.prototype.toString.call(this);
-      const node = this[NODE];
-      const rawName = this._debugName;
-      const name = rawName ? devSplit(rawName)[0] : kind === 'computed' && node ? devName(node) : '(unnamed)';
-      report('ERR_MISSING_SIGNAL_READ', {
-        data: { signalName: name, createdAt: __ownerPath(this).loc },
-        subject: { kind, id: (kind === 'computed' ? node : this)?._devId, name },
-        loc: _devStackLoc(toString),
-      });
-      return text;
-    },
-  });
-  Object.defineProperty(signalPrototype(), 'toString', readGuard('signal'));
-  Object.defineProperty(computedPrototype(), 'toString', readGuard('computed'));
-  Object.defineProperty(asyncPrototype(), 'toString', readGuard('computed'));
-}
-
-function devWriteInComputed(sig, c) {
-  const computedName = devName(c);
-  report('ERR_SIGNAL_WRITE_IN_COMPUTED', {
-    data: { computedName, signalName: sig._debugName ? devSplit(sig._debugName)[0] : '(unnamed)' },
-    subject: { kind: 'computed', id: c._devId, name: computedName },
-  });
-}
-
-// The loop cap stops the phase that kept re-queueing itself. The effects still
-// queued in it that wrote a signal during this flush are the loop; the others
-// only read what it writes. Each is reported with the number of times it
-// re-ran in this flush.
-function devReportLoop() {
-  const stuck = queueLen > 0 ? queue.slice(0, queueLen) : userQueue.slice(0, userQueueLen);
-  const writers = stuck.filter((e) => devWrote.includes(e));
-  for (const e of writers.length > 0 ? writers : stuck) {
-    const effectName = devName(e);
-    const where = __ownerPath(e);
-    report('ERR_INFINITE_EFFECT', {
-      data: { effectName, rounds: devRunsOf(e) },
-      subject: { kind: 'effect', id: e._devId, name: effectName },
-      owner: where,
-      loc: where.loc,
-    });
-  }
-}
-
 function devRunsOf(e) {
   let runs = 0;
   for (let i = 0; i < devRanLen; i++) if (devRan[i] === e) runs++;
   return runs;
-}
-
-// Development: pending() or isPending() read in a component body, untracked.
-// The body runs once, so the answer never changes on screen. A server runs
-// every binding once, untracked, in its component's frame once the
-// component's function has returned (`_inBody` false, server-context.js): the
-// same read on the client is a tracked binding, so it is not reported.
-function devUntrackedPending(call) {
-  const now = ownerNow();
-  if (now !== null && now.Component !== undefined && now._inBody !== false) report('ERR_PENDING_READ_UNTRACKED', { data: { call } });
-}
-
-// Development: an effect whose function is async. Only the reads before its
-// first await are tracked, the promise it returns is not a cleanup, and an
-// older run can finish after a newer one. The test lives here, not at the call,
-// so that a production build drops all of it (a minifier keeps a `.then` read).
-function devAsyncEffect(e, result) {
-  if (result == null || typeof result.then !== 'function') return;
-  const effectName = devName(e);
-  report('ERR_ASYNC_EFFECT', {
-    data: { effectName },
-    subject: { kind: 'effect', id: e._devId, name: effectName },
-  });
-}
-
-// Development: a write made outside every transition, from neither an effect
-// nor an event handler, while a transition that wrote the same signal still
-// waits for its async function. A heuristic: without an async context the
-// engine cannot tell which code made the write, and almost always it is that
-// function writing again after an await, which no longer counts as part of
-// the transition (a timer of its own looks the same). A write inside a
-// transition is recorded with what it wrote, read or not.
-function devWriteAfterAwait(sig, node) {
-  if (currentTx !== null) {
-    txRoot(currentTx).writes.add(node);
-    return;
-  }
-  if (actionTxs.size === 0 || runningEffect !== null) return;
-  const view = typeof window !== 'undefined' ? /** @type {any} */ (window) : null;
-  if (view !== null && view.event !== undefined) return;
-  for (const t of actionTxs) {
-    if (t.writes.has(node)) {
-      report('ERR_WRITE_AFTER_AWAIT', { data: { signalName: sig._debugName || '(unnamed)' } });
-      return;
-    }
-  }
-}
-
-function devNestedFlush() {
-  const context = activeSub !== null && (activeSub.flags & COMPUTED) ? `computed "${devName(activeSub)}"`
-    : evalDepth !== 0 ? 'a computed'
-    : runningEffect !== null ? `effect "${devName(runningEffect)}"`
-    : 'an effect flush';
-  report('ERR_NESTED_FLUSH_SYNC', { data: { context } });
-}
-
-// A node as the devtools hooks hand it out: a signal as its function
-// (onSignalCreate), a computed, an effect or a selector key as its node.
-function devHandle(node) {
-  return node.flags & (COMPUTED | EFFECT | KEYED) ? node : node.sig;
-}
-
-function devTracksCauses() {
-  return __devtools !== null && __devtools.trace !== false;
-}
-
-// "Why did this run": the dependencies whose value changed since the node's
-// previous run (none for a first run). O(deps).
-function devCauses(sub) {
-  const out = [];
-  const seen = sub.devSeen;
-  if (seen === undefined) return out;
-  for (let l = sub.depHead; l !== null; l = l.nextDep) {
-    if ((l.dep.devSeq ?? 0) > seen) out.push(devHandle(l.dep));
-  }
-  return out;
-}
-
-function devNodeOf(x) {
-  return typeof x === 'function' ? x[NODE] : x;
-}
-
-/**
- * Dev API: the dependencies `x` read in its latest run. `x` is a computed or
- * signal function, or a computed or effect node. A signal has none.
- * Development tier only; production returns [].
- */
-export function __depsOf(x) {
-  const out = [];
-  if (!__DEV__) return out;
-  const node = devNodeOf(x);
-  if (node == null || !(node.flags & (COMPUTED | EFFECT))) return out;
-  for (let l = node.depHead; l !== null; l = l.nextDep) {
-    const h = devHandle(l.dep);
-    if (!out.includes(h)) out.push(h);
-  }
-  return out;
-}
-
-/**
- * Dev API: the computed and effect nodes subscribed to `x` (a signal or
- * computed function, or a computed node). Development tier only; production
- * returns [].
- */
-export function __subsOf(x) {
-  const out = [];
-  if (!__DEV__) return out;
-  const node = devNodeOf(x);
-  if (node == null || node.subHead === undefined) return out;
-  for (let l = node.subHead; l !== null; l = l.nextSub) {
-    if (!out.includes(l.sub)) out.push(l.sub);
-  }
-  return out;
 }
 
 /**
@@ -4256,179 +4039,6 @@ export function __currentEffect() {
 }
 
 /**
- * Dev API: the owner of `x`. `x` is an effect or computed node (or a computed
- * function), an owner record, or a DOM node, whose owner is the component
- * whose output holds it. Development tier only; production returns null.
- */
-export function __ownerOf(x) {
-  if (!__DEV__ || x == null) return null;
-  if (typeof x === 'object' && typeof x.nodeType === 'number') return devDomOwner(x);
-  const node = devNodeOf(x);
-  return node?.owner ?? node?.devOwner ?? node?.devOwnerRef?.deref() ?? null;
-}
-
-/**
- * Dev API: where `x` (an effect, computed or owner, or a DOM node) sits, as
- * the scopes holding it, root first: components as '<Name>', and effects and
- * computeds that the compiler or their function's name named as
- * 'effect "name"'; unnamed ones (the runtime's own bindings) are left out.
- * `loc` on the array is the source location of the innermost scope that has
- * one ("src/App.jsx:12:5"), else null. Development tier only; production
- * returns an empty path.
- * @returns {string[] & { loc: string | null }}
- */
-export function __ownerPath(x) {
-  const path = /** @type {string[] & { loc: string | null }} */ (Object.assign([], { loc: null }));
-  if (!__DEV__ || x == null) return path;
-  let o = typeof x === 'object' && typeof x.nodeType === 'number' ? devDomOwner(x) : devNodeOf(x);
-  for (; o != null; o = o.owner ?? o.devOwner ?? o.devOwnerRef?.deref()) {
-    /** @type {[string, string | null] | null} */
-    let meta = null;
-    if (o.Component !== undefined) {
-      meta = o.devLoc ? devSplit(o.devLoc) : null;
-      path.push(`<${(meta && meta[0]) || o.Component.displayName || o.Component.name || 'Anonymous'}>`);
-    } else if (o.flags & (EFFECT | COMPUTED)) {
-      meta = o.devName ? devSplit(o.devName) : null;
-      const kind = o.devBinding ? 'binding' : o.flags & EFFECT ? 'effect' : 'computed';
-      const name = devLabel(o);
-      if (name) path.push(name !== kind ? `${kind} "${name}"` : kind);
-    } else if (o.sig?._debugName) {
-      meta = devSplit(o.sig._debugName);
-    } else if (o.devScope) {
-      path.push(o.devScope);
-    }
-    if (path.loc === null && meta && meta[1]) path.loc = meta[1];
-  }
-  path.reverse();
-  return path;
-}
-
-// Development: the node that opens each component's output (its start comment,
-// the element that is all of its output, or, hydrated, the first node it
-// adopted), for __ownerOf on a DOM node.
-const devAnchors = /* @__PURE__ */ new WeakMap();
-
-/**
- * @internal Development: record the DOM node that opens a component's output.
- * With `inner`, a node that already opens the output of a live component
- * stays that component's.
- */
-export function _devAnchor(node, owner, inner) {
-  if (!__DEV__ || !node) return;
-  if (inner) {
-    const held = devAnchors.get(node);
-    if (held !== undefined && (held.flags & DISPOSED) === 0) return;
-  }
-  devAnchors.set(node, owner);
-}
-
-// The component whose output holds `node`: the nearest component range that
-// opens before it, at its own level or an ancestor's, and has not closed
-// before it; or, for a component with no range markers (one whose output is
-// one element, a hydrated one), the node that opens its output when that is
-// `node` or an ancestor of it.
-function devDomOwner(node) {
-  let skip = 0;
-  let enclosing = true;
-  for (let n = node; n != null;) {
-    const owner = devAnchors.get(n);
-    if (n.nodeType === 8) {
-      if (n.data === 'c:end' && n !== node) skip++;
-      else if (owner !== undefined) {
-        if (skip > 0) skip--;
-        else if ((owner.flags & DISPOSED) === 0) return owner;
-      }
-    } else if (owner !== undefined && enclosing && (owner.flags & DISPOSED) === 0) {
-      return owner;
-    }
-    if (n.previousSibling != null) {
-      n = n.previousSibling;
-      enclosing = false;
-    } else {
-      n = n.parentNode;
-      enclosing = true;
-      skip = 0;
-    }
-  }
-  return null;
-}
-
-// Development: the owners of async onMount / useEffect callbacks still
-// running, so an effect their code creates after an `await`, when no owner is
-// current, is reported with the owner it was obviously meant for.
-/** @type {Map<any, number> | null} */
-let devAsyncOwners = null;
-
-/** @internal Development: `promise` is async work started by a callback under `owner`. */
-export function _devAsyncWork(owner, promise) {
-  if (!__DEV__ || owner == null) return;
-  if (devAsyncOwners === null) devAsyncOwners = new Map();
-  const pending = devAsyncOwners;
-  pending.set(owner, (pending.get(owner) || 0) + 1);
-  const done = () => {
-    const n = (pending.get(owner) || 1) - 1;
-    if (n === 0) pending.delete(owner); else pending.set(owner, n);
-  };
-  // The rejection is passed on, so a failed callback is unhandled exactly as
-  // it is in production.
-  promise.then(done, (err) => { done(); throw err; });
-}
-
-// --- Rebuilt components (development) ---
-//
-// A component holds state when its body (or an effect it owns) creates a
-// signal, or when it says so (_devHoldsState: what-react's islands, whose
-// state lives in React). A reactive region that runs again builds what it
-// returns anew, and a component of the same function it built last time
-// starts over: the state is gone, which React's reconciler would have kept.
-// The compiler keeps a component across runs for <Show> and for a JSX
-// ternary (it memoizes the condition and passes live props), so the report
-// names that rewrite.
-
-function devMarkState(where) {
-  for (let o = where; o != null; o = o.owner) {
-    if (o.Component !== undefined) {
-      o.devState = true;
-      return;
-    }
-  }
-}
-
-/** @internal Development: the component running now holds state outside What's signals (what-react's islands). */
-export function _devHoldsState() {
-  if (__DEV__) devMarkState(ownerNow());
-}
-
-/**
- * @internal Development: what hot replacement (render.js) does to owners and
- * signals; null in production, so none of it is there.
- * - `move(o, to)`: give the owner `o` and what it holds to `to`, which
- *   disposes it from then on, out of the owner that had it (_hotKeep);
- *   context, error boundaries and Suspense are found from `to` up after.
- * - `adopt(sig)`: the signal `sig`, made by an earlier version of the
- *   component running now, is its state from now on (_hotState): tools find
- *   it under this component.
- * @type {{ move(o: any, to: any): void, adopt(sig: any): void }}
- */
-export const _devHot = /** @type {any} */ (__DEV__ ? { move: devMoveOwner, adopt: devAdoptState } : null);
-
-function devMoveOwner(o, to) {
-  const from = o.owner;
-  if (from !== null && (o.prevSibling !== null || from.firstChild === o)) unlinkChild(from, o);
-  o.owner = to;
-  if (to.flags & DISPOSED) disposeOwner(o);
-  else linkChild(to, o);
-}
-
-function devAdoptState(sig) {
-  const node = devNodeOf(sig);
-  const where = ownerNow();
-  if (node == null || where === null) return;
-  devMarkState(where);
-  if (typeof WeakRef !== 'undefined') node.devOwnerRef = new WeakRef(where);
-}
-
-/**
  * @internal Development: the region running now shows something else than
  * its last run did (what-router's next route), so a component it builds
  * again is a new one, not one whose state was lost.
@@ -4437,88 +4047,13 @@ export function _devNewContent() {
   if (__DEV__ && runningEffect !== null) runningEffect.devNew = true;
 }
 
-/**
- * @internal Development: what made `sig` no longer holds it (the view
- * what-router replaced on a navigation), so devtools stop listing it and let
- * it go. A later write lists it again.
- */
-export function _devDropped(sig) {
-  if (__DEV__ && __devtools !== null) devHook('onSignalDrop', sig);
-}
-
-function devHeldState(o) {
-  if (o.devState === true) return true;
-  for (let c = o.firstChild; c !== null; c = c.nextSibling) if (devHeldState(c)) return true;
-  return false;
-}
-
-function devStatefulComponents(record) {
-  /** @type {Function[] | null} */
-  let list = null;
-  for (let o = record.firstChild; o !== null; o = o.nextSibling) {
-    if (o.Component !== undefined && devHeldState(o)) (list ??= []).push(o.Component);
-  }
-  return list;
-}
-
-function devRebuilt(e, held) {
-  const record = e.owned;
-  if (record === null) return;
-  for (let o = record.firstChild; o !== null; o = o.nextSibling) {
-    if (o.Component === undefined || !held.includes(o.Component)) continue;
-    const component = o.Component.displayName || o.Component.name || 'Component';
-    const region = devName(e);
-    const where = __ownerPath(o);
-    report('ERR_REBUILT_COMPONENT', {
-      data: { component, region },
-      subject: { kind: 'effect', name: region },
-      owner: where,
-      loc: e.devName ? devSplit(e.devName)[1] : where.loc,
-    });
-    return;
-  }
-}
-
-function devOrphan(e) {
-  if (devAsyncOwners === null || devAsyncOwners.size === 0) return;
-  let meant = null;
-  for (const owner of devAsyncOwners.keys()) meant = owner;
-  const effectName = devName(e);
-  const where = __ownerPath(meant);
-  report('ERR_ORPHAN_EFFECT', {
-    data: { effectName },
-    subject: { kind: 'effect', name: effectName },
-    owner: where,
-    loc: e.devName ? devSplit(e.devName)[1] : where.loc,
+// The debugger receives graph operations once. Keeping their bindings private
+// lets the engine use local slots for flags and graph state on hot paths.
+if (__DEV__) {
+  installReactiveDevTools({
+    COMPUTED, EFFECT, DISPOSED, KEYED, NODE,
+    signalPrototype: signalPrototype(), computedPrototype: computedPrototype(), asyncPrototype: asyncPrototype(),
+    signal, actionTxs, txRoot, ownerNow, linkChild, unlinkChild, disposeOwner,
   });
-}
-
-// Diagnostics reported in development name the scope they happened in.
-if (__DEV__) _setOwnerSource(() => __ownerPath(ownerNow()));
-
-/**
- * Drain the pre-install buffer (see devCreated). Called by devtools right after
- * __setDevToolsHooks. Returns the live entries (disposed effects and unmounted
- * components are left out), with `dropped` counting the creations the cap
- * turned away, and empties the buffer.
- */
-export function __drainPreinstallBuffer() {
-  /** @type {{ signals: any[], effects: any[], components: any[], dropped?: Record<string, number> }} */
-  const out = { signals: [], effects: [], components: [] };
-  if (!__DEV__ || preinstall === null) return out;
-  for (const ref of preinstall.signals) { const v = ref.deref(); if (v) out.signals.push(v); }
-  for (const ref of preinstall.effects) {
-    const v = ref.deref();
-    if (v && !(v.flags & DISPOSED)) out.effects.push(v);
-  }
-  for (const ctx of preinstall.components) out.components.push(ctx);
-  const { dropped } = preinstall;
-  if (dropped.signals + dropped.effects + dropped.components > 0) {
-    out.dropped = { ...dropped };
-    dropped.signals = dropped.effects = dropped.components = 0;
-  }
-  preinstall.signals.clear();
-  preinstall.effects.clear();
-  preinstall.components.clear();
-  return out;
+  _setOwnerSource(() => __ownerPath(ownerNow()));
 }

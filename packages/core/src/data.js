@@ -43,7 +43,7 @@ import {
 import { _seedFor, getResource, getResourceError, _errorFromRecord, _loadedResource } from './hydration-data.js';
 import { getServerContext, _isServerProcess } from './server-context.js';
 import { report } from './diagnostics.js';
-import { _enableSuspense, isHydrating } from './render.js';
+import { _enableSuspense, isHydrating } from './render-dom.js';
 
 const PLAIN = 0;
 const INFINITE = 1;
@@ -920,6 +920,7 @@ export function _loadedQueries(ctx) {
 function createGate(enabled) {
   const read = typeof enabled === 'function' ? enabled : () => enabled;
   const gate = signal(untrack(() => !!read()));
+  // eslint-disable-next-line what/prefer-computed -- eager push gate skipped during SSR
   if (getServerContext() === null) effect(() => { gate(!!read()); });
   return gate;
 }

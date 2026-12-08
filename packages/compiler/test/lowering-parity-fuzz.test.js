@@ -51,7 +51,7 @@ const { stableIds } = await import('../../server/test/stream-helpers.js');
 const { h } = await import('../../core/src/index.js');
 
 const tmpDir = mkdtempSync(path.join(tmpdir(), 'what-lowering-fuzz-'));
-process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch {} });
+process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore temp dir cleanup failure */ } });
 
 // The committed run is sized to stay a few seconds. A longer sweep is one env
 // var away, and a divergence it finds is reproducible from the seed alone:

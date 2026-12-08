@@ -17,7 +17,7 @@
 
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pkgsDir = join(repoRoot, 'packages');
@@ -106,6 +106,16 @@ if (existsSync(rootManifest)) {
     json.version = next;
     if (!dry) writeFileSync(rootManifest, JSON.stringify(json, null, 2) + '\n');
     console.log(`  ${'(root package.json)'.padEnd(24)} -> ${next}`);
+  }
+}
+
+const nativeCargoToml = join(repoRoot, 'packages', 'compiler-native', 'Cargo.toml');
+if (existsSync(nativeCargoToml)) {
+  const rawCargo = readFileSync(nativeCargoToml, 'utf8');
+  const updatedCargo = rawCargo.replace(/^version = "[^"]+"$/m, `version = "${next}"`);
+  if (updatedCargo !== rawCargo) {
+    if (!dry) writeFileSync(nativeCargoToml, updatedCargo);
+    console.log(`  ${'compiler-native Cargo'.padEnd(24)} -> ${next}`);
   }
 }
 
@@ -327,6 +337,25 @@ console.log(`  ${'version sweep'.padEnd(24)} -> ${sweptHits} occurrence(s) of ${
 if (staleAfterSweep.length > 0) {
   console.warn(`\n[bump] WARNING: stale-looking versions remain after sweep (fix by hand):`);
   for (const s of staleAfterSweep) console.warn(`  - ${s}`);
+}
+
+// 4) Versioned docs snapshot & manifest sync (docs-site/versions.json,
+//    docs-site/versions/<prev-minor>/ on minor/major bumps, vercel.json
+//    redirects, and llms*.txt version headers).
+const docsSnapshotScript = join(repoRoot, 'scripts', 'docs-snapshot.mjs');
+if (existsSync(join(repoRoot, 'docs-site', 'versions.json')) && existsSync(docsSnapshotScript)) {
+  const { syncDocsVersions } = await import(pathToFileURL(docsSnapshotScript).href);
+  const docsResult = syncDocsVersions({
+    repoRoot,
+    prevVersion: currentStr,
+    nextVersion: next,
+    dry,
+  });
+  if (docsResult.action === 'minor') {
+    console.log(`  ${'docs-site versions'.padEnd(24)} -> froze v${docsResult.archivedMinor}, latest v${docsResult.latest} (v${docsResult.latestExact})`);
+  } else if (docsResult.action === 'patch') {
+    console.log(`  ${'docs-site versions'.padEnd(24)} -> v${docsResult.latest} latestExact => v${docsResult.latestExact}`);
+  }
 }
 
 console.log(`\n[bump] ${manifests.length} packages set to ${next}; ${changedRanges} internal ^ranges retargeted to ${newRange}.`);

@@ -52,6 +52,25 @@ When packages are published, it also runs `npm run -s verify:registry` and uploa
 `artifacts/registry-smoke.json`. A release is not complete until this registry
 smoke passes against npm.
 
+### Recover verification after npm propagation
+
+If **Publish npm packages** succeeded and the registry check exhausted its
+retries, run **Verify Published Release** from `main` once npm can serve the
+published tarballs. Set `PUBLISH_SHA` to the original run's full commit SHA
+and `VERSION` to its exact npm version.
+
+```bash
+gh workflow run verify-published-release.yml --ref main \
+  -f "release_sha=$PUBLISH_SHA" -f "version=$VERSION" -f npm_tag=latest
+```
+
+Use the original run's full commit SHA and the dist-tag that still points to
+the release. The recovery verifies every published package's version, tag,
+and npm `gitHead` against that checkout, then runs the full Chromium app
+suite against the exact npm version. Both reports are in the
+`what-published-release-verification` artifact. This workflow is read-only
+and uses no publish credentials.
+
 ## Release Qualification
 
 `npm run release:verify` runs on one Node version inside the workspace. Before
@@ -67,7 +86,13 @@ a release, also:
 - run benchmarks only on a quiet machine, one at a time, checking `uptime`
   first;
 - regenerate every `benchmark/*/RESULTS.md` and `results.json` after the
-  version bump, so each names the release it measured.
+  version bump, so each names the release it measured;
+- verify versioned documentation sync with `npm run check:docs-versions`
+  (`scripts/bump-version.mjs` invokes `scripts/docs-snapshot.mjs` automatically:
+  minor/major bumps freeze the outgoing minor snapshot under
+  `docs-site/versions/<prev-minor>/`, while patch bumps update
+  `docs-site/versions.json`, `docs-site/vercel.json`, and `docs-site/llms*.txt`
+  in place).
 
 [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md#qualify-the-release-candidate) has
 the commands for each.

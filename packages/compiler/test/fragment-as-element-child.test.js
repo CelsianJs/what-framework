@@ -30,7 +30,7 @@ const CORE_RENDER = path.resolve(__dirname, '../../core/src/render.js');
 const { signal, flushSync } = await import('../../core/src/reactive.js');
 
 const tmpDir = mkdtempSync(path.join(tmpdir(), 'what-fragment-child-'));
-process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch {} });
+process.on('exit', () => { try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore temp dir cleanup failure */ } });
 
 let moduleId = 0;
 

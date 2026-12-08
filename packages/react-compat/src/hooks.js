@@ -487,72 +487,68 @@ function urgently(fn) {
   }
 }
 
-export const useTransition = /* @__PURE__ */ (() => {
+function _withConcurrent(fn) {
   _installConcurrent();
-  return function useTransition() {
-    const inst = _requireInstance('useTransition');
-    // Pending is state: true at once (urgent), false with the transition's
-    // own updates, so it stays true while the transition's render waits for
-    // what it suspended on.
-    const [isPending, setPending] = useState(false);
-    const slot = _getHookSlot(inst);
-    if (!slot.init) {
-      slot.init = true;
-      slot.start = (fn) => {
-        urgently(() => setPending(true));
-        const promise = runTransition(() => {
-          setPending(false);
-          return fn();
-        }, null);
-        // React reports a rejected action at the nearest error boundary.
-        if (promise !== null) promise.then(undefined, (error) => { slot.error = { error }; scheduleUpdate(inst); });
-      };
-    }
-    if (slot.error) {
-      const { error } = slot.error;
-      slot.error = null;
-      throw error;
-    }
-    return [isPending, slot.start];
-  };
-})();
+  return fn;
+}
 
-export const startTransition = /* @__PURE__ */ (() => {
-  _installConcurrent();
-  return function startTransition(fn) {
-    const promise = runTransition(fn, null);
-    if (promise !== null) promise.then(undefined, (error) => { console.error('[what-react] a transition rejected:', error); });
-  };
-})();
+export const useTransition = /* @__PURE__ */ _withConcurrent(function useTransition() {
+  const inst = _requireInstance('useTransition');
+  // Pending is state: true at once (urgent), false with the transition's
+  // own updates, so it stays true while the transition's render waits for
+  // what it suspended on.
+  const [isPending, setPending] = useState(false);
+  const slot = _getHookSlot(inst);
+  if (!slot.init) {
+    slot.init = true;
+    slot.start = (fn) => {
+      urgently(() => setPending(true));
+      const promise = runTransition(() => {
+        setPending(false);
+        return fn();
+      }, null);
+      // React reports a rejected action at the nearest error boundary.
+      if (promise !== null) promise.then(undefined, (error) => { slot.error = { error }; scheduleUpdate(inst); });
+    };
+  }
+  if (slot.error) {
+    const { error } = slot.error;
+    slot.error = null;
+    throw error;
+  }
+  return [isPending, slot.start];
+});
+
+export const startTransition = /* @__PURE__ */ _withConcurrent(function startTransition(fn) {
+  const promise = runTransition(fn, null);
+  if (promise !== null) promise.then(undefined, (error) => { console.error('[what-react] a transition rejected:', error); });
+});
 
 // An urgent render returns the value the last commit showed, and a
 // background render with the new one follows; a transition's render returns
 // the new one. React 19's second argument is the value of the first render,
 // committed before a background render with `value`.
-export const useDeferredValue = /* @__PURE__ */ (() => {
-  _installConcurrent();
-  return function useDeferredValue(value, initialValue) {
-    const inst = _requireInstance('useDeferredValue');
-    const slot = _getHookSlot(inst);
-    if (!slot.init) {
-      slot.init = true;
-      if (initialValue !== undefined && !Object.is(initialValue, value)) {
-        slot.value = initialValue;
-        defer(inst);
-        return initialValue;
-      }
-      slot.value = value;
-      return value;
+export const useDeferredValue = /* @__PURE__ */ _withConcurrent(function useDeferredValue(value, initialValue) {
+  const inst = _requireInstance('useDeferredValue');
+  const slot = _getHookSlot(inst);
+  if (!slot.init) {
+    slot.init = true;
+    if (initialValue !== undefined && !Object.is(initialValue, value)) {
+      slot.value = initialValue;
+      defer(inst);
+      return initialValue;
     }
-    if (Object.is(value, slot.value)) return value;
-    if (renderSeq !== 0) {
-      slot.value = value;
-      return value;
-    }
-    defer(inst);
-    return slot.value;
-  };
-})();
+    slot.value = value;
+    return value;
+  }
+  if (Object.is(value, slot.value)) return value;
+  if (renderSeq !== 0) {
+    slot.value = value;
+    return value;
+  }
+  defer(inst);
+  return slot.value;
+});
 
 // Render `inst` again in a transition of its own.
 function defer(inst) {

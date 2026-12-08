@@ -6,10 +6,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { ESLint } from 'eslint';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
 const createWhat = resolve(repoRoot, 'packages/create-what/index.js');
@@ -50,3 +51,42 @@ for (const [label, args, input, preset] of [
     }
   });
 }
+
+test('the islands scaffold disables read-once warnings on src/pages/** while keeping src/islands/** checked', async () => {
+  const { cwd, root } = await scaffold('lint-islands-pages', ['--template=islands', '--yes']);
+  try {
+    await mkdir(join(root, 'node_modules', 'typescript-eslint'), { recursive: true });
+    await symlink(resolve(repoRoot, 'packages/eslint-plugin'), join(root, 'node_modules', 'eslint-plugin-what'), 'dir');
+    await writeFile(join(root, 'node_modules', 'typescript-eslint', 'package.json'), '{"name":"typescript-eslint","type":"module","main":"index.js"}\n');
+    await writeFile(join(root, 'node_modules', 'typescript-eslint', 'index.js'), 'export default { parser: {}, plugin: {} };\n');
+
+    const rowCode = 'export function Row({ item }) {\n  return item.href ? <a href={item.href}>{item.name}</a> : <div>{item.name}</div>;\n}\n';
+    await writeFile(join(root, 'src', 'pages', 'Products.jsx'), rowCode);
+    await writeFile(join(root, 'src', 'islands', 'Widget.jsx'), rowCode);
+
+    const eslint = new ESLint({
+      cwd: root,
+      overrideConfigFile: join(root, 'eslint.config.js'),
+    });
+
+    const [pageResult, islandResult] = await eslint.lintFiles([
+      'src/pages/Products.jsx',
+      'src/islands/Widget.jsx',
+    ]);
+
+    assert.equal(pageResult.fatalErrorCount, 0);
+    assert.deepEqual(
+      pageResult.messages,
+      [],
+      `src/pages/Products.jsx should produce 0 warnings, got: ${JSON.stringify(pageResult.messages)}`,
+    );
+
+    assert.equal(islandResult.fatalErrorCount, 0);
+    assert.ok(
+      islandResult.messages.some((m) => m.ruleId === 'what/no-prop-read-once'),
+      `src/islands/Widget.jsx must still warn on what/no-prop-read-once, got: ${JSON.stringify(islandResult.messages)}`,
+    );
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});

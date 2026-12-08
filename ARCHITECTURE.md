@@ -264,6 +264,7 @@ The gates, all runnable locally and all run in CI:
 | `npm run test:prod` | The production build is not a blank screen |
 | `npm run bench:gate` | Performance has not regressed |
 | `npm run smoke:scaffold` | `create-what` produces something that runs |
+| `npm run smoke:fresh-install` | A new project installs the packed packages by version range, with no lockfile, on the running npm (CI: npm 10 and npm 11) |
 | `npm run smoke:apps` | Four real apps in a real browser, 84 checks |
 
 `npm run release:verify` runs all of them in order.

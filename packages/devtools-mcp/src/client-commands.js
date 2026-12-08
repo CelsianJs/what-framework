@@ -81,6 +81,34 @@ function routeState(devtools) {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// The first opaque background color at or behind `el` (white if none): what
+// a screenshot of `el` shows through its transparent parts.
+function backgroundBehind(el) {
+  for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+    const color = window.getComputedStyle(node).backgroundColor;
+    const alpha = /^rgba\([^)]*,\s*([\d.]+)\)$/.exec(color);
+    if (color && color !== 'transparent' && (!alpha || Number(alpha[1]) > 0)) return color;
+  }
+  return '#ffffff';
+}
+
+// The top margin of `el`'s first descendants that collapses through `el`'s
+// top edge: block boxes with no top border or padding, that start no block
+// formatting context, and with no text before their first element child.
+function collapsedTopMargin(el) {
+  let margin = 0;
+  for (let node = el; node; node = node.firstElementChild) {
+    const cs = window.getComputedStyle(node);
+    if (node !== el) margin = Math.max(margin, parseFloat(cs.marginTop) || 0);
+    const contains = parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.paddingTop) > 0
+      || cs.display !== 'block' || cs.overflow !== 'visible' || cs.position === 'absolute' || cs.position === 'fixed' || cs.float !== 'none';
+    if (contains) break;
+    const first = node.firstChild;
+    if (first && first.nodeType === 3 && first.textContent.trim()) break;
+  }
+  return margin;
+}
+
 /**
  * Handle an extended command sent from the MCP server via the bridge.
  *
@@ -229,6 +257,7 @@ export async function handleExtendedCommand(command, args, devtools) {
 
       // Reject dangerous protocols (the MCP server checks too).
       const trimmedPath = String(path).trim();
+      // eslint-disable-next-line no-control-regex -- strips ASCII control chars to block scheme bypasses
       const normalizedUrl = trimmedPath.replace(/[\s\x00-\x1f]/g, '').toLowerCase();
       const isRelativePath = /^[/.#?]/.test(trimmedPath) || !trimmedPath.includes(':');
       if (!isRelativePath && !/^https?:/.test(normalizedUrl)) {
@@ -244,6 +273,13 @@ export async function handleExtendedCommand(command, args, devtools) {
         return { requested: trimmedPath, router: false, document: true, settled: true, note: 'No client router: the browser loads the URL, and the page that loads connects as a new session.' };
       }
 
+      // Resolved against the address before the navigation: a relative path
+      // ('users/9') read against the address after it named another place.
+      const here = () => window.location.pathname + window.location.search + window.location.hash;
+      const before = here();
+      const target = new URL(trimmedPath, window.location.href);
+      const wanted = target.pathname + target.search + target.hash;
+
       if (replace) history.replaceState(null, '', trimmedPath);
       else history.pushState(null, '', trimmedPath);
       window.dispatchEvent(new PopStateEvent('popstate'));
@@ -255,9 +291,11 @@ export async function handleExtendedCommand(command, args, devtools) {
         await wait(16);
         state = routeState(devtools);
       }
-      const target = new URL(trimmedPath, window.location.href);
-      const arrived = window.location.pathname + window.location.search + window.location.hash === target.pathname + target.search + target.hash;
-      return { requested: trimmedPath, ...state, ...(state.settled && !arrived ? { cancelled: true } : {}) };
+      // Settled elsewhere: back where it started is a guard's refusal, any
+      // other address a redirect (a middleware or guard sent it on).
+      const now = here();
+      const outcome = !state.settled || now === wanted ? {} : now === before && before !== wanted ? { cancelled: true } : { redirected: now };
+      return { requested: trimmedPath, ...state, ...outcome };
     }
 
     // -------------------------------------------------------------------------
@@ -371,13 +409,10 @@ export async function handleExtendedCommand(command, args, devtools) {
     // page-map — Structured map of the entire visible page
     // -------------------------------------------------------------------------
     case 'page-map': {
-      // Each category gets its own budget so a page with many landmarks
-      // doesn't starve out headings or components. Previous behaviour shared
-      // one `count` across all sections — a page with >maxElements landmarks
-      // returned headings: [] and components: [], which agents read as
-      // "the page has no headings / no components".
+      // Split the budget across categories so a page with many landmarks
+      // still reports its headings and components.
       const maxElements = args?.maxElements || 200;
-      const perCategory = Math.max(50, Math.floor(maxElements / 2));
+      const perCategory = Math.max(1, Math.floor(maxElements / 4));
 
       function rectOf(el) {
         // Comment nodes / detached nodes have no rect; element walk handles that.
@@ -522,6 +557,12 @@ export async function handleExtendedCommand(command, args, devtools) {
         // Reset position so it renders at 0,0 inside the SVG
         clone.style.position = 'static';
         clone.style.margin = '0';
+        // On the page a first child's top margin collapses through the
+        // component to above its box; inside the image it would push the
+        // content down and clip the bottom. A negative top margin as large
+        // collapses with it to zero.
+        const collapsed = collapsedTopMargin(el);
+        if (collapsed > 0) clone.style.marginTop = `-${collapsed}px`;
 
         // Serialize to SVG foreignObject
         const serialized = new XMLSerializer().serializeToString(clone);
@@ -558,10 +599,14 @@ export async function handleExtendedCommand(command, args, devtools) {
           img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgData)}`;
         });
 
+        // The page's background shows through a transparent component: paint
+        // it first, or JPEG (which has no alpha) encodes those pixels black.
+        ctx.fillStyle = backgroundBehind(el);
+        ctx.fillRect(0, 0, svgWidth, svgHeight);
         ctx.drawImage(img, 0, 0);
 
         // Export to base64
-        const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
+        let mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
         let dataUrl = canvas.toDataURL(mimeType, format === 'png' ? undefined : quality);
         let base64 = dataUrl.split(',')[1];
         let sizeBytes = Math.ceil(base64.length * 3 / 4);
@@ -581,6 +626,8 @@ export async function handleExtendedCommand(command, args, devtools) {
           dataUrl = smallCanvas.toDataURL('image/jpeg', 0.3);
           base64 = dataUrl.split(',')[1];
           sizeBytes = Math.ceil(base64.length * 3 / 4);
+          // Reduced to a JPEG: label it as one, whatever was asked for.
+          mimeType = 'image/jpeg';
         }
         if (sizeBytes > 102400) {
           return { error: 'Screenshot exceeds 100KB even after reduction. Use what_look for text-based visual info instead.' };
@@ -588,7 +635,7 @@ export async function handleExtendedCommand(command, args, devtools) {
 
         return {
           base64,
-          format: format === 'png' ? 'png' : 'jpeg',
+          format: mimeType === 'image/png' ? 'png' : 'jpeg',
           mimeType,
           width: Math.round(svgWidth * scale),
           height: Math.round(svgHeight * scale),

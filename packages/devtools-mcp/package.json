@@ -3,6 +3,8 @@
   "version": "0.15.1",
   "description": "MCP server bridging AI agents to live What Framework app state via WebSocket",
   "type": "module",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
   "bin": {
     "what-devtools-mcp": "./src/index.js"
   },
@@ -29,7 +31,7 @@
     "TOOL-PIPELINES.md"
   ],
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "ws": "^8.23.0",
     "zod": "^4.5.4",
     "what-core": "^0.15.1"
@@ -53,7 +55,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/CelsianJs/what-framework"
+    "url": "https://github.com/CelsianJs/what-framework",
+    "directory": "packages/devtools-mcp"
   },
   "bugs": {
     "url": "https://github.com/CelsianJs/what-framework/issues"

@@ -12,7 +12,7 @@
 //                  (PRODUCTION below). The `production` export condition.
 
 import { build } from 'esbuild';
-import { mkdirSync, statSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { cpSync, existsSync, mkdirSync, statSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { join, resolve, relative, dirname } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -48,29 +48,52 @@ const root = resolve(__dirname, '..');
 //   off a single kept statement. With the source's module graph, dist/
 //   tree-shakes exactly like src/ under esbuild, Rollup and Rolldown
 //   (scripts/check-size.mjs measures both).
-export const packages = ['core', 'router', 'server', 'cache', 'what', 'compiler'];
+export const packages = ['core', 'router', 'server', 'cache', 'what', 'compiler', 'devtools', 'react-compat'];
 
 // The source modules each tier is built from, read from the package's export
 // map: every `production` target (`./dist/<path>.min.js`) and `module` target
 // (`./dist/<path>.js`) is the output of the same condition object's `import`
-// target, `./src/<path>.js`. Returns package-relative `src/` paths.
+// target, `./src/<path>.js` (or `./src/<path>.jsx` when an entry ships
+// pre-compiled JSX at `./dist/<path>.js`). Returns package-relative `src/`
+// paths, and for the buildless tier (buildBuildlessTier) its entries'
+// dist-relative paths.
 export function tierEntries(pkgDir) {
   const { exports } = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
-  const tiers = { production: [], bundler: [] };
+  const tiers = { production: [], bundler: [], buildless: [] };
   const visit = (conditions) => {
+    if (typeof conditions.buildless === 'string') {
+      const output = /^\.\/dist\/(buildless\/[^/]+\.js)$/.exec(conditions.buildless)?.[1];
+      if (!output || output === 'buildless/core.js' || typeof conditions.import !== 'string') {
+        throw new Error(`${pkgDir}: export condition "buildless" names ${conditions.buildless}, not ./dist/buildless/<name>.js beside an "import" target`);
+      }
+      tiers.buildless.push(output);
+    }
     if (typeof conditions.import === 'string') {
-      const path = /^\.\/src\/(.+)\.js$/.exec(conditions.import)?.[1];
+      const srcMatch = /^\.\/src\/(.+)\.(jsx?)$/.exec(conditions.import);
+      const distMatch = !srcMatch ? /^\.\/dist\/(.+)\.js$/.exec(conditions.import) : null;
+      const path = srcMatch ? srcMatch[1] : distMatch?.[1];
+      const srcExt = srcMatch
+        ? srcMatch[2]
+        : (distMatch && existsSync(join(pkgDir, 'src', `${distMatch[1]}.jsx`)) ? 'jsx' : null);
       for (const [tier, key, extension] of [['production', 'production', '.min.js'], ['bundler', 'module', '.js']]) {
         if (!(key in conditions)) continue;
-        if (!path || conditions[key] !== `./dist/${path}${extension}`) {
+        if (!path || !srcExt || conditions[key] !== `./dist/${path}${extension}`) {
           throw new Error(`${pkgDir}: export condition "${key}" names ${conditions[key]}, which is not the ${tier} output of ${conditions.import}`);
         }
-        tiers[tier].push(`src/${path}.js`);
+        tiers[tier].push(`src/${path}.${srcExt}`);
       }
     }
     for (const value of Object.values(conditions)) if (value && typeof value === 'object') visit(value);
   };
   for (const entry of Object.values(exports)) if (entry && typeof entry === 'object') visit(entry);
+  // Internal sibling modules resolved by what-react/vite alongside the active
+  // what-react tier (not public package exports).
+  if (pkgDir.endsWith('/react-compat') || pkgDir.endsWith('\\react-compat')) {
+    for (const extra of ['src/mixed-translate.js', 'src/translated.js', 'src/use-sync-external-store-with-selector.js']) {
+      tiers.production.push(extra);
+      tiers.bundler.push(extra);
+    }
+  }
   return tiers;
 }
 
@@ -81,7 +104,7 @@ export function tierEntries(pkgDir) {
 // source maps stay exact) and the identifier, now free, is defined as `false`,
 // which esbuild folds while parsing: dev branches go, then whatever only they
 // used. Modules must import the flag as `__DEV__`, unrenamed.
-const DEV_IMPORT = /\bimport\s*\{([^}]*)\}\s*from\b/g;
+const DEV_IMPORT = /\bimport\s*\{([^}]*)\}\s*from\s*['"][^'"]+['"]\s*;?/g;
 // `env`, when given, replaces the source of core's env.js, the module that
 // declares the flag.
 function freeDevFlag(env) {
@@ -92,10 +115,20 @@ function freeDevFlag(env) {
         if (env && /[\\/]packages[\\/]core[\\/]src[\\/]env\.js$/.test(args.path)) return { contents: env, loader: 'js' };
         const source = await readFile(args.path, 'utf8');
         if (!source.includes('__DEV__')) return undefined;
-        const contents = source.replace(DEV_IMPORT, (statement, specifiers) => statement.replace(
-          specifiers,
-          specifiers.replace(/\b__DEV__\b(?!\s+as\b)(\s*,)?/, (match) => ' '.repeat(match.length)),
-        ));
+        const contents = source.replace(DEV_IMPORT, (statement, specifiers) => {
+          if (!/\b__DEV__\b(?!\s+as\b)/.test(specifiers)) return statement;
+          const updated = specifiers.replace(/,?\s*\b__DEV__\b(?!\s+as\b)(\s*,)?/, (match, after) => {
+            const leadingComma = match.trimStart().startsWith(',');
+            const keepComma = leadingComma && Boolean(after);
+            return (keepComma ? ',' : '') + ' '.repeat(match.length - (keepComma ? 1 : 0));
+          });
+          // If __DEV__ was the sole binding, blank the entire import statement
+          // so esbuild does not leave a bare side-effect `import "pkg";`.
+          if (!updated.replace(/,/g, '').trim()) {
+            return statement.replace(/[^\n]/g, ' ');
+          }
+          return statement.replace(specifiers, updated);
+        });
         return { contents, loader: 'js' };
       });
     },
@@ -207,6 +240,39 @@ function siblingModules(pkgDir, extension) {
   };
 }
 
+// Pre-compile package-authored What JSX modules (such as what-devtools/panel)
+// with the workspace Babel compiler so published dist exports ship plain ESM
+// that works across every bundler and bare Node without a JSX loader.
+function compileWhatJsx(production) {
+  let compilerPromise = null;
+  return {
+    name: 'what-compile-jsx',
+    setup(build) {
+      build.onLoad({ filter: /[\\/]packages[\\/][^\\/]+[\\/]src[\\/].*\.jsx$/ }, async (args) => {
+        if (!compilerPromise) {
+          compilerPromise = Promise.all([
+            import('@babel/core'),
+            import(pathToFileURL(join(root, 'packages/compiler/src/babel-plugin.js')).href),
+          ]);
+        }
+        const [{ transformSync }, { default: babelPlugin }] = await compilerPromise;
+        const source = await readFile(args.path, 'utf8');
+        const transformed = transformSync(source, {
+          filename: args.path,
+          plugins: [[babelPlugin, { production }]],
+          parserOpts: { plugins: ['jsx'] },
+          configFile: false,
+          babelrc: false,
+        });
+        // Packages such as what-devtools depend on what-core as a peer (not
+        // the what-framework umbrella), so target what-core/render directly.
+        const contents = transformed.code.replaceAll('"what-framework/render"', '"what-core/render"');
+        return { contents, loader: 'js' };
+      });
+    },
+  };
+}
+
 // Build one tier: every module under src/ with `options`, then write only the
 // outputs `entries` reach, following the imports each output kept. A module
 // only a removed development branch imported is not written to the
@@ -216,14 +282,14 @@ async function buildTier(pkgDir, distDir, entries, options, extension) {
   const srcDir = join(pkgDir, 'src');
   const result = await build({
     ...options,
-    entryPoints: filesUnder(srcDir).filter((file) => file.endsWith('.js')).map((file) => join(srcDir, file)),
+    entryPoints: filesUnder(srcDir).filter((file) => /\.jsx?$/.test(file)).map((file) => join(srcDir, file)),
     absWorkingDir: pkgDir,
     metafile: true,
     write: false,
   });
   const imports = new Map(Object.entries(result.metafile.outputs).map(([file, output]) => [resolve(pkgDir, file), output.imports]));
   const reached = new Set();
-  const queue = entries.map((entry) => join(distDir, relative(srcDir, join(pkgDir, entry)).replace(/\.js$/, extension)));
+  const queue = entries.map((entry) => join(distDir, relative(srcDir, join(pkgDir, entry)).replace(/\.jsx?$/, extension)));
   while (queue.length) {
     const file = queue.pop();
     if (reached.has(file)) continue;
@@ -257,21 +323,66 @@ export async function buildModules(pkgDir, distDir) {
     sourcemap: 'external',
     logLevel: 'silent',
   };
-  await buildTier(pkgDir, distDir, tiers.bundler, bundlerOptions({ ...common, plugins: [siblingModules(pkgDir, '.js')] }), '.js');
+  await buildTier(pkgDir, distDir, tiers.bundler, bundlerOptions({ ...common, plugins: [compileWhatJsx(false), siblingModules(pkgDir, '.js')] }), '.js');
   await buildTier(pkgDir, distDir, tiers.production, {
     ...common,
     ...PRODUCTION,
-    plugins: [...PRODUCTION.plugins, siblingModules(pkgDir, '.min.js')],
+    plugins: [compileWhatJsx(true), ...PRODUCTION.plugins, siblingModules(pkgDir, '.min.js')],
     minifySyntax: true,
     minifyIdentifiers: true,
     entryNames: '[dir]/[name].min',
   }, '.min.js');
+  await buildBuildlessTier(pkgDir, distDir);
+}
+
+// The buildless tier (dist/buildless/, the `buildless` export condition): for
+// a page that loads the package through an import map, with no bundler
+// (clientPackages in what-server). The production tier's one file per module
+// costs such a page one request each, about 30 for what-core. Here every
+// export's code is one minified core.js, built with the production tier's
+// options, and each export is a file that re-exports its names from it: one
+// module instance, and a page loads its entries plus core.js. Each export of
+// an entry is re-exported under its own name; core.js names it `<name>` the
+// first time and `<name>$<n>` when an earlier entry already took the name,
+// since two entries may export different bindings under one name.
+async function buildBuildlessTier(pkgDir, distDir) {
+  if (tierEntries(pkgDir).buildless.length === 0) return;
+  const { exports } = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
+  const entries = Object.values(exports)
+    .filter((conditions) => typeof conditions?.buildless === 'string')
+    .map((conditions) => ({ source: join(pkgDir, conditions.import), output: join(pkgDir, conditions.buildless) }));
+  const common = { bundle: true, packages: 'external', format: 'esm', platform: 'neutral', target: 'es2022', absWorkingDir: pkgDir, logLevel: 'silent', ...PRODUCTION };
+  const names = await build({ ...common, entryPoints: entries.map((entry) => entry.source), outdir: join(distDir, 'buildless-names'), metafile: true, write: false });
+  const exportsOf = new Map(Object.values(names.metafile.outputs).filter((output) => output.entryPoint).map((output) => [resolve(pkgDir, output.entryPoint), output.exports]));
+  const taken = new Set();
+  const lines = [];
+  for (const [index, entry] of entries.entries()) {
+    entry.names = exportsOf.get(entry.source).map((name) => {
+      const alias = taken.has(name) ? `${name}$${index}` : name;
+      taken.add(alias);
+      return [name, alias];
+    });
+    lines.push(`export { ${entry.names.map(([name, alias]) => `${name} as ${alias}`).join(', ')} } from ${JSON.stringify(entry.source)};`);
+  }
+  const core = await build({
+    ...common,
+    stdin: { contents: lines.join('\n'), resolveDir: pkgDir, sourcefile: 'buildless-core.js', loader: 'js' },
+    outfile: join(distDir, 'buildless', 'core.js'),
+    minify: true,
+    sourcemap: 'external',
+    write: false,
+  });
+  writeOutputs(core.outputFiles);
+  for (const entry of entries) {
+    const specifiers = entry.names.map(([name, alias]) => (name === alias ? name : `${alias} as ${name}`)).join(',');
+    writeFileSync(entry.output, `export{${specifiers}}from"./core.js";\n`);
+  }
 }
 
 // Bytes of one tier: `.min.js` files, or the readable `.js` files beside them.
 function distBytes(distDir, minified) {
   return filesUnder(distDir)
-    .filter((file) => file.endsWith('.js') && file.endsWith('.min.js') === minified)
+    .filter((file) => file.endsWith('.js') && file.endsWith('.min.js') === minified && !file.startsWith('buildless'))
     .reduce((total, file) => total + statSync(join(distDir, file)).size, 0);
 }
 
@@ -303,6 +414,10 @@ async function runBuild() {
     totalBundle += bundle;
     totalMinified += minified;
     console.log(`  @what/${name}  bundler ${formatSize(bundle)}  production ${formatSize(minified)}  (per module)`);
+
+    if (name === 'compiler') {
+      syncNativeCompilerBinary(pkgDir);
+    }
   }
 
   console.log(`\n  Total:  bundler ${formatSize(totalBundle)}  production ${formatSize(totalMinified)}`);
@@ -312,6 +427,24 @@ async function runBuild() {
   } else {
     console.log('  Done!\n');
   }
+}
+
+function syncNativeCompilerBinary(compilerDir) {
+  const triple = `${process.platform}-${process.arch}`;
+  const nativePkgDir = join(root, 'packages', 'compiler-native');
+  const candidates = [
+    join(nativePkgDir, `what-compiler-native.${triple}.node`),
+    join(nativePkgDir, 'target', 'release', 'libwhat_compiler_native.so'),
+    join(nativePkgDir, 'target', 'release', 'libwhat_compiler_native.dylib'),
+    join(nativePkgDir, 'target', 'release', 'what_compiler_native.dll'),
+  ];
+  const src = candidates.find((p) => existsSync(p));
+  if (!src) return;
+  const outDir = join(compilerDir, 'native');
+  mkdirSync(outDir, { recursive: true });
+  const dest = join(outDir, `what-compiler.${triple}.node`);
+  cpSync(src, dest);
+  console.log(`  @what/compiler  native ${formatSize(statSync(dest).size)}  (${triple})`);
 }
 
 function formatSize(bytes) {

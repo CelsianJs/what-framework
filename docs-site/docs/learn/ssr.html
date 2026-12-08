@@ -92,7 +92,7 @@
 
           <div class="callout">
             <p class="callout-title">Server modules can be written with JSX, h() or both</p>
-            <p>what-compiler has a server target: when Vite transforms a module for the server, the What Vite plugin compiles its JSX to string templates that every renderer on this page accepts, so the same components render on the server and in the browser. <code>h()</code> trees and components compiled for the server nest inside each other in both directions. Builds that do not use the Vite plugin set <code>generate: "ssr"</code> on the Babel plugin for their server bundle. The examples on this page use <code>h()</code>, which needs no build step at all; it is what the <code>fullstack</code> scaffold uses.</p>
+            <p>what-compiler has a server target: when Vite transforms a module for the server, the What Vite plugin compiles its JSX to string templates that every renderer on this page accepts, so the same components render on the server and in the browser. When the optional native Rust/OXC backend (<code>packages/compiler-native</code>) is available, <code>what-compiler/vite</code> uses it automatically for both DOM and SSR lowering with transparent Babel fallback (opt out with <code>WHAT_COMPILER_JS=1</code> or <code>what({ native: false })</code>). <code>h()</code> trees and components compiled for the server nest inside each other in both directions. Builds that do not use the Vite plugin set <code>generate: "ssr"</code> on the Babel plugin for their server bundle. The examples on this page use <code>h()</code>, which needs no build step at all; it is what the <code>fullstack</code> scaffold uses.</p>
           </div>
 
           <h2 id="render-to-string">renderToString</h2>
@@ -156,6 +156,24 @@ app.get(<span class="string">'/'</span>, <span class="keyword">async</span> (req
           <p>As with <code>renderToString</code>, <code>useEffect</code> bodies never run on the server, and <code>onMount</code> callbacks never run on either path. Keep browser-only work in <code>onMount</code>.</p>
 
           <p>A stream is not a promise. For the whole page as one settled string (a cache, ISR, a crawler) use <code>renderDocument</code> or <code>renderToStringAsync</code>. With a strict CSP and no nonce, pass <code>noScripts: true</code>: boundaries still arrive as templates, and the client entry calls <code>applyStreamedBoundaries()</code> from <code>what-framework</code> before hydrating. Every error the render contains reaches <code>onError(error, { phase })</code>; production pages carry no error details.</p>
+
+          <h2 id="document-options">Document Shell Options</h2>
+          <p><code>renderDocument()</code> and <code>renderDocumentStream()</code> accept a third <code>DocumentOptions</code> argument to control the outer <code>&lt;html&gt;</code>, <code>&lt;head&gt;</code>, and <code>&lt;body&gt;</code> shell cleanly without hand-editing raw HTML strings:</p>
+          <ul>
+            <li><strong><code>viewport</code></strong> (<code>string | false</code>): sets <code>&lt;meta name="viewport"&gt;</code> content (defaults to <code>'width=device-width, initial-scale=1'</code>), or pass <code>false</code> to omit it. If <code>&lt;Head&gt;</code> or <code>options.head</code> already emits a <code>&lt;meta name="viewport"&gt;</code> tag, What suppresses the default tag automatically so duplicate viewport meta tags are never emitted. <code>generateStaticPage()</code> applies the same deduplication when <code>page.meta</code> includes <code>viewport</code>.</li>
+            <li><strong><code>htmlAttrs</code></strong> and <strong><code>bodyAttrs</code></strong>: attribute maps (<code>Record&lt;string, string | boolean | null | undefined&gt;</code>) applied to <code>&lt;html&gt;</code> and <code>&lt;body&gt;</code> with strict attribute-name validation (rejecting event handlers, unsafe characters, and refused attributes) and HTML escaping. <code>htmlAttrs.lang</code> merges cleanly with <code>lang</code>, and <code>bodyAttrs.class</code> merges cleanly with <code>bodyClass</code> without duplicate attributes.</li>
+          </ul>
+
+<pre><code><span class="keyword">import</span> { renderDocument } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="keyword">const</span> html = <span class="keyword">await</span> <span class="function">renderDocument</span>(pageModule, { params }, {
+  lang: <span class="string">'en'</span>,
+  htmlAttrs: { dir: <span class="string">'ltr'</span>, <span class="string">'data-theme'</span>: <span class="string">'dark'</span> },
+  bodyClass: <span class="string">'app-shell'</span>,
+  bodyAttrs: { class: <span class="string">'has-nav'</span>, <span class="string">'data-surface'</span>: <span class="string">'docs'</span> },
+  viewport: <span class="string">'width=device-width, initial-scale=1, viewport-fit=cover'</span>,
+  clientEntry: <span class="string">'/src/entry-client.js'</span>,
+});</code></pre>
 
           <h2 id="define-page">definePage</h2>
           <p>Use <code>definePage</code> to declare how a page should be rendered. The call itself just returns your config with <code>mode</code> defaulting to <code>'static'</code>; the static exporter and the deploy adapter are what read it. Four modes are recognized:</p>
@@ -391,6 +409,7 @@ app.use(<span class="function">nodeActionMiddleware</span>({
           <ul class="toc-links">
             <li><a href="#render-to-string">renderToString</a></li>
             <li><a href="#render-to-stream">renderToStream</a></li>
+            <li><a href="#document-options">Document Shell Options</a></li>
             <li><a href="#define-page">definePage</a></li>
             <li><a href="#server-components">Server Components</a></li>
             <li><a href="#server-actions">Server Actions</a></li>

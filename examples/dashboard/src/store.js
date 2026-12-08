@@ -112,7 +112,7 @@ export const sorted = computed(() => {
   const multiplier = dir === 'asc' ? 1 : -1;
 
   return [...rows].sort((a, b) => {
-    let cmp = 0;
+    let cmp;
     if (col === 'amount') {
       cmp = a.amount - b.amount;
     } else if (col === 'date') {

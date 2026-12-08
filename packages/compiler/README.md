@@ -1,6 +1,6 @@
 # what-compiler
 
-JSX compiler for [What Framework](https://whatfw.com). Transforms JSX into optimized DOM operations for the browser, and into string templates for the server, via a Babel plugin, with a Vite plugin for seamless integration. Also provides file-based routing via `virtual:what-routes`.
+JSX compiler for [What Framework](https://whatfw.com). Transforms JSX into optimized DOM operations for the browser, and into string templates for the server, via an optional native Rust/OXC backend with transparent Babel fallback and a Vite plugin for seamless integration. Also provides file-based routing via `virtual:what-routes`.
 
 ## Install
 
@@ -45,8 +45,60 @@ what({
   hydratable: 'auto',         // Client output that hydrate() adopts server markup with (default: 'auto')
   hot: true,                  // Hot replacement in the dev server (default: on in development)
   verbose: false,             // Also print notes on correct code: auto-selector rewrites, <For> (default: false)
+  workers: false,             // vite build: true or a number compiles in worker threads (see "Compile workers")
+  native: true,               // Use the native Rust/OXC backend when available, falling back to Babel (default: true)
 })
 ```
+
+### Native Rust/OXC Backend
+
+The repository includes an optional native Rust/OXC compiler backend (`packages/compiler-native`, built with OXC + NAPI-RS + Rayon) that compiles DOM, hydratable DOM, and compiled SSR JSX/TSX with V3 source maps, loading `@babel/core` lazily only when a module needs fallback.
+
+- **Availability**: prebuilt per-platform binaries are not yet shipped inside the npm tarball, so npm installs use the Babel backend automatically. In a source checkout, run `npm run build:native` (requires a Rust toolchain) to build the native addon for your platform; `what-compiler/vite` and the worker compile pool then pick it up automatically.
+- **Transparent fallback**: unsupported constructs, runtime errors, or missing platform binaries fall back automatically to the Babel backend with zero-byte-diff production bundle parity.
+- **Opt-out**: set `WHAT_COMPILER_JS=1` in the environment or pass `what({ native: false })` in `vite.config.js` to force the Babel backend.
+- **Measured workspace impact**: 100% native hit rate on the 1,121-file mixed corpus (zero `@babel/core` load), ~71x single-thread compile throughput (44.3 ms cold / 39.1 ms warm) and ~186x batch throughput (16.7 ms cold / 14.9 ms warm, ~75k files/s), with ~75-79% lower RSS (64.6 MiB single-thread, 75.2 MiB batch).
+
+### Module preload polyfill
+
+The plugin turns off Vite's modulepreload polyfill (`build.modulePreload.polyfill`), about 710 bytes in every entry chunk. It only helps browsers without native `modulepreload` (Safari before 17, Firefox before 115), and those still load every chunk without it, only later. An app that sets `build.modulePreload` or its `polyfill` key keeps its own value. To turn the polyfill back on:
+
+```js
+export default defineConfig({
+  plugins: [what()],
+  build: { modulePreload: { polyfill: true } },
+});
+```
+
+### Compile workers
+
+`vite build` compiles on the main thread unless you ask for workers. With
+`workers` on, it hands the compile to `node:worker_threads` workers once a
+build has compiled 512 modules on the main thread, and keeps compiling there
+until a worker has loaded the compiler, so no module waits for one to start.
+The output is byte-identical to a main-thread build, and errors, warnings and
+duplicate server action IDs report as they do there. The dev server always
+compiles on the main thread.
+
+- `what({ workers: true })` starts `os.availableParallelism() - 1` workers, at
+  most 4, and none with fewer than 4 available cores.
+- `what({ workers: 6 })` sets the pool size.
+- `what({ workers: false })`, the default, compiles on the main thread.
+- `WHAT_COMPILER_WORKERS` overrides the option: `0` compiles on the main
+  thread, any other whole number sets the pool size.
+
+The pool is off by default because it spends more CPU than it saves in wall
+time on every app measured. On generated apps with 8 available cores, about
+1,100 modules built 10% faster for 39% more CPU time, and about 330 modules
+tied for 35% more. A 1,063-module app tied on wall time for 23% more CPU. Turn
+it on where wall time matters more than CPU, such as a large app on an idle
+build machine with spare cores, and measure: past 4 workers the bundler, which
+stays on the main thread, is the limit, and each worker holds its own Babel
+(about 90 MB at the peak of a 1,063-module build).
+
+The workers end with the build, so `vite build` exits as it did before. A
+worker that stops fails the build with an error naming the module it was
+compiling.
 
 ### Hot replacement
 
@@ -88,9 +140,7 @@ which reloads the page.
 
 ### Dependencies
 
-Published files of What itself keep the framework transform rules. A
-published JSX file such as `what-devtools/panel` is compiled for its JSX when
-linked from source. Vite also compiles third-party dependency
+Published files of What itself keep the framework transform rules. `what-devtools/panel` ships precompiled `dist/DevPanel.js` and `dist/DevPanel.min.js` tiers (so consumers do not need a JSX compiler configured for `node_modules`), while workspace source JSX files continue to compile when linked from source. Vite also compiles third-party dependency
 files containing JSX when the package declares `what-framework` or
 `what-core` in `dependencies` or `peerDependencies`. This includes linked
 packages resolved under `node_modules` with `resolve.preserveSymlinks`.

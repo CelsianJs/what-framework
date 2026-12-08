@@ -567,7 +567,7 @@ describe('batch edge cases', () => {
 
   test('batch with exception still flushes', () => {
     const s = signal(0);
-    let effectRan = false;
+    let effectRan;
 
     createRoot(() => {
       effect(() => {

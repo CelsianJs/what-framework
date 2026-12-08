@@ -31,7 +31,7 @@ function measure() {
   console.log(`[bench] Running benchmarks for what-framework v${version}...`);
   const head = spawnSync('git', ['rev-parse', 'HEAD'], options);
   const revision = head.status === 0 ? head.stdout.trim() : null;
-  const sourceChanges = revision && execFileSync('git', ['status', '--porcelain', '--',
+  const sourceChanges = revision && execFileSync('git', ['status', '--porcelain', '--untracked-files=no', '--',
     'packages', 'benchmark/run.js', 'scripts/check-size.mjs', 'package-lock.json'], options).trim();
   execFileSync(process.execPath, ['benchmark/run.js', '--json', stagedReport], { cwd: repoRoot, stdio: 'inherit' });
   const raw = JSON.parse(readFileSync(stagedReport, 'utf8'));

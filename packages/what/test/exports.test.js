@@ -52,6 +52,8 @@ const EXPECTED_EXPORTS = {
     'exportStatic', 'createVercelHandler', 'createCloudflareHandler',
     'createVuraHandler', 'buildVuraOutput',
   ],
+  './islands-lite': ['registerLightIsland', 'mountLightIslands', 'onLightMount'],
+  './actions': ['action', 'revalidatePath', 'revalidateTag', 'Form', 'ACTION_ENDPOINT', 'getRegisteredActions'],
   './jsx-runtime': ['jsx', 'jsxs', 'Fragment'],
   './jsx-dev-runtime': [],
   './render': ['template', 'insert', 'mapArray', 'spread', 'on', 'delegateEvents', 'isHydrating'],

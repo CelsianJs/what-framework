@@ -239,6 +239,7 @@ x.set(200); // animate toward 200; x.current() reads the value as it moves
 | `what-framework/dom` | The DOM read/write scheduler and DOM utilities |
 | `what-framework/router` | Client-side routing |
 | `what-framework/server` | SSR and static generation |
+| `what-framework/actions` | `action`, `revalidatePath`, `<Form>`: the part of `what-framework/server` a module the browser loads needs, without the renderer or adapters |
 | `what-framework/render` | Fine-grained rendering primitives |
 | `what-framework/testing` | Test utilities |
 | `what-framework/jsx-runtime` | JSX automatic runtime |

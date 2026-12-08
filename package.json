@@ -23,6 +23,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.js",
+    "build:native": "cargo build --release --manifest-path packages/compiler-native/Cargo.toml && node scripts/build.js",
     "bench": "node benchmark/run.js",
     "bench:core": "node benchmark/run.js",
     "bench:dx": "node benchmark/dx-microbench.js",
@@ -31,7 +32,7 @@
     "bench:update": "node scripts/update-benchmarks.mjs",
     "check:size": "node scripts/check-size.mjs",
     "deploy:vercel": "node scripts/deploy-vercel.mjs",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings=0",
     "hygiene:publish": "node scripts/check-publish-surface.mjs",
     "hygiene:types": "node scripts/check-type-parity.mjs",
     "check:error-codes": "node scripts/check-error-codes.mjs",
@@ -45,6 +46,7 @@
     "release:patch": "node scripts/bump-version.mjs patch && npm run -s release:verify && npm run -s release:publish",
     "release:minor": "node scripts/bump-version.mjs minor && npm run -s release:verify && npm run -s release:publish",
     "release:major": "node scripts/bump-version.mjs major && npm run -s release:verify && npm run -s release:publish",
+    "pretest": "node scripts/build.js",
     "test": "node scripts/run-all-tests.mjs && npm run -s test:stress",
     "test:gc": "node scripts/run-all-tests.mjs --gc",
     "test:prod:runtime": "NODE_ENV=production node --conditions=production --test scripts/qualification/production-runtime.test.mjs",
@@ -63,6 +65,7 @@
     "smoke:workspace-apps": "node smoke/workspace-apps.mjs",
     "smoke:app-budgets": "node smoke/workspace-apps.mjs --budgets",
     "smoke:scaffold": "node scripts/smoke-scaffold.mjs",
+    "smoke:fresh-install": "node scripts/smoke-fresh-install.mjs",
     "smoke:apps": "node smoke/run.mjs",
     "smoke:apps:npm": "node smoke/run.mjs --source=npm",
     "smoke:clean": "node smoke/clean.mjs --kill",
@@ -71,7 +74,12 @@
     "check:error-docs": "node scripts/generate-error-docs.mjs --check",
     "docs:imports": "node scripts/generate-import-changes.mjs",
     "check:import-docs": "node scripts/generate-import-changes.mjs --check",
+    "docs:snapshot": "node scripts/docs-snapshot.mjs",
+    "check:docs-versions": "node docs-site/scripts/check-versions.mjs",
     "check:node-floor": "node scripts/check-node-floor.mjs",
+    "check:cycles": "node scripts/check-cycles.mjs",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "check:audit": "npm audit --omit=dev",
     "check:snippets": "node scripts/docs/check-snippets.mjs",
     "bench:record": "node benchmark/check-regressions.js --record"
   },
@@ -79,7 +87,7 @@
     "node": ">=20"
   },
   "devDependencies": {
-    "@celsian/vura-contract": "^0.8.3",
+    "@celsian/vura-contract": "^0.10.0",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.5",
     "esbuild": "^0.28.2",
@@ -90,7 +98,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "@chenglou/pretext": "^0.0.8"
+    "@chenglou/pretext": "^1.0.0"
   },
   "overrides": {
     "esbuild": "^0.28.2",

@@ -20,7 +20,7 @@
 // cookie has to be set on one, that response is sent `private, no-store`.
 
 import { matchRoute, parseQuery } from 'what-router/match';
-import { renderDocument, renderDocumentStream } from '../index.js';
+import { renderDocument, renderDocumentStream } from '../render.js';
 import { UNPARSABLE_BODY, bodyLimitOf, createActionHandler, createFormPostHandler, parseRequestBody, readFetchBodyCapped, readFormBody, tooLargeResponse } from '../action-handler.js';
 import { setRevalidationHandler } from '../revalidation-registry.js';
 import { _baseOf, generateCsrfToken } from '../actions.js';
@@ -539,7 +539,7 @@ export function createRequestHandler(options = {}) {
         at.protocol = scheme;
         routeMatch.request = new Request(at, { method: request.method, headers: request.headers, signal: request.signal });
       }
-      const result = await cache.handle(routeMatch, (match, cacheCtx) => renderRoute(match, cacheCtx));
+      const result = await cache.handle(routeMatch, (match, cacheCtx) => renderRoute(/** @type {import('../../index.js').RouteMatchContext} */ (match), cacheCtx));
       const status = result.status || 200;
       const headers = responseHeaders(HTML_HEADERS, result.headers, csrfHeaders);
       if (csrfHeaders && /\bpublic\b/i.test(headers.get('cache-control') || '')) headers.set('cache-control', 'private, no-store');

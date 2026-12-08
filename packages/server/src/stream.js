@@ -1249,6 +1249,7 @@ function lateHead(r, boundaryId) {
 }
 
 function storeSnapshots(ctx) {
+  if (ctx._islandStores === null) return null;
   if (!ctx.islandStores.size) return null;
   const out = new Map();
   const snapshot = getIslandStoresSnapshot(ctx);
@@ -1259,6 +1260,7 @@ function storeSnapshots(ctx) {
 // Island stores written by a boundary after the shell was sent: only those
 // whose snapshot changed since it was last sent.
 function changedStores(r) {
+  if (r.ctx._islandStores === null) return null;
   if (!r.ctx.islandStores.size) return null;
   const sent = r.storesSent || (r.storesSent = new Map());
   const snapshot = getIslandStoresSnapshot(r.ctx);
@@ -1281,10 +1283,12 @@ const BODY = {
   shellData(ctx, sent, options) {
     const payload = resourcePayload(ctx, sent);
     if (ctx.loaderData !== undefined) payload.loaderData = ctx.loaderData;
-    const islandStores = getIslandStoresSnapshot(ctx);
-    for (const _ in islandStores) {
-      payload.islandStores = islandStores;
-      break;
+    if (ctx._islandStores !== null) {
+      const islandStores = getIslandStoresSnapshot(ctx);
+      for (const _ in islandStores) {
+        payload.islandStores = islandStores;
+        break;
+      }
     }
     return dataElement(payload, options);
   },
@@ -1556,7 +1560,9 @@ export function startStream(vnode, ctx, options, document) {
     shellReady: r.shellReady,
     allReady: r.allReady,
     /** The response components set through getResponse(). */
-    response: ctx.response,
+    get response() {
+      return ctx.response;
+    },
     abort(reason) {
       abortRender(r, reason);
     },

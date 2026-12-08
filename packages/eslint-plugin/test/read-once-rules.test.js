@@ -68,4 +68,23 @@ describe('read-once lint rules', () => {
     }
     assert.deepEqual(lint('export function Modal(props) { if (!props.open) return null; return <dialog />; }', { preset: 'compiler' }), []);
   });
+
+  it('configs.serverOnly silences read-once warnings on src/pages/** while keeping src/islands/** checked', () => {
+    const rowCode = 'export function Row({ item }) { return item.href ? <a href={item.href}>{item.name}</a> : <div>{item.name}</div>; }\n';
+    const linter = new Linter();
+
+    for (const flatConfig of [
+      [plugin.configs.recommended, plugin.configs.serverOnly],
+      [plugin.configs.strict, plugin.configs.serverOnly],
+    ]) {
+      const pageMessages = linter.verify(rowCode, flatConfig, { filename: 'src/pages/Products.jsx' });
+      assert.deepEqual(pageMessages, [], 'server-only page under src/pages/ must produce 0 warnings');
+
+      const islandMessages = linter.verify(rowCode, flatConfig, { filename: 'src/islands/Widget.jsx' });
+      assert.ok(
+        islandMessages.some((m) => m.ruleId === 'what/no-prop-read-once'),
+        `interactive island under src/islands/ must still warn, got: ${JSON.stringify(islandMessages)}`,
+      );
+    }
+  });
 });

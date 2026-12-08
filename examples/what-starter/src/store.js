@@ -68,6 +68,6 @@ export const useContacts = createStore({
   _persist() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.contacts));
-    } catch {}
+    } catch { /* storage unavailable */ }
   },
 });

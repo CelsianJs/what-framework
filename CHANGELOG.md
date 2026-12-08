@@ -2,15 +2,281 @@
 
 All notable changes to What Framework will be documented in this file.
 
-## [0.15.1] - Unreleased
+## [Unreleased]
 
+### Fixed
+
+- `renderToString()` and `renderToHydratableString()` now throw unhandled
+  keyed-list render errors. Previously they returned partial HTML with the
+  list missing. An `ErrorBoundary` can render its fallback for a row error,
+  and a thrown thenable can reach `Suspense`.
+
+- The full-stack scaffold's `server.js` exits after SIGTERM or SIGINT even
+  with a request still open: it gives open requests `SHUTDOWN_TIMEOUT_MS`
+  (default 5000) to finish, then closes them. Before, one unfinished request
+  kept the process running until the runtime killed it. A second signal exits
+  at once, and a `scheduler.stop()` that throws is logged instead of ignored.
+- The full-stack scaffold's `server.js` listens on `127.0.0.1` in development
+  instead of every interface, and prints the address it bound instead of
+  `localhost`. Production still listens on every interface. `HOST` picks
+  another address. The development server no longer prints the revalidate
+  secret it generates.
+- `what preview` and `what dev` on `localhost` (the default host) answer on
+  both loopback addresses. Node listened on the first address `localhost`
+  resolved to, often only `::1`, so a client that dialled `127.0.0.1` was
+  refused. A port that another process holds on `::1` now ends the command
+  with the "already in use" message.
+
+- `createServer()` takes `shutdownTimeout` (ms). SIGTERM or SIGINT then stops
+  taking connections, closes the idle ones, and closes the requests still
+  open at the deadline, so the process exits; before, the server handled the
+  signals only when a `scheduler` was passed and could wait forever on an
+  open request. A second signal ends the process at once, and a
+  `scheduler.stop()` that throws is logged instead of ignored. Without the
+  option or a scheduler nothing changes.
+- `what preview` serves what `what build` and `what generate` wrote. `/about/`
+  answered with the home page although `dist/about/index.html` existed, and
+  every path answered 200, so a missing script loaded the home page as code.
+  Now a directory URL serves its `index.html`, `/about` redirects (302) to
+  `/about/`, and a missing file such as `/nope.js` gets 404. A navigation that
+  matches no file (no extension in its last segment, or `Accept: text/html`)
+  still gets `dist/index.html`.
+- `sendFile()` no longer crashes the server or drops the connection on a file
+  it cannot read. An unreadable text file of 1 KB or more threw EACCES from
+  the request handler and ended the process; a smaller or binary one reset
+  the connection with no status and no log. Now any file that cannot be read,
+  including one removed between the stat and the read, answers 500 with
+  `Cache-Control: no-store`, logs one `[what-server] sendFile error:` line,
+  and the next request is served. The first read of a text file is no longer
+  synchronous.
+- A `vite build` with compile workers no longer hides an unexpected error in
+  the pooled path behind an inline recompile. Only a duplicate server action
+  id is compiled again on the main thread, as documented; anything else is
+  thrown.
+- what-compiler works with Babel 7.29.17 and later. That Babel reports every
+  import as a binding that can change, and the compiler read the flag to ask
+  whether a binding is reassigned. With a fresh install the auto-selector
+  stopped rewriting `selected() === row.id` when `selected` was imported, and
+  the warning for a stateful snapshot field read from a relative hook was
+  lost. Compiled output is byte-identical to the output under Babel 7.29.7.
+- `renderToStream` writes an element that compiled JSX decides where it is
+  placed (an `<option>` whose text is its value, the elements inside one) in
+  a template that also holds `<svg>` or `<math>`. It reported
+  `children.parts is not a function` and failed the page, while
+  `renderToString` and `renderToHydratableString` wrote it.
+- In development, a store action that assigns a key that is not state, such
+  as a misspelt key or a derived value, reports `ERR_STORE_WRITE_NOT_STATE`
+  (a warning) once per write. The write was dropped with no message.
+  Production still drops it without a report.
+- The file router throws when it cannot read a page file (EACCES, EISDIR),
+  naming the file. Before, the error was swallowed and the route was
+  generated without the page's `page` config or the exports it declares,
+  such as `loader`. A page deleted between the scan and the read still gets the
+  defaults.
+- what-devtools logs a subscriber that throws, as
+  `[what-devtools] a "<event>" listener threw:`, and still calls the others.
+  It warns when it cannot load `what-core/internal`, where before the panel
+  showed no signals, effects or components with no message.
+- With `configureText({ measure: true })`, what-text warns once when measuring
+  text fails, for example when `@chenglou/pretext` is not installed. The
+  error and its install hint were dropped. Text still renders, unmeasured.
+- A keyed list whose key function reads the index through a rest parameter,
+  a default value or `arguments`, such as `(...a) => a[1]` or
+  `(item, i = 0) => item.id + i`, rebuilds a row whose key changed. The
+  reconciler told index keys apart by `keyFn.length > 1`, which is 0 or 1 for
+  those forms, so when the first row was dropped and one added at the end,
+  rows kept their DOM nodes under changed keys. Now a key function of fewer
+  than two parameters is asked for the first item's key at index 0 and at
+  index 1, and counts as reading the index when the two differ. It is asked
+  at most once per update. The
+  async-app, data-app and mixed-hydrate size ceilings rise by 64 B each
+  for it (+32, +11 and +19 B measured).
+
+### Performance
+
+- Server rendering is faster where pages use URL attributes or compiled
+  fragments, with byte-identical HTML. The URL rule (`isUnsafeUrl`, used by
+  every renderer and the client) allows a string without a colon at once
+  instead of normalizing and splitting it, and a component given h()'s
+  shared empty props (every compiled `<>...</>`) gets its props without
+  V8's slow object copy. Measured on one pinned core, 5 interleaved rounds,
+  renders per second with `renderToString` (`renderToHydratableString` in
+  brackets): a compiled 60-article blog 1.14 times as many (1.12), a
+  compiled 120-deep component tree 1.12 (1.10), a compiled 60-card catalogue
+  page 1.09 (1.04), the blog as h() calls 1.25 (1.01). An 800-row table, the
+  h() deep tree and streaming are unchanged within the run-to-run spread of
+  about 7%.
+
+- `sendFile()` compresses on libuv's thread pool instead of the request
+  path. The first br request for a large text file ran `brotliCompressSync`
+  in the handler and blocked every other request for about 20 ms per 1.3 MB.
+  Requests for a copy not made yet wait for it and share one compression;
+  ETags and 304s are unchanged. Server CPU per asset request is about 18 us,
+  against 44 to 55 us for a plain `createReadStream` server.
+
+- A buildless page loads what-core as a few files instead of one per source
+  module. what-core gains a `buildless` tier, `dist/buildless/`: every
+  export re-exports from one shared, minified `core.js`, so the page still
+  has one instance of every module. `clientPackages({ production: true })`
+  maps what-core to it, and the `create-what --fullstack` Vura build
+  publishes it. Bundlers and Node never select the new condition, so the
+  `production` and `module` tiers are unchanged. Storefront makes 21 requests
+  instead of 46, the full-stack template's home page 18 instead of 42, each
+  for fewer bytes.
+
+- Server-rendered buildless apps become interactive sooner and transfer about
+  a seventh of the bytes. what-server's Node entry adds `sendFile()` (br or
+  gzip for text, compressed once and cached, a strong ETag with 304,
+  `Cache-Control: no-cache` in production), `clientPackages()` and
+  `importMapFor()` (the import map of the framework's production builds,
+  moved from the full-stack template into the package), and
+  `modulePreloads()` with `modulePreloadTags()` (modulepreload links for the
+  client entry's static imports, after the import map). The
+  `create-what --fullstack` template and the storefront, ops-console,
+  scrollytelling and newsroom smoke apps use them. Storefront on a throttled
+  connection: 1,014,461 bytes transferred before, 136,225 after, and its
+  module graph loads in one round of requests instead of five.
+- A module the browser loads can import `action`, `revalidatePath` and
+  `<Form>` from the new `what-framework/actions`, which loads 4 modules of
+  what-server instead of 16 (no renderer, stream or adapter). It re-exports
+  `what-server/actions`, which now also exports `revalidatePath` and
+  `revalidateTag`, and the new `what-server/form` (`Form`,
+  `ACTION_ENDPOINT`). It is the same what-server instance as
+  `what-framework/server`, so an action registered through one is found
+  through the other. The `create-what --fullstack` template's
+  `post-actions.js` and edit page use it: its home page makes 42 requests
+  for 129,800 bytes instead of 55 for 171,676.
+- The Vite plugin turns off Vite's modulepreload polyfill, which put about
+  710 bytes in every app's entry chunk for browsers without native
+  `modulepreload` (Safari before 17, Firefox before 115). Those browsers
+  still load every chunk, only later. Set
+  `build.modulePreload: { polyfill: true }` to keep it.
+- `vite build` can compile in worker threads: `what({ workers: true })`
+  (available cores minus one, at most 4, and none with fewer than 4 available
+  cores), `what({ workers: n })` or `WHAT_COMPILER_WORKERS=n`. The pool starts
+  once a build has compiled 512 modules, and the main thread keeps compiling
+  until a worker has loaded the compiler. The output is byte-identical. It is
+  off by default: on every app measured it spent more CPU than it saved in
+  wall time (10% faster for 39% more CPU at about 1,100 modules on 8 cores, a
+  tie for 23% more at 1,063). The compiler README says when to turn it on.
+- Compile a module with no JSX (one the Vite plugin compiles for its server
+  actions or development names) about 20% faster: the compiler no longer runs
+  its JSX-only passes and call analysis on it. The output is unchanged.
+- The compiler walks each JSX module fewer times before it lowers the JSX:
+  one scan instead of two, and passes that only visit JSX skip subtrees
+  without it. The Vite plugin also tells Babel a module has no input source
+  map when its text never spells `sourceMappingURL`, which saves Babel two
+  walks of the file. Together they halve the syntax tree nodes visited per
+  compile. Build and hot reload times do not change measurably, because the
+  walks removed were the cheap ones. The output is byte-identical; a module
+  with an inline source map still has it composed.
+- Reconcile a keyed list after a single row moves (a drag-and-drop reorder)
+  reading each key in the moved range once instead of three times: the rows
+  the move shifts hold the same items, so their keys are not read. A key that
+  builds a string (`key={`${a}-${b}`}`) makes such a move about 40% faster.
+
+### CLI and agent tooling
+
+- The devtools bridge listens on 9428 (pairing on 9429) by default instead of
+  9229 and 9230. 9229 is the port of `node --inspect`, so a process being
+  debugged kept the bridge from starting. `WHAT_MCP_PORT`, the Vite plugin's
+  `port` and `connectDevToolsMCP({ port })` still choose the port;
+  `WHAT_MCP_PORT=9229` keeps the old one.
+- The `what dev` reload client no longer polls `/__what_hmr` every 2 s while
+  its socket is down: the dev server never answered that path, so the poll
+  failed each time and the error was swallowed.
+- `what_docs` and the missing-import check in `what_lint` read
+  `what-framework/actions` too, and give it first for the server action APIs
+  (`action`, `revalidatePath`, `<Form>`): `revalidatePath` named only
+  `what-framework/server`, which a module the browser loads should not
+  import.
+- GETTING-STARTED.md gave the 26 MCP tools as 21 live plus 4 offline. Five
+  answer with no page connected (`what_connection_status`, `what_lint`,
+  `what_scaffold`, `what_fix`, `what_docs`) and 21 need one. The docs
+  tool-count test now reads that phrasing too.
+- `what_fix` names the values a message fills in (`Signal "<signalName>"`)
+  instead of showing the catalogue's raw `{{signalName}}` placeholder.
+- what-devtools-mcp: add `what_docs` (offline, the 26th tool): the import
+  line for any What export, read from the installed packages, and the
+  best-matching sections of the what://docs guides, for clients that cannot
+  read MCP resources. Every tool now carries MCP annotations (a title,
+  `readOnlyHint`, `destructiveHint`, `openWorldHint`), so a client can run
+  the read-only ones in parallel without asking.
+- what-devtools-mcp: `what_lint` names each What export used without an
+  import (`MISSING_IMPORT`, with the import line), and code ESLint cannot
+  parse (TypeScript without a project config) is a `NOT_LINTED` error
+  instead of an answer with no issues. Without a project config the
+  snippet is linted under its `filePath`. `what_scaffold` refuses a
+  reserved word as a signal or prop name, and takes a store name with or
+  without `use`.
+- what-devtools-mcp: a server whose bridge port is taken (two agent
+  sessions in one project) stays up with its offline tools and docs, and
+  says which PID holds the port; it used to exit, and the client saw only
+  "Connection closed". `what_screenshot`'s JPEG is no longer black where
+  the component is transparent. `what_navigate` reports `redirected` for a
+  guard or middleware redirect, and no longer reports a relative path that
+  arrived as `cancelled`.
+- create-what: `--css=<none|tailwind|stylex>` picks the SPA styling without
+  a prompt, so every prompt now has a flag. An unknown option is an error
+  (a typo such as `--templat=islands` scaffolded the default SPA).
+- what-framework-cli: `what dev` no longer starts its own what-devtools-mcp.
+  That copy held the bridge ports, so the server an agent's MCP client
+  started from `.mcp.json` exited with "port in use". `--no-mcp` and
+  `--mcp-port` are accepted and ignored.
+- what-framework-cli: add `what info` (project kind, the command for each
+  step, What package versions, MCP and agent setup) and `what doctor` (setup
+  checks with a fix for each, exit 1 on a failure), both with `--json`, and
+  `--json` for `what build` and `what generate`.
+- what-framework-cli: `what <command> --help` prints the command's options
+  and no longer runs it (`what build --help` built, `what dev --help` started
+  a server). An unknown option or a bad value (`--port abc`) is an error, and
+  `--name=value` works. A busy port, a syntax error in a module and a
+  `what.config.js` that does not load end with a message saying what to do
+  instead of a stack trace or silently using the defaults.
+- what-framework-cli: `what dev`, `what build` and `what preview` refuse a
+  Vite or full-stack app (which they served as raw JSX or built into a
+  `dist/` with no page) and name its own npm script. `what preview` listens
+  on `--host` (default localhost) as its help said; it listened on every
+  interface.
+
+### Repository
+
+- Split reactive diagnostics and the compiler into modules organized by
+  responsibility. The import paths and generated JSX contract stay the same.
+- New tests close gaps a mutation run found: a keyed reorder moves the fewest
+  rows (a dropped LIS predecessor moved rows without need and kept the right
+  order, so no test saw it); every request-body reader takes exactly
+  `bodyLimit` bytes and refuses one more; `shutdownTimeout: 0` is accepted.
+  The `createServer({ shutdownTimeout })` tests kill their server processes
+  and fail 5 s after a signal that did not stop one, where a server that
+  never closed held the test run open until an outside timeout.
+- `npm test` builds the packages first (a `pretest` script running
+  `scripts/build.js`, about a fifth of a second here). On a fresh clone,
+  `npm install && npm test` failed 20 to 28 tests that import `dist/` until
+  `npm run build` ran. CONTRIBUTING.md and docs/DEVELOPMENT.md say so.
+  Node 24 still prints an EBADENGINE warning for the devDependency
+  `@celsian/vura-contract` (0.10.0, the latest release, declares
+  `node >=20 <23`); it does not affect the tests. It needs a Vura release,
+  `@celsian/vura-contract` 0.10.1 with `"engines": { "node": ">=20" }`, then
+  `^0.10.1` here (CONTRIBUTING.md).
+- `npm run check:size` fails when README.md quotes other counter sizes than
+  it measures, and `npm run check:size -- --write-readme` writes the measured
+  ones. The README said 9345 B and 5541 B.
+
+## [0.15.1] - 2026-12-04
+
+- CI installs the packed packages into an empty project by version range,
+  with no lockfile and no overrides, on npm 10 (Node 22) and npm 11
+  (Node 24): `npm run smoke:fresh-install`. The existing scaffold check
+  points dependencies at tarballs through `overrides`, which skips the peer
+  resolution a first install does.
 - Recompile mixed What and React importers when a component changes runtime,
   including changes reached through JavaScript or TypeScript hooks and barrels.
 - Keep the compiler's smaller function helper for known What components
   with current Babel versions.
 - Improve the plain and mixed SPA starters' accessibility and form examples.
 
-## [0.15.0] - Unreleased
+## [0.15.0] - 2026-11-29
 
 Minor release with breaking changes. All 13 maintained packages move to 0.15.0
 together; deprecated `what-mcp` stays frozen at 0.12.4. React's familiar names

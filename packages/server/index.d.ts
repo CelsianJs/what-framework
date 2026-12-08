@@ -73,7 +73,7 @@ export interface RenderStream extends AsyncIterable<string> {
   /** The response the render's components set through getResponse(): status, headers, redirect. Final once `shellReady` resolves. */
   readonly response: RenderResponse;
   /** Write to a Node writable, honouring backpressure. Ends it when done; destroying it aborts the render. */
-  pipe<W extends { write(chunk: string): boolean; end(): void; on(event: string, fn: (...args: any[]) => void): any; off(event: string, fn: (...args: any[]) => void): any; destroy(error?: Error): void; destroyed?: boolean }>(writable: W): W;
+  pipe<W extends { write(chunk: string): boolean; end(): void; on(event: string, fn: (...args: unknown[]) => void): unknown; off(event: string, fn: (...args: unknown[]) => void): unknown; destroy(error?: Error): void; destroyed?: boolean }>(writable: W): W;
   /** A pull-based ReadableStream for Fetch-style hosts. Cancelling it aborts the render. */
   readonly readable: ReadableStream<Uint8Array>;
   /**
@@ -96,7 +96,7 @@ export function renderToStream(vnode: VNode<any>, options?: StreamOptions): Rend
  * shell-first. Resolves once the loader has run.
  */
 export function renderDocumentStream(
-  pageModule: { default: (props: any) => VNode<any>; loader?: (ctx: RenderRequestContext) => any } | ((props: any) => VNode<any>),
+  pageModule: { default: (props: any) => VNode<any>; loader?: (ctx: RenderRequestContext) => unknown } | ((props: any) => VNode<any>),
   reqCtx?: RenderRequestContext,
   options?: DocumentOptions & Omit<StreamOptions, 'loaderData' | 'request' | 'signal'>,
 ): Promise<RenderStream>;
@@ -120,10 +120,14 @@ export type RenderResponse = ServerResponse & { readonly headers: Headers };
 export function createResponse(): RenderResponse;
 
 export interface RenderRequestContext {
+  /** The concrete URL path for this render (set by exportStatic and route adapters). */
+  path?: string;
+  /** The matched route definition (set by exportStatic and route adapters). */
+  route?: RouteDefinition;
   params?: Record<string, string>;
   /** The parsed query: a key the URL repeats (`?tag=a&tag=b`) holds its values in order, as what-router's `parseQuery` gives them. */
   query?: Record<string, string | string[]>;
-  request?: any;
+  request?: Request | ActionRequestLike;
   /** Aborts when the client goes away. The deploy adapters pass the request's signal. */
   signal?: AbortSignal;
   /**
@@ -149,14 +153,14 @@ export interface RenderRequestContext {
    * receive it.
    */
   actionState?: FormActionState;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 /** Run a page module's loader, then render it. Returns the body, head and loader data. */
 export function renderPage(
-  pageModule: { default: (props: any) => VNode<any>; loader?: (ctx: RenderRequestContext) => any } | ((props: any) => VNode<any>),
+  pageModule: { default: (props: any) => VNode<any>; loader?: (ctx: RenderRequestContext) => unknown } | ((props: any) => VNode<any>),
   reqCtx?: RenderRequestContext,
-): Promise<{ body: string; head: string; loaderData: any }>;
+): Promise<{ body: string; head: string; loaderData: unknown }>;
 
 // --- Page Configuration ---
 
@@ -180,7 +184,7 @@ export interface PageConfig {
 export function definePage(config: Partial<PageConfig>): PageConfig;
 
 /** Generate static HTML for a page */
-export function generateStaticPage(page: PageConfig, data?: any): string;
+export function generateStaticPage(page: PageConfig, data?: unknown): string;
 
 /** Mark component as server-only (no client JS) */
 export function server<P>(component: (props: P) => VNode<any>): (props: P) => VNode<any>;
@@ -196,15 +200,15 @@ export function server<P>(component: (props: P) => VNode<any>): (props: P) => VN
 // redeclaring is what keeps `export * from 'what-server'` and
 // `export * from 'what-server/islands'` in the same file from colliding, which
 // is exactly the ambiguity what-framework/server hits.
-export type { IslandOptions, IslandStore, IslandStatus } from './islands.js';
+export type { IslandOptions, IslandProps, IslandStore, IslandStatus } from './islands.js';
 
 // --- Server Actions ---
 
-export interface ActionOptions {
+export interface ActionOptions<R = unknown> {
   /** Stable id shared by the client and server bundles. The compiler emits one; pass it by hand only for uncompiled builds. */
   id?: string;
   onError?: (error: Error) => void;
-  onSuccess?: (result: any) => void;
+  onSuccess?: (result: R) => void;
   /**
    * Paths to revalidate after the action succeeds: on the server their cached
    * pages are purged; on the client invalidatePath(path) refetches the
@@ -232,9 +236,9 @@ export interface ActionOptions {
  * joins one already running) and revalidates what the options name inside it.
  * Resolves with the action's result once the refetches have landed.
  */
-export function action<T extends any[], R>(
+export function action<T extends unknown[], R>(
   fn: (...args: T) => R | Promise<R>,
-  options?: ActionOptions
+  options?: ActionOptions<R>
 ): ((...args: T) => Promise<R>) & { _actionId: string; _isAction: true };
 
 // --- Optimistic Updates ---
@@ -249,9 +253,42 @@ export { onRevalidate, invalidatePath } from 'what-core/data';
 
 // --- Server Handler ---
 
+export type HeaderMap = Headers | Record<string, string | string[] | undefined>;
+
+export interface ActionRequestLike {
+  method?: string;
+  headers?: HeaderMap;
+  url?: string;
+  query?: Record<string, string | string[]>;
+  body?: unknown;
+  request?: Request;
+}
+
+export interface ActionHandlerResult {
+  status: number;
+  headers: Record<string, string | string[]>;
+  body: string;
+}
+
+export interface NodeIncomingLike {
+  method?: string;
+  url?: string;
+  headers: Record<string, string | string[] | undefined>;
+  on?(event: string, listener: (...args: unknown[]) => void): unknown;
+  [key: string]: unknown;
+}
+
+export interface NodeResponseLike {
+  statusCode?: number;
+  setHeader?(name: string, value: string | string[]): unknown;
+  writeHead?(statusCode: number, headers?: Record<string, string | string[]>): unknown;
+  end(chunk?: string | Uint8Array): unknown;
+  [key: string]: unknown;
+}
+
 export interface ActionResponse {
   status: number;
-  body: any;
+  body: unknown;
 }
 
 /**
@@ -260,9 +297,9 @@ export interface ActionResponse {
  * `x-csrf-token` header) it answers 500, unless `skipCsrf` opts out.
  */
 export function handleActionRequest(
-  req: any,
+  req: ActionRequestLike,
   actionId: string,
-  args: any[],
+  args: unknown[],
   options?: { csrfToken?: string; skipCsrf?: boolean }
 ): Promise<ActionResponse>;
 
@@ -324,17 +361,26 @@ export function renderToStringAsync(
   response: RenderResponse;
 }>;
 
-// The six keys wrapHtmlDocument reads. `bodyAttrs`, `scripts` and `styles`
-// were declared here and read by nothing: `styles: ['/app.css']` typechecked,
-// shipped, and produced a page with no stylesheet and no error. (PageConfig's
-// scripts/styles are real; these were not.)
+export type DocumentAttrMap = Record<string, string | boolean | null | undefined>;
+
+// Keys wrapHtmlDocument / documentOpen read.
 export interface DocumentOptions {
-  /** <html lang>, default 'en'. */
+  /** <html lang>, default 'en'. Merged cleanly with `htmlAttrs.lang`. */
   lang?: string;
+  /** Extra attributes applied to <html> (e.g. `dir`, `class`, `data-*`). Merged cleanly with `lang`. */
+  htmlAttrs?: DocumentAttrMap;
   /** Raw markup appended to <head>. */
   head?: string;
-  /** class attribute for <body>. */
+  /**
+   * `<meta name="viewport">` content attribute (default `'width=device-width, initial-scale=1'`).
+   * Pass `false` to omit the default viewport meta tag. Suppressed automatically
+   * when `<Head>` or `options.head` already renders a `<meta name="viewport">` tag.
+   */
+  viewport?: string | false;
+  /** class attribute for <body>. Merged cleanly with `bodyAttrs.class`. */
   bodyClass?: string;
+  /** Extra attributes applied to <body> (e.g. `class`, `data-*`). Merged cleanly with `bodyClass`. */
+  bodyAttrs?: DocumentAttrMap;
   /** Module script src for the hydration entry. */
   clientEntry?: string;
   /** Per-request CSRF token, inlined as <meta name="what-csrf-token">. The deploy adapter supplies this. */
@@ -350,7 +396,7 @@ export interface DocumentOptions {
  * component, collects head tags, and inlines the hydration payload.
  */
 export function renderDocument(
-  pageModule: { default: (props: any) => VNode<any>; loader?: (ctx: RenderRequestContext) => any } | ((props: any) => VNode<any>),
+  pageModule: { default: (props: any) => VNode<any>; loader?: (ctx: RenderRequestContext) => unknown } | ((props: any) => VNode<any>),
   reqCtx?: RenderRequestContext,
   options?: DocumentOptions,
 ): Promise<string>;
@@ -385,7 +431,7 @@ export interface FormProps {
   /** Set false to leave a plain HTML form the client enhancer ignores. */
   enhance?: boolean;
   children?: VNodeChild;
-  [attr: string]: any;
+  [attr: string]: unknown;
 }
 
 export function Form(props: FormProps): VNode;
@@ -413,7 +459,7 @@ export function csrfMetaTag(token: string): string;
 // hid the mismatch is gone too.
 export interface ActionHandlerOptions {
   /** Resolve the session's CSRF token for a request (sync or async). Omit together with `skipCsrf: true`. */
-  getCsrfToken?: (reqLike: any) => string | null | undefined | Promise<string | null | undefined>;
+  getCsrfToken?: (reqLike: ActionRequestLike) => string | null | undefined | Promise<string | null | undefined>;
   /** Opt out of CSRF validation (e.g. a token-authed API behind another gateway). */
   skipCsrf?: boolean;
   /** Other origins whose pages may post here ("https://app.example"); the browser's Origin must be one of them or this host. */
@@ -424,7 +470,7 @@ export interface ActionHandlerOptions {
   bodyLimit?: number;
 }
 
-export function createActionHandler(options?: ActionHandlerOptions): (request: any) => Promise<any>;
+export function createActionHandler(options?: ActionHandlerOptions): (request: ActionRequestLike) => Promise<ActionHandlerResult>;
 
 /** What a form posted to a page returned, for the useActionState that rendered it. */
 export interface FormActionState {
@@ -454,8 +500,8 @@ export type FormPostOutcome =
  * no `_action`, which the page answers as before. createRequestHandler does
  * this itself; a custom server calls it before rendering the page.
  */
-export function createFormPostHandler(options?: ActionHandlerOptions): (request: { method?: string; headers: any; body?: Record<string, any>; url: string; request?: Request }) => Promise<FormPostOutcome | null>;
-export function nodeActionMiddleware(options?: ActionHandlerOptions): (req: any, res: any, next?: () => void) => void;
+export function createFormPostHandler(options?: ActionHandlerOptions): (request: { method?: string; headers: HeaderMap; body?: Record<string, unknown>; url: string; request?: Request }) => Promise<FormPostOutcome | null>;
+export function nodeActionMiddleware(options?: ActionHandlerOptions): (req: NodeIncomingLike, res: NodeResponseLike, next?: () => void) => void;
 export function fetchActionHandler(options?: ActionHandlerOptions): (request: Request) => Promise<Response>;
 
 // --- Deploy adapters ---
@@ -464,6 +510,19 @@ export function fetchActionHandler(options?: ActionHandlerOptions): (request: Re
  * A route the adapter can match and render. Open on purpose: routes carry
  * app-specific metadata (titles, guards, nested children) the adapter ignores.
  */
+export interface ExportStaticDocumentContext {
+  path: string;
+  route: RouteDefinition;
+  params: Record<string, string>;
+  pageModule: {
+    default: RouteDefinition['component'];
+    loader?: RouteDefinition['loader'];
+    documentOptions?: DocumentOptions | ((ctx: ExportStaticDocumentContext) => DocumentOptions | Promise<DocumentOptions>);
+  };
+}
+
+export type DocumentOptionsResolver = DocumentOptions | ((ctx: ExportStaticDocumentContext) => DocumentOptions | Promise<DocumentOptions>);
+
 export interface RouteDefinition {
   path: string;
   /**
@@ -479,8 +538,10 @@ export interface RouteDefinition {
    */
   component: (props: any) => VNode<any> | null;
   /** Runs per request before the component. Receives `csrfToken` on directly-rendered (uncached) routes. */
-  loader?: (ctx: RenderRequestContext) => any;
+  loader?: (ctx: RenderRequestContext) => unknown;
   mode?: 'static' | 'server' | 'client' | 'hybrid';
+  /** Optional per-route document options merged during static export. */
+  documentOptions?: DocumentOptionsResolver;
   /** The route's cache config. Mirrors what-isr's PageCacheConfig structurally so what-server keeps working without what-isr installed. */
   page?: {
     mode?: 'static' | 'server' | 'client' | 'hybrid';
@@ -490,9 +551,11 @@ export interface RouteDefinition {
     vary?: string[] | string;
     /** A server-mode route streams its document shell-first unless this is false. */
     stream?: boolean;
-    [key: string]: any;
+    /** Optional per-route document options merged during static export. */
+    documentOptions?: DocumentOptionsResolver;
+    [key: string]: unknown;
   };
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 /** What the adapter passes to (and expects back from) a render function. */
@@ -503,7 +566,7 @@ export interface RouteMatchContext {
   base?: string;
   query: Record<string, string | string[]>;
   params: Record<string, string>;
-  config: Record<string, any>;
+  config: Record<string, unknown>;
   route: RouteDefinition;
   request: Request;
   /** Present only on the direct-render path. Cached HTML is shared, so it never carries a per-visitor token. */
@@ -551,19 +614,43 @@ export interface RenderRouteResult {
   partial?: boolean;
 }
 
+/** Structural mirror of what-isr's PageCacheConfig so what-server works without what-isr installed. */
+export interface PageCacheConfigLike {
+  mode?: 'static' | 'hybrid' | 'server';
+  revalidate?: number;
+  swr?: number;
+  tags?: string[];
+  vary?: string[] | string;
+  fallback?: 'blocking' | boolean;
+  onMiss?: 'stale-if-error' | 'blocking' | string;
+}
+
+/** Structural mirror of what-isr's RouteMatch so what-server's adapter accepts a real CacheEngine without importing what-isr. */
+export interface CacheRouteMatchLike {
+  path: string;
+  base?: string;
+  query?: Record<string, string | string[]>;
+  config?: PageCacheConfigLike;
+  params?: Record<string, string>;
+  route?: unknown;
+  request?: Request;
+  varyHeaders?: Record<string, string>;
+  signal?: AbortSignal;
+}
+
 /**
  * The subset of what-isr's CacheEngine the adapter touches. Structural so
  * what-server never has to import what-isr (an optional peer).
  */
 export interface CacheEngineLike {
-  handle(routeMatch: RouteMatchContext, render?: (routeMatch: any, ctx?: CacheRenderContext) => any): Promise<{
+  handle(routeMatch: CacheRouteMatchLike, render?: (routeMatch: CacheRouteMatchLike, ctx?: CacheRenderContext) => RenderRouteResult | Promise<RenderRouteResult>): Promise<{
     html: string;
     status?: number;
     /** `set-cookie` may be an array: a render made for this request keeps its cookies. */
     headers?: Record<string, string | string[]>;
   }>;
-  revalidatePath?: (path: string, options?: any) => any;
-  revalidateTag?: (tag: string, options?: any) => any;
+  revalidatePath?: (path: string, options?: { regenerate?: boolean }) => unknown;
+  revalidateTag?: (tag: string, options?: { regenerate?: boolean }) => unknown;
   /** @internal what-isr's engine: the request handler's `basePath`, which a CDN purge names a page's URL below. */
   _setBasePath?: (basePath: string) => void;
 }
@@ -579,7 +666,7 @@ export interface RequestHandlerOptions {
   /** Replace the built-in route renderer. On the cache path it also receives the cache's context. */
   render?: (routeMatch: RouteMatchContext, cacheCtx?: CacheRenderContext) => RenderRouteResult | Promise<RenderRouteResult>;
   /** Handler for POST /__what_revalidate, e.g. what-isr's createRevalidateWebhook. */
-  revalidateWebhook?: (req: { headers: Record<string, string>; body: any }) => Promise<{ status: number; body: any }>;
+  revalidateWebhook?: (req: { headers?: Record<string, string>; body?: { paths?: string[]; tags?: string[]; secret?: string } }) => Promise<{ status: number; body: unknown }>;
   /** Document shell options passed to renderDocument. */
   document?: DocumentOptions;
   /** Body for unmatched paths. */
@@ -609,7 +696,7 @@ export interface RequestHandlerOptions {
    */
   csrf?: boolean | { trustedOrigins?: string[] };
   /** Take over /__what_action entirely. A custom handler owns its own CSRF policy, so cookie/meta auto-provisioning is skipped. */
-  actionHandler?: (reqLike: any) => Promise<{ status: number; headers: Record<string, string>; body: any }>;
+  actionHandler?: (reqLike: ActionRequestLike) => Promise<{ status: number; headers: Record<string, string | string[]>; body: string | null | undefined }>;
   /** Hears every error a built-in route render (streamed or buffered) contains or fails on. Default: console.error. */
   onError?: (error: unknown, info: StreamErrorInfo) => void;
   /** The most bytes a request body may hold (an action call, a form posted to a page, the revalidate webhook), default 1048576 (1 MB), the Node adapter's read included: a larger one is answered 413, an HTML page for a browser's form post (urlencoded or multipart, or a request that accepts HTML), JSON otherwise. A multipart/form-data body's fields and files are all within it. */
@@ -632,21 +719,21 @@ export function createRequestHandler(options?: RequestHandlerOptions): (request:
 export function createRouteRenderer(documentOptions?: DocumentOptions): (routeMatch: RouteMatchContext, cacheCtx?: CacheRenderContext) => Promise<RenderRouteResult>;
 
 /** Cloudflare Workers entry wrapping createRequestHandler. */
-export function createCloudflareHandler(options?: RequestHandlerOptions): { fetch: (request: Request, env?: any, ctx?: any) => Promise<Response> };
+export function createCloudflareHandler(options?: RequestHandlerOptions): { fetch: (request: Request, env?: unknown, ctx?: unknown) => Promise<Response> };
 
 // --- Revalidation registry ---
 // App code calls revalidatePath/revalidateTag; the deploy adapter binds a
 // what-isr engine through setRevalidationHandler.
 
 export interface RevalidationHandler {
-  revalidatePath?: (path: string, options?: any) => any;
-  revalidateTag?: (tag: string, options?: any) => any;
+  revalidatePath?: (path: string, options?: unknown) => unknown;
+  revalidateTag?: (tag: string, options?: unknown) => unknown;
 }
 
 export function setRevalidationHandler(handler: RevalidationHandler | null): void;
 export function getRevalidationHandler(): RevalidationHandler | null;
-export function revalidatePath(path: string, options?: any): Promise<any>;
-export function revalidateTag(tag: string, options?: any): Promise<any>;
+export function revalidatePath(path: string, options?: unknown): Promise<unknown>;
+export function revalidateTag(tag: string, options?: unknown): Promise<unknown>;
 
 // --- Serialization ---
 

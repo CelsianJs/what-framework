@@ -32,8 +32,8 @@ const children = new Set();
 
 export function killAllChildren() {
   for (const child of children) {
-    try { process.kill(-child.pid, 'SIGKILL'); } catch {}
-    try { child.kill('SIGKILL'); } catch {}
+    try { process.kill(-child.pid, 'SIGKILL'); } catch { /* process group already exited */ }
+    try { child.kill('SIGKILL'); } catch { /* process already exited */ }
   }
   children.clear();
 }
@@ -92,7 +92,7 @@ export async function waitForHttp(url, { timeoutMs = 60000, child } = {}) {
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
       if (res.ok) return res;
-    } catch {}
+    } catch { /* ignore poll failure */ }
     await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`timed out waiting for ${url}${child ? `\n--- logs ---\n${child.logs}` : ''}`);
@@ -183,6 +183,35 @@ export function smokeMode() {
     throw new Error(`WHAT_SMOKE_MODE must be "build" or "dev" (got "${mode}")`);
   }
   return mode;
+}
+
+/**
+ * How a run serves the buildless apps' servers: `--mode` of smoke/run.mjs,
+ * which the runner passes on as WHAT_SMOKE_SERVER_MODE.
+ *   development -> NODE_ENV unset: the development tier (the default).
+ *   production  -> NODE_ENV=production: the production tier, as deployed.
+ */
+export function serverMode() {
+  const mode = process.env.WHAT_SMOKE_SERVER_MODE || 'development';
+  if (!['development', 'production'].includes(mode)) {
+    throw new Error(`--mode must be "development" or "production" (got "${mode}")`);
+  }
+  return mode;
+}
+
+/**
+ * The environment for an app's own server in the run's server mode, plus
+ * `vars`. Production also gets a fixed test value for each secret an app
+ * refuses to start without in production.
+ */
+export function appServerEnv(vars = {}) {
+  const production = serverMode() === 'production';
+  return {
+    ...process.env,
+    NODE_ENV: production ? 'production' : '',
+    ...(production ? { WHAT_REVALIDATE_SECRET: 'what-smoke-revalidate-secret' } : {}),
+    ...vars,
+  };
 }
 
 const VITE_DEV_SERVER = fileURLToPath(new URL('./vite-dev-server.mjs', import.meta.url));
@@ -298,6 +327,33 @@ export function watchDiagnostics(browser) {
     },
   });
   return { browser: watched, seen };
+}
+
+/**
+ * The browser a check gets, with the URL of every request its pages make
+ * recorded in `urls`, whichever way the check opens its pages.
+ */
+export function watchRequests(browser) {
+  const urls = [];
+  const attach = (page) => {
+    page.on('request', (r) => urls.push(r.url()));
+    return page;
+  };
+  const watched = new Proxy(browser, {
+    get(target, key) {
+      if (key === 'newPage') return async (...args) => attach(await target.newPage(...args));
+      if (key === 'newContext') {
+        return async (...args) => {
+          const context = await target.newContext(...args);
+          context.on('page', attach);
+          return context;
+        };
+      }
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { browser: watched, urls };
 }
 
 /** Collector so one app's failure does not hide the rest of its checks. */

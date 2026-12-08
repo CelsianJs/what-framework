@@ -41,8 +41,8 @@ describe('what-devtools-mcp agent tools', () => {
   let client, server;
 
   afterEach(async () => {
-    try { await client?.close(); } catch {}
-    try { await server?.close(); } catch {}
+    try { await client?.close(); } catch { /* ignore teardown error */ }
+    try { await server?.close(); } catch { /* ignore teardown error */ }
   });
 
   // -----------------------------------------------------------------------
@@ -151,6 +151,33 @@ function App() {
       const { parsed } = await callTool(client, 'what_lint', { code });
       assert.deepEqual(parsed.issues, []);
       assert.equal(parsed.compiled, true, 'the snippet went through the real compiler');
+    });
+
+    it('reports a What export used without an import, with the import that fixes it', async () => {
+      ({ client, server } = await setupMcp());
+      const code = "const count = signal(0);\nexport const A = () => <Show when={() => count() > 0}><p>{count()}</p></Show>;\nexport const q = () => useQuery({ queryKey: ['a'], queryFn: () => 1 });\nexport function B(signal) { return signal; }";
+      const { parsed } = await callTool(client, 'what_lint', { code });
+      const missing = parsed.issues.filter((i) => i.code === 'MISSING_IMPORT');
+      assert.deepEqual(missing.map((i) => [i.line, i.message]), [
+        [1, "signal, Show are used but not imported. Add: import { signal, Show } from 'what-framework';"],
+        [3, "useQuery is used but not imported. Add: import { useQuery } from 'what-framework/data';"],
+      ]);
+      assert.ok(parsed.errors >= 2);
+      const imported = await callTool(client, 'what_lint', { code: `import { signal, Show } from 'what-framework';\nimport { useQuery } from 'what-framework/data';\n${code}` });
+      assert.deepEqual(imported.parsed.issues.filter((i) => i.code === 'MISSING_IMPORT'), []);
+    });
+
+    it('never answers clean for code ESLint could not parse', async () => {
+      ({ client, server } = await setupMcp());
+      const { parsed } = await callTool(client, 'what_lint', { code: 'const n: number = 1;\nexport const A = () => <p>{n}</p>;', filePath: 'src/A.tsx' });
+      assert.equal(parsed.lint, 'not parsed');
+      assert.equal(parsed.compiled, true, 'the compiler reads TypeScript');
+      assert.equal(parsed.errors, 1);
+      assert.equal(parsed.issues[0].code, 'NOT_LINTED');
+      assert.match(parsed.note, /typescript-eslint/);
+      // A syntax error the compiler reports is named once, by the compiler.
+      const broken = (await callTool(client, 'what_lint', { code: 'export const A = () => <p>{</p>;' })).parsed;
+      assert.deepEqual(broken.issues.map((i) => i.code), ['PARSE_ERROR']);
     });
 
     it('works with no browser connected', async () => {
@@ -314,6 +341,80 @@ effect(() => { count(count() + 1); });
       });
       assert.ok(result.parsed.error);
       assert.ok(result.parsed.error.includes('PascalCase'));
+      assert.match(result.parsed.hint, /"MyComponent"/);
+      const empty = await callTool(client, 'what_scaffold', { type: 'component', name: '' });
+      assert.match(empty.parsed.hint, /Pass a name such as "TodoList"/);
+    });
+
+    it('refuses a reserved word as a signal or prop name, which would not compile', async () => {
+      ({ client, server } = await setupMcp());
+      for (const signals of [['class'], ['default'], ['await']]) {
+        const result = await callTool(client, 'what_scaffold', { type: 'component', name: 'Card', signals });
+        assert.equal(result.isError, true, signals[0]);
+        assert.match(result.parsed.hint, /reserved word/);
+      }
+    });
+
+    it('takes a store name with or without use, and exports use<Name>', async () => {
+      ({ client, server } = await setupMcp());
+      for (const name of ['Cart', 'useCart', 'cart']) {
+        const { parsed, isError } = await callTool(client, 'what_scaffold', { type: 'store', name });
+        assert.ok(!isError, `${name}: ${JSON.stringify(parsed)}`);
+        assert.match(parsed.code, /const useCart = createStore\(/, name);
+        assert.equal(parsed.path, 'src/stores/cart.js', name);
+      }
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // what_docs
+  // -----------------------------------------------------------------------
+
+  describe('what_docs', () => {
+    const docs = async (args) => (await callTool(client, 'what_docs', args)).parsed;
+
+    it('gives the import line for a What export, from the installed packages, and its doc section', async () => {
+      ({ client, server } = await setupMcp());
+      const found = await docs({ query: 'useQuery' });
+      assert.deepEqual(found.export, { name: 'useQuery', from: ['what-framework/data'], import: "import { useQuery } from 'what-framework/data';" });
+      assert.equal(found.sections[0].uri, 'what://docs/api-reference');
+      assert.match(found.sections[0].text, /useQuery\(\{ queryKey, queryFn/);
+      // A name two entries export lists both, the root entry first.
+      const both = await docs({ query: 'useOptimistic' });
+      assert.deepEqual(both.export.from, ['what-framework', 'what-framework/actions', 'what-framework/server']);
+    });
+
+    it('gives what-framework/actions first for a server action API, the entry a browser module may import', async () => {
+      ({ client, server } = await setupMcp());
+      for (const name of ['revalidatePath', 'action']) {
+        const found = await docs({ query: name });
+        assert.deepEqual(found.export.from, ['what-framework/actions', 'what-framework/server'], name);
+        assert.equal(found.export.import, `import { ${name} } from 'what-framework/actions';`);
+      }
+    });
+
+    it('suggests the export for a name written in the wrong case', async () => {
+      ({ client, server } = await setupMcp());
+      const found = await docs({ query: 'usequery' });
+      assert.equal(found.export, undefined);
+      assert.deepEqual(found.similar, [{ name: 'useQuery', import: "import { useQuery } from 'what-framework/data';" }]);
+    });
+
+    it('finds a topic by its heading first, and pages the rest', async () => {
+      ({ client, server } = await setupMcp());
+      const found = await docs({ query: 'nested layouts', limit: 1 });
+      assert.deepEqual([found.sections.length, found.sections[0].uri, found.sections[0].heading], [1, 'what://docs/routing', 'Nested Layouts']);
+      assert.ok(found.more > 0);
+      const code = await docs({ query: 'ERR_INFINITE_EFFECT' });
+      assert.equal(code.sections[0].heading, 'ERR_INFINITE_EFFECT');
+      assert.match(code.hint, /what_fix/);
+    });
+
+    it('says where to look when nothing matches', async () => {
+      ({ client, server } = await setupMcp());
+      const found = await docs({ query: 'qwertyuiop' });
+      assert.deepEqual(found.sections, []);
+      assert.match(found.hint, /what:\/\/docs\/api-reference/);
     });
   });
 
@@ -393,6 +494,16 @@ effect(() => { count(count() + 1); });
         assert.equal(parsed.code, def.code);
         assert.ok(parsed.fix, `${def.code} should have a fix`);
         assert.ok(parsed.example, `${def.code} should have a worked example`);
+      }
+    });
+
+    it('names each value a message fills in, never a raw {{placeholder}}', async () => {
+      ({ client, server } = await setupMcp());
+      const { parsed } = await callTool(client, 'what_fix', { error: 'ERR_MISSING_SIGNAL_READ' });
+      assert.match(parsed.message, /^Signal "<signalName>" was used as a value without being called/);
+      for (const def of Object.values(ERROR_CODES)) {
+        const { parsed: each } = await callTool(client, 'what_fix', { error: def.code });
+        assert.doesNotMatch(each.message, /\{\{|\}\}/, def.code);
       }
     });
 

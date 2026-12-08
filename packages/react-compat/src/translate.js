@@ -43,6 +43,7 @@
  * an interval) while those values are not in its deps.
  */
 
+import { containsJsxInBody } from './syntax.js';
 import { SVG_ATTR_MAP } from './svg-attrs.js';
 
 // The module translated code imports its runtime from (translated.js).
@@ -102,7 +103,7 @@ function declaredFunctions(t, programPath, react) {
   // A component renders JSX; a capitalized function that renders none
   // (a provider that returns its children) is left to React.
   const add = (name, fn, wrap, decl) => {
-    const kind = HOOK_RE.test(name) ? 'hook' : COMPONENT_RE.test(name) && containsJsx(t, fn.node) ? 'component' : null;
+    const kind = HOOK_RE.test(name) ? 'hook' : COMPONENT_RE.test(name) && containsJsxInBody(fn.node, t.VISITOR_KEYS, true) ? 'component' : null;
     if (kind === null) return;
     found.push({ name, fn, kind, memo: wrap.memo, forwardRef: wrap.forwardRef, decl });
   };
@@ -439,7 +440,7 @@ export function analyzeModule(babel, programPath, code, kept = new Map()) {
           const binding = p.scope.getBinding(expr.name);
           if (binding && binding.scope === scope) target = binding.path.isVariableDeclarator() ? binding.path.node.init : binding.path.node;
         }
-        if (target && t.isFunction(target) && containsJsx(t, target)) handlerJsx = fail(WHY.jsxInHandler(t.isIdentifier(expr) ? expr.name : p.node.name.name), p.node);
+        if (target && t.isFunction(target) && containsJsxInBody(target, t.VISITOR_KEYS, true)) handlerJsx = fail(WHY.jsxInHandler(t.isIdentifier(expr) ? expr.name : p.node.name.name), p.node);
       },
     });
     if (handlerJsx) return handlerJsx;
@@ -486,14 +487,6 @@ function simpleProps(t, param) {
     if (!t.isObjectProperty(p) || (p.computed && !t.isStringLiteral(p.key))) return false;
     return t.isIdentifier(p.value) || (t.isAssignmentPattern(p.value) && t.isIdentifier(p.value.left));
   });
-}
-
-function containsJsx(t, fn) {
-  let found = false;
-  t.traverseFast(fn.body ?? fn, (node) => {
-    if (node.type === 'JSXElement' || node.type === 'JSXFragment') found = true;
-  });
-  return found;
 }
 
 // The hook call `p` written where translate mode reads one: the init of a
@@ -996,7 +989,7 @@ function translateFunction(t, fn, kind, env) {
       if (t.isFunction(arg)) {
         const held = uid('arg');
         const [decl] = (d ? d.parentPath : call.parentPath).insertBefore(t.variableDeclaration('const', [t.variableDeclarator(held, arg)]));
-        roles.set(decl.node.declarations[0].init, containsJsx(t, arg) ? 'R' : 'C');
+        roles.set(decl.node.declarations[0].init, containsJsxInBody(arg, t.VISITOR_KEYS, true) ? 'R' : 'C');
         return t.arrowFunctionExpression([], t.identifier(held.name));
       }
       const thunk = t.arrowFunctionExpression([], arg);
@@ -1030,7 +1023,7 @@ function translateFunction(t, fn, kind, env) {
   // used), unless it is only handed on as an event handler; any other is a
   // callback.
   function roleOfDeclared(name, node) {
-    if (!containsJsx(t, node)) return 'C';
+    if (!containsJsxInBody(node, t.VISITOR_KEYS, true)) return 'C';
     const binding = scope.getBinding(name);
     const handler = binding && binding.referencePaths.length > 0 && binding.referencePaths.every((ref) => {
       const attr = ref.parentPath.parentPath;
@@ -1078,7 +1071,7 @@ function translateFunction(t, fn, kind, env) {
         roles.set(p.node, 'R');
         return;
       }
-      roles.set(p.node, containsJsx(t, p.node) ? 'R' : 'C');
+      roles.set(p.node, containsJsxInBody(p.node, t.VISITOR_KEYS, true) ? 'R' : 'C');
     },
   });
 

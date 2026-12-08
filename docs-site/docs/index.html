@@ -180,7 +180,7 @@
   </style>
 </head>
 <body>
-  <nav>
+  <nav aria-label="Documentation">
     <div class="nav-left">
       <a href="../" class="logo">What <span class="logo-badge">v0.15.1</span></a>
       <div class="nav-links">
@@ -191,9 +191,9 @@
       </div>
     </div>
     <div class="nav-right">
-      <button class="search-placeholder" type="button" aria-label="Search docs">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        Search docs...
+      <button class="search-placeholder" type="button" aria-label="Search docs" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span class="search-label">Search docs...</span>
         <span class="search-shortcut">/</span>
       </button>
       <button class="ai-docs-btn" onclick="document.getElementById('ai-modal').classList.add('active')">
@@ -272,7 +272,7 @@
         </a>
         <a href="https://github.com/CelsianJs/what-framework/blob/main/docs/MCP-DEVTOOLS.md" class="section-card">
           <h3>MCP DevTools</h3>
-          <p>The 25-tool MCP server that lets an agent inspect a running app in real time.</p>
+          <p>The 26-tool MCP server that lets an agent inspect a running app in real time.</p>
         </a>
         <a href="/llms.txt" class="section-card">
           <h3>llms.txt</h3>

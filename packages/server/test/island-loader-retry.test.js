@@ -62,7 +62,8 @@ describe('a registry island whose loader fails', () => {
     await flush();
     assert.equal(attempts, 2, 'the second call retries the loader');
     assert.deepEqual(hydrated, ['Flaky']);
-    assert.equal(host.querySelector('[data-island]'), null);
+    assert.ok(host.querySelector('[data-island="Flaky"][data-island-hydrated="true"]'), 'data-island stays and marks hydrated');
+    assert.equal(host.querySelector('[data-island-mode]'), null, 'transient payload attributes are stripped');
     assert.ok(host.querySelector('b.live'));
     assert.equal(getIslandStatus().hydrated, before + 1);
 

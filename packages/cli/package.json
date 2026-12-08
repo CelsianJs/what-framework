@@ -30,12 +30,13 @@
   },
   "dependencies": {
     "@babel/parser": "^7.29.7",
-    "parse5": "^7.3.0",
+    "parse5": "^8.1.1",
     "what-framework": "^0.15.1"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/CelsianJs/what-framework"
+    "url": "https://github.com/CelsianJs/what-framework",
+    "directory": "packages/cli"
   },
   "bugs": {
     "url": "https://github.com/CelsianJs/what-framework/issues"

@@ -258,8 +258,8 @@ describe('text the parser merged with a value is adopted without new nodes', () 
     });
     const stop = hydrate(h(tree), host);
     try {
-      // The two cursor lookups for a marker and for content also inspect text.
-      assert.equal(reads, 3);
+      // One cursor lookup for markers plus one single-read claimOwnText check.
+      assert.equal(reads, 2);
       assert.equal(host.firstChild.firstChild, node);
       value('b');
       flushSync();

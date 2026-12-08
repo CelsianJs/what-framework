@@ -687,7 +687,7 @@ function nativeRoots(babel, programPath, isNative, use) {
       const decl = stmt.node.declarations[0];
       if (!t.isIdentifier(decl.id) || !isCreateRoot(decl.init)) continue;
       const binding = programPath.scope.getBinding(decl.id.name);
-      if (!binding || !binding.constant || binding.referencePaths.length !== 1) continue;
+      if (!binding || binding.constantViolations.length > 0 || binding.referencePaths.length !== 1) continue;
       const member = binding.referencePaths[0].parentPath;
       const call = member.parentPath;
       const render = member.isMemberExpression({ object: binding.referencePaths[0].node }) ? renderOf(call.node) : null;
@@ -732,7 +732,9 @@ function reactTsconfig(file) {
         const text = fs.readFileSync(path.join(dir, 'tsconfig.json'), 'utf8');
         const found = /"jsxImportSource"\s*:\s*"([^"]*)"/.exec(text);
         source = found ? found[1] : '';
-      } catch {}
+      } catch {
+        // No readable tsconfig.json in this directory: look in the parent.
+      }
       tsconfigImportSource.set(dir, source);
     }
     if (source !== null) return source === 'react';

@@ -44,7 +44,7 @@
 // the page keeps the code it had.
 
 import { __DEV__, __devtools } from './reactive.js';
-import { _installHot, _hotSwap, _hotState } from './render.js';
+import { _installHot, _hotSwap, _hotState } from './render-dom.js';
 import { report, recordObservation } from './diagnostics.js';
 
 const HOT = Symbol('what.hot');

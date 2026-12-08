@@ -78,7 +78,6 @@ test('a path segment the visitor sent stays out of the report, in development', 
   let stop = () => {};
   const { events } = await captureDiagnostics(async () => {
     const loop = reported('ERR_REDIRECT_CYCLE');
-    // eslint-disable-next-line no-new-func
     const routes = new Function('h', `return ${tokenRoutes}`)(h);
     stop = mount(h(Router, { routes }), document.getElementById('app'));
     await loop;

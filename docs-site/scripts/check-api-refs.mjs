@@ -61,7 +61,9 @@ function discoverEntryPoints() {
 function htmlFiles(dir) {
   const out = [];
   for (const entry of readdirSync(dir)) {
-    if (entry === 'node_modules' || entry === 'dist' || entry.startsWith('.')) continue;
+    // Frozen snapshots under versions/ document prior minor releases whose APIs
+    // intentionally differ from the current tree; check-versions.mjs validates them.
+    if (entry === 'node_modules' || entry === 'dist' || entry === 'versions' || entry.startsWith('.')) continue;
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) out.push(...htmlFiles(full));
     else if (entry.endsWith('.html')) out.push(full);

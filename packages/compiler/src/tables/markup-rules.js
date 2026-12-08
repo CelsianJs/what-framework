@@ -41,13 +41,16 @@ export function isUrlAttr(name) {
 // reachable from JSON) is refused rather than allowed to throw mid-render.
 export function isUnsafeUrl(value) {
   if (value == null) return false;
+  // Every refused scheme ends in a colon, and removing characters or
+  // lowercasing never makes one: a string without one is a relative URL.
+  if (typeof value === 'string' && value.indexOf(':') === -1) return false;
   let normalized;
   try {
     normalized = String(value).replace(/[\p{Cc}\s]+/gu, '').toLowerCase();
   } catch {
     return true;
   }
-  return normalized.split(';').some((url) => url.startsWith('javascript:') || url.startsWith('vbscript:') || url.startsWith('data:'));
+  return /(?:^|;)(?:javascript|vbscript|data):/.test(normalized);
 }
 
 // Props whose value the browser parses as markup, so escaping is no defense:
@@ -152,7 +155,7 @@ export function isAriaAttr(name) {
 }
 
 export function isEnumeratedAttr(name) {
-  return isAriaAttr(name) || name.startsWith('data-') || /^(draggable|spellcheck|contenteditable)$/i.test(name);
+  return name.length >= 4 && (isAriaAttr(name) || name.startsWith('data-') || /^(draggable|spellcheck|contenteditable)$/i.test(name));
 }
 
 export const VOID_ELEMENTS = /* @__PURE__ */ new Set([
@@ -252,7 +255,10 @@ export function isNamespaceNeutralText(text) {
 const NEEDS_ESCAPE = /[&<>"']/;
 
 export function escapeHtml(str) {
-  if (!NEEDS_ESCAPE.test(str)) return str;
+  return NEEDS_ESCAPE.test(str) ? escapeCharacters(str) : str;
+}
+
+function escapeCharacters(str) {
   const first = str.search(NEEDS_ESCAPE);
   let out = '';
   let last = 0;

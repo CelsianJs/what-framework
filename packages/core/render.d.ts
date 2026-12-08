@@ -4,12 +4,12 @@ import type { VNodeChild, Signal, Component, VNode } from './index.js';
 // Fine-grained rendering primitives: the runtime compiled JSX calls, for code
 // written without JSX.
 export function template(html: string): () => Element;
-export function insert(parent: Node, child: any, marker?: Node | null): any;
+export function insert(parent: Node, child: unknown, marker?: Node | null): Node | Node[] | void;
 /**
  * @internal insert() for a function written in the hole itself: the reactive
  * region insert() would hand it to. Emitted by the compiler.
  */
-export function _$reactive(parent: Node, child: () => any, marker?: Node | null, devName?: string): void;
+export function _$reactive(parent: Node, child: () => unknown, marker?: Node | null, devName?: string): void;
 /** `source` is an accessor, or an array for a list that never changes. */
 export function mapArray<T>(
   source: (() => readonly T[] | null | undefined) | readonly T[],
@@ -24,20 +24,20 @@ export function mapArray<T>(
    */
   options?: { key?: (item: T, index: number) => string | number; raw?: boolean; follow?: boolean; loc?: string; slot?: number },
 ): (parent: Node, marker?: Node | null) => Node;
-export function spread(el: Element, props: Record<string, any>): void;
-export function setProp(el: Element, key: string, value: any): void;
+export function spread(el: Element, props: Record<string, unknown>): void;
+export function setProp(el: Element, key: string, value: unknown): void;
 /** @internal spread() as compiled output calls it: a select or an option it is given has its code installed by its module (`_$selects`). */
-export function _$spread(el: Element, props: Record<string, any>, after?: string[]): void;
+export function _$spread(el: Element, props: Record<string, unknown>, after?: string[]): void;
 /** @internal Compiled JSX's spreads with other writers: the sources in source order (or a function giving them, read again), each name's last writer winning. */
 export function _$spreads(el: Element, sources: readonly unknown[] | (() => readonly unknown[]), after?: string[]): void;
 /** @internal Install the writer of SVG's XLink attributes (compiled JSX, at module scope). */
 export function _$xlink(): void;
 /** @internal setProp() as compiled output calls it (see `_$spread`). */
-export function _$setProp(el: Element, key: string, value: any): void;
+export function _$setProp(el: Element, key: string, value: unknown): void;
 /** @internal setProp() for an input's `type` or a select's `multiple`, as compiled output writes them: a change writes the field's value and checked again. */
-export function _$retype(el: Element, key: string, value: any): void;
+export function _$retype(el: Element, key: string, value: unknown): void;
 /** @internal setValue() as compiled output calls it (see `_$spread`). */
-export function _$setValue(el: Element, value: any, bound?: 1): void;
+export function _$setValue(el: Element, value: unknown, bound?: 1): void;
 /** @internal Compiler output, once at module scope in a module whose JSX writes a prop of a <select> or an <option>: installs the code that keeps their selection. */
 export function _$selects(): void;
 /** @internal Compiler output, once at module scope in a module whose JSX can build a form field: what the user changed in a form before hydration goes to the fields built before the walk reached them. */
@@ -75,9 +75,9 @@ export function _$template(html: string, flag?: number): () => Element;
 // Specialized attribute setters emitted by the compiler for statically-known
 // attribute names. Function values are treated as reactive
 // accessors (wrapped in an effect), mirroring setProp.
-export function setClass(el: Element, value: string | null | undefined | (() => any)): void;
+export function setClass(el: Element, value: string | null | undefined | (() => unknown)): void;
 /** class on an element the compiler knows is HTML or MathML: writes `className`. */
-export function className(el: Element, value: string | null | undefined | (() => any)): void;
+export function className(el: Element, value: string | null | undefined | (() => unknown)): void;
 /**
  * classList={{ name: boolean }}: toggles each key by the truthiness of its value
  * over the class attribute. A function classList, or a function value, is a
@@ -95,10 +95,10 @@ export function setClassList(
  * back to a `let` ref.
  */
 export function applyRef<T>(ref: T, el: Element): T | Element;
-export function setStyle(el: Element, value: string | object | null | undefined | (() => any)): void;
-export function setAttr(el: Element, name: string, value: any): void;
-export function setValue(el: Element, value: any, bound?: 1): void;
-export function setChecked(el: Element, value: any, bound?: 1): void;
+export function setStyle(el: Element, value: string | object | null | undefined | (() => unknown)): void;
+export function setAttr(el: Element, name: string, value: unknown): void;
+export function setValue(el: Element, value: unknown, bound?: 1): void;
+export function setChecked(el: Element, value: unknown, bound?: 1): void;
 
 /** O(1) keyed selection; see createSelector in the package index. */
 export function createSelector<T>(source: () => T): (key: T) => boolean;
@@ -113,7 +113,7 @@ export function _$item<T>(cell: RowItem<T>): T;
  * @internal A component body's read of one field of a prop, `props[name][key]`: a row item's getter records that field.
  * `record` (development builds): the ERR_PROP_READ_ONCE of a value derived from the read, reported when it records no row field.
  */
-export function _$propField(props: object, name: string, key: string | number, record?: { code: string; data: Record<string, unknown>; loc: string }): any;
+export function _$propField(props: object, name: string, key: string | number, record?: { code: string; data: Record<string, unknown>; loc: string }): unknown;
 
 /**
  * @internal The keyed-only list the compiler imports (as `_$mapArray`) in modules
@@ -122,7 +122,7 @@ export function _$propField(props: object, name: string, key: string | number, r
  */
 export function _$mapKeyed<T>(
   source: () => T[] | null | undefined,
-  mapFn: (item: any, index: number, raw: T) => Node,
+  mapFn: (item: T | RowItem<T>, index: number, raw: T) => Node,
   options: { key: (item: T, index: number) => unknown; raw?: boolean; follow?: boolean; loc?: string; slot?: number },
 ): (parent: Node, marker?: Node | null) => Comment;
 
@@ -146,8 +146,8 @@ export interface IslandProps {
   /** The island's data-island; the component function's name when left out. */
   name?: string;
   /** The component's props. Without it, every other key is a prop. */
-  props?: Record<string, any>;
-  [key: string]: any;
+  props?: Record<string, unknown>;
+  [key: string]: unknown;
 }
 
 /**
@@ -236,9 +236,9 @@ export function _$hcomponentVNode(component: unknown, props?: unknown, ...args: 
 // @internal The helpers what-compiler's `hydratable` output calls instead of
 // cloning templates and walking them by path (render.js has the protocol).
 /** @internal Compiler output: a keyed row's text that reads a plain field of its item, written by the row's item cell. */
-export function _$field(parent: Node, cell: unknown, value: unknown, marker: Node | null | undefined, read: (item: any) => unknown): void;
+export function _$field<T = unknown>(parent: Node, cell: unknown, value: unknown, marker: Node | null | undefined, read: (item: T) => unknown): void;
 /** @internal `_$field` for hydratable output (`flag` as `_$hole`'s). */
-export function _$hfield(parent: Node, cell: unknown, value: unknown, flag: number, read: (item: any) => unknown): void;
+export function _$hfield<T = unknown>(parent: Node, cell: unknown, value: unknown, flag: number, read: (item: T) => unknown): void;
 /** @internal Compiler output: a child that is an expression with no call in it, read once before the runtime decides whether an effect is needed. */
 export function _$plain(parent: Node, read: () => unknown, marker?: Node | null, devName?: string): void;
 /** @internal `_$plain` for hydratable output (`flag` as `_$hole`'s). */
@@ -248,12 +248,12 @@ export function _$controlled<T extends Element>(el: T): T;
 /** @internal Compiler output, as the value of an option of a keyed list whose rows can hold a plain child that is a field of the row: installs the code that binds one. Returns true. */
 export function _$rowFields(): true;
 export function _$htemplate(html: string, flag?: number): (() => Node) & { root(): Node };
-export function _$claim(template: (() => Node) & { root(): Node }, flags?: number): any;
-export function _$next(skip: number, flags?: number): any;
+export function _$claim(template: (() => Node) & { root(): Node }, flags?: number): Element;
+export function _$next(skip: number, flags?: number): Node;
 /** @internal _$next for a form control: what the user changed in it before hydration stays. */
-export function _$control(skip: number, flags?: number): any;
+export function _$control(skip: number, flags?: number): Element;
 /** @internal _$claim for a template whose root is a form control. */
-export function _$claimControl(tmpl: any, flags?: number): any;
+export function _$claimControl(tmpl: (() => Node) & { root(): Node }, flags?: number): Element;
 export function _$skip(count: number): void;
 export function _$hole(parent: Node, value: unknown, flag: number, devName?: string): void;
 export function _$exit(): void;
@@ -267,19 +267,23 @@ export function _valuesToNodes(value: unknown, parent: Node | null, out: Node[],
 export function _$childrenChanged(parent: Node): void;
 /** @internal what-react's mixed mode: the delegated handlers a React root's listener on `container` runs for `e`, a part at a time between React's own (`walk(node)` runs those before `node`, `walk(null)` the rest up to the container; true once one stopped the event); `change` takes React's change event's. Null where no root above delegates the event. */
 export function _delegatedWalk(e: Event, container: EventTarget, change: boolean): ((node: EventTarget | null) => boolean) | null;
+/** @internal Keyed-row reconciliation adapter signature used by foreign runtimes (what-react mixed mode). */
+export type KeyedRowsRenderer = (value: unknown, rows: unknown, isSvg: boolean, scope: unknown, end?: Node | null, adopted?: unknown) => unknown;
+/** @internal Component input accepted by `_setForeignComponent` (may be a function, React class, or memo/forwardRef object). */
+export type ForeignComponentInput = (((...args: any[]) => unknown) & { $$typeof?: symbol; prototype?: { isReactComponent?: unknown } }) | { $$typeof?: symbol; prototype?: { isReactComponent?: unknown } } | null | undefined;
 /** @internal what-react's mixed mode: `wrap(toFunction)` answers, from now on, which function runs a component native code renders (what-react's own components run as islands; any other is `toFunction`'s answer). */
-export function _setForeignComponent(wrap: (toFunction: (component: any) => any) => (component: any) => any): void;
+export function _setForeignComponent(wrap: (toFunction: (component: ForeignComponentInput) => Component<any>) => (component: ForeignComponentInput) => Component<any>): void;
 /** @internal what-react's mixed mode: `wrap(keyedRows)` is the rows a region renders its value through, around the vnode rows (null when none are installed), with an `adopt(value, scope, open, close)` for a hydrating region. */
 export function _installForeignRows(
-  wrap: (keyedRows: ((value: any, rows: any, isSvg: boolean, scope: any, end?: any, adopted?: any) => any) | null) =>
-    ((value: any, rows: any, isSvg: boolean, scope: any, end?: any, adopted?: any) => any) & { adopt?: (value: any, scope: any, open: Comment, close: Comment) => any },
+  wrap: (keyedRows: KeyedRowsRenderer | null) =>
+    KeyedRowsRenderer & { adopt?: (value: unknown, scope: unknown, open: Comment, close: Comment) => unknown },
 ): void;
 /** @internal Install the vnode renderer and its keyed rows, in a program that has none of what-core's (what-react's mixed mode). */
 export function _installVNodeRuntime(
-  render: (vnode: any, parent?: any, isSvg?: boolean, inParent?: 1) => any,
-  keyedRows: ((value: any, rows: any, isSvg: boolean, scope: any, end?: any, adopted?: any) => any) | null,
-  setProp: ((el: any, key: string, value: any, isSvg: boolean) => void) | undefined,
-  refuses: ((key: string, value: any) => boolean) | undefined,
+  render: (vnode: unknown, parent?: Node | null, isSvg?: boolean, inParent?: 1) => Node | Node[],
+  keyedRows: KeyedRowsRenderer | null,
+  setProp: ((el: Element, key: string, value: unknown, isSvg: boolean) => void) | undefined,
+  refuses: ((key: string, value: unknown) => boolean) | undefined,
 ): void;
 /** @internal A hydratable array whose members claim the server's nodes in document order as `build` creates them. `nested` 1: it follows another array's markers; 2: a component's children, with markers of their own only where their placement has them (`_$place`). */
 export function _$members<T>(build: () => T, nested?: number): T;

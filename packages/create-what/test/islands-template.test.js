@@ -173,7 +173,9 @@ test('the island hydrates over the server markup and responds to clicks', async 
     hydrateIslands();
     await hydrated;
 
-    assert.equal(host.hasAttribute('data-island'), false, 'the marker is removed once hydrated');
+    assert.equal(host.getAttribute('data-island'), 'counter', 'data-island stays on the host so [data-island] CSS does not reflow');
+    assert.equal(host.getAttribute('data-island-hydrated'), 'true', 'host is marked hydrated');
+    assert.equal(host.hasAttribute('data-island-props'), false, 'transient payload attributes are removed');
     assert.equal(host.querySelector('button[aria-label="Increase"]'), serverButton, 'the server button is the live one');
     assert.equal(host.querySelector('output'), serverOutput, 'the server output is the live one');
 

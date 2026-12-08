@@ -717,7 +717,13 @@ createServer({ routes }).listen(process.env.PORT || 3000);
 Run `node server.js`. The Node adapter loads `node:http` when `createServer()`
 is called. The factory synchronously returns a Node HTTP server and accepts
 the same options as `createRequestHandler` (`cache` for ISR, `scheduler` for background
-revalidation — the scheduler is stopped cleanly on SIGTERM/SIGINT). To mount
+revalidation — the scheduler is stopped cleanly on SIGTERM/SIGINT), plus
+`shutdownTimeout`. With `createServer({ routes, shutdownTimeout: 10_000 })`,
+SIGTERM or SIGINT stops the server from taking connections, closes the idle
+ones, and gives the requests in flight 10 seconds before it closes their
+connections, so the process exits (a container's stop, a deploy). A second
+signal ends the process at once. Without `shutdownTimeout` or a scheduler,
+no signal handler is installed and Node's default applies. To mount
 inside an existing Express/connect app use `whatMiddleware(options)` (calls
 `next()` on 404), or convert any Web-Fetch handler with `toNodeListener(handler)`.
 The listener reads each body before the handler, up to the `bodyLimit`
@@ -725,12 +731,86 @@ The listener reads each body before the handler, up to the `bodyLimit`
 your own (logging, headers) has none, so pass the limit,
 `toNodeListener(wrapped, { bodyLimit: 4 * 1024 * 1024 })`.
 
+### Buildless pages on Node: import map, preloads, static files
+
+A buildless app (the `create-what --fullstack` template) loads the framework
+in the browser as native ES modules through an import map. Three Node-only
+helpers serve it:
+
+```js
+import { fileURLToPath } from 'node:url';
+import { clientPackages, importMapFor, modulePreloads, modulePreloadTags, sendFile } from 'what-framework/server';
+import { resolveStaticFile } from './static-files.js'; // your allowlist: a URL path -> an absolute file, or null
+
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
+const isProd = process.env.NODE_ENV === 'production';
+// Every subpath what-framework, what-core, what-router and what-server
+// export, at /node_modules/<name>/: production builds in production (see
+// below), sources in development.
+const importMap = importMapFor(clientPackages({ root: ROOT, production: isProd }));
+// <link rel="modulepreload"> for the entry's static import graph. Only URLs
+// your own static file check accepts are listed. They go after the map, and
+// after the stylesheet so the render-blocking CSS is not queued behind them.
+const css = '<link rel="stylesheet" href="/src/styles.css">';
+const preloads = modulePreloadTags(modulePreloads('/src/entry-client.js', { importMap, resolveFile: resolveStaticFile }));
+export const documentOptions = {
+  clientEntry: '/src/entry-client.js',
+  head: `<script type="importmap">${JSON.stringify(importMap)}</script>${css}${preloads}`,
+};
+
+export function serveStatic(req, res) {
+  const file = resolveStaticFile(new URL(req.url, 'http://localhost').pathname);
+  if (!file) return false;
+  sendFile(req, res, file, { production: isProd });
+  return true;
+}
+```
+
+In production each export maps to its package's production build. For
+what-core that is its buildless tier, `dist/buildless/` (the `buildless`
+export condition): every browser entry re-exports from one shared `core.js`,
+so a page loads the what-core entries it imports plus `core.js`, one module
+instance, instead of one `dist/*.min.js` per source module (about 30). Every
+what-core export has a buildless file, so no page loads the tier and the
+per-module build together. The other packages map to their `dist/*.min.js`.
+`clientPackages()` lists
+exactly those files as served, which is what a static allowlist or a deploy
+should publish.
+
+`sendFile(req, res, file, options)` answers GET and HEAD. Text (JS, CSS,
+JSON, SVG, HTML, plain text) of 1 KB to 4 MB goes out br or gzip as
+`Accept-Encoding` allows, compressed once per file version (path, size and
+mtime) and kept in memory up to `maxCacheBytes` (64 MiB). Compression runs on
+libuv's thread pool: the requests for a copy not made yet wait for it, and
+every other request is served meanwhile. Other files are streamed. Every response has a strong ETag (one per encoding) and
+`Vary: Accept-Encoding` where it compresses, and a matching `If-None-Match`
+gets 304. `Cache-Control` is `no-cache` in production, so a browser
+revalidates each URL (these URLs carry no content hash, so they cannot be
+cached as immutable) and gets a 304 when nothing changed, and `no-store` in
+development. Pass `cacheControl` for content-hashed URLs. Deciding which
+files may be served stays with the caller: `sendFile` serves the path it is
+given. Use it for static files only, never for HTML documents or action
+responses. A file that cannot be read (its permissions, removed after the
+check, a disk error) gets a 500 and one `console.error` line, like any other
+failed request, and the server goes on serving. Range requests are not
+supported: a `Range` header is ignored and the whole file is sent with 200.
+
 ### Static export (any CDN: Nginx, S3, GitHub Pages, Netlify)
 
 ```js
 import { exportStatic } from 'what-framework/server';
-const { pages } = await exportStatic({ routes, outDir: 'dist' });
+const { pages } = await exportStatic({
+  routes,
+  outDir: 'dist',
+  documentOptions: ({ path }) => ({
+    htmlAttrs: { 'data-route': path },
+    bodyAttrs: { class: 'static-page' },
+    viewport: 'width=device-width, initial-scale=1',
+  }),
+});
 ```
+
+`documentOptions` accepts either a static `DocumentOptions` object or a sync/async resolver `(ctx) => DocumentOptions` receiving `{ path, route, params, pageModule }`. Route-level (`route.documentOptions`, `route.page.documentOptions`) and page-level (`pageModule.documentOptions`) options merge cleanly on top, and custom `render` hooks receive `reqCtx.path` and `reqCtx.route`. `DocumentOptions` supports `viewport` (`string | false`, auto-deduplicated when `<Head>` or `options.head` emits a viewport meta tag), `htmlAttrs` (merged with `lang`), and `bodyAttrs` (merged with `bodyClass`), with strict attribute-name validation and HTML escaping.
 
 Renders every `static`/`hybrid` route to `dist/<path>/index.html` plus a
 `__what_data.json` per page (loader data for client-side navigation). Dynamic
@@ -882,8 +962,10 @@ covered by automated tests.
 | Path | Contents |
 |---|---|
 | `what-server` | `renderToString`, `renderToStream`, `definePage`, `generateStaticPage`, `server` |
-| `what-server/islands` | Islands hydration runtime |
-| `what-server/actions` | Server actions and mutations |
+| `what-server/islands` | Full islands hydration runtime (`Island`, `island`, `hydrateIslands`, `autoIslands`, `createIslandStore`; preserves `data-island` after hydration and marks `data-island-hydrated="true"`; supports `<Island as class style clientOnly>`) |
+| `what-server/islands-lite` | Lightweight zero-core client-only island loader (`registerLightIsland`, `mountLightIslands`, `onMount`, `onLightMount`, ~1.8 KB gzipped vs ~27 KB full islands; also mirrored via `what-framework/islands-lite`) |
+| `what-server/actions` | Server actions and mutations, `revalidatePath`, `revalidateTag` |
+| `what-server/form` | `<Form>` and `ACTION_ENDPOINT`, without the renderer or adapters |
 | `what-server/ssr-runtime` | The runtime half of what-compiler's server target (compiled output imports it as `what-framework/ssr-runtime`); not for application code |
 
 ## API
@@ -906,6 +988,9 @@ covered by automated tests.
 | `Form` | `<Form action={serverActionOrDispatch} redirect?>`: a real form that runs as a transition when mounted; `useFormStatus()` reads it. Without JavaScript the dispatch of `useActionState(serverAction)` posts to its page, which renders with the action's result for that form |
 | `createFormPostHandler(options?)` | Run a form posted to a page by the action endpoint's rules, for a custom server: `null`, `{ response }` or `{ actionState, headers }` |
 | `useOptimistic(state, update?)` | The root entry's `useOptimistic`, re-exported: `[optimistic, addOptimistic]` as in React 19; call `addOptimistic` inside `startTransition` and the overlay drops when the action's transition commits ([ASYNC.md](https://github.com/CelsianJs/what-framework/blob/main/docs/ASYNC.md)) |
+| `sendFile(req, res, file, options?)` | Node: answer GET or HEAD with an allowed file, br or gzip for text, ETag and 304 |
+| `clientPackages({ root, dev?, production? })` / `importMapFor(packages)` | Node: the framework packages a buildless page loads, and their import map |
+| `modulePreloads(entry, { importMap, resolveFile })` / `modulePreloadTags(urls)` | Node: the entry's static import closure, and its `<link rel="modulepreload">` tags |
 | `invalidatePath(path)` / `onRevalidate(path, cb)` | what-framework/data's, re-exported: refetch what was read on `path` and run its callbacks |
 
 ## Links

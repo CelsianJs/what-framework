@@ -88,7 +88,7 @@ try {
   assert.equal(await page.locator('#increment').textContent(), 'Count:1');
   assert.equal(await page.locator('#dot').getAttribute('cx'), '6');
   assert.equal(await page.locator('#dot').evaluate((el) => el.namespaceURI), 'http://www.w3.org/2000/svg');
-  await page.waitForFunction(() => !document.querySelector('[data-island="native-island"]'));
+  await page.waitForFunction(() => Boolean(document.querySelector('[data-island="native-island"][data-island-hydrated="true"]')));
   assert.equal(await page.evaluate(() => window.before.island === document.getElementById('island-button')), true, 'visible island must preserve SSR button');
   await page.locator('#island-button').click();
   assert.equal(await page.locator('#island-button').textContent(), 'Island:1');

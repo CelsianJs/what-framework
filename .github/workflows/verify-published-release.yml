@@ -1,0 +1,96 @@
+name: Verify Published Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full main commit SHA used by the original publish run
+        required: true
+        type: string
+      version:
+        description: Exact published npm version without a leading v
+        required: true
+        type: string
+      npm_tag:
+        description: npm dist-tag expected to point to that version
+        default: latest
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-published-release-${{ inputs.release_sha }}-${{ inputs.npm_tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_SHA: ${{ inputs.release_sha }}
+      WHAT_REGISTRY_VERSION: ${{ inputs.version }}
+      WHAT_REGISTRY_TAG: ${{ inputs.npm_tag }}
+      npm_config_registry: https://registry.npmjs.org
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Select the exact release checkout
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Dispatch from main."; exit 1; }
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "Use the full release commit SHA."; exit 1; }
+          [[ "$WHAT_REGISTRY_TAG" =~ ^[a-z][a-z0-9]*([._-][a-z0-9]+)*$ ]] || { echo "Use a plain npm dist-tag."; exit 1; }
+          git merge-base --is-ancestor "$RELEASE_SHA" "$GITHUB_SHA"
+          git checkout --detach "$RELEASE_SHA"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+
+          for (const file of ['package.json', 'packages/core/package.json']) {
+            const { version } = JSON.parse(readFileSync(file, 'utf8'));
+            assert.equal(version, process.env.WHAT_REGISTRY_VERSION, `${file} version`);
+          }
+          NODE
+      - run: npm ci
+      - name: Verify the published cohort, dist-tag, and source commit
+        run: |
+          set -euo pipefail
+          npm run -s verify:registry
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { execFileSync } from 'node:child_process';
+          import { readFileSync } from 'node:fs';
+
+          const report = JSON.parse(readFileSync('artifacts/registry-smoke.json', 'utf8'));
+          assert.equal(report.status, 'passed');
+          assert.equal(report.version, process.env.WHAT_REGISTRY_VERSION);
+          assert.equal(report.tag, process.env.WHAT_REGISTRY_TAG);
+          assert.ok(report.packageCount > 0);
+          assert.equal(report.packages.length, report.packageCount);
+          for (const spec of report.packages) {
+            assert.ok(spec.endsWith(`@${report.version}`), spec);
+            const gitHead = execFileSync('npm', ['view', spec, 'gitHead', '--json'], { encoding: 'utf8' });
+            assert.equal(JSON.parse(gitHead.trim() || 'null'), process.env.RELEASE_SHA, `${spec} published gitHead`);
+          }
+          NODE
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run the published app suite
+        env:
+          WHAT_SMOKE_BROWSER: chromium
+        run: npm run -s smoke:apps:npm -- --version="$WHAT_REGISTRY_VERSION"
+      - name: Upload verification reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: what-published-release-verification
+          path: |
+            artifacts/registry-smoke.json
+            artifacts/smoke-apps.json

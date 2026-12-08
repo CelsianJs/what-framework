@@ -1261,7 +1261,7 @@ function memoizeBranchCondition(expr, statements, state) {
   }
   const logical = memoizeLogical(expr, statements, state);
   if (logical !== null) return logical;
-  let testExpr = null;
+  let testExpr;
   let isTernary = false;
   if (t.isConditionalExpression(expr)) {
     testExpr = expr.test;
@@ -2016,7 +2016,7 @@ function transformComponentFineGrained(path, state) {
 export function mayBuildTag(scope, name, seen = new Set()) {
   if (!t.isJSXIdentifier(name) || scope == null) return true;
   const binding = scope.getBinding(name.name);
-  if (!binding || !binding.constant) return true;
+  if (!binding || binding.constantViolations.length > 0) return true;
   const node = binding.path.node;
   if (binding.kind === 'module') return !isFrameworkComponentImport(binding);
   const fn = t.isFunctionDeclaration(node) ? binding.path : t.isVariableDeclarator(node) && t.isFunction(node.init) ? binding.path.get('init') : null;
@@ -3253,7 +3253,7 @@ function isPlainFunctionComponent(scope, name, marks) {
   const binding = scope.getBinding(name.name);
   if (!binding) return false;
   if (binding.kind === 'module') return isFrameworkComponentImport(binding);
-  if (!binding.constant) return false;
+  if (binding.constantViolations.length > 0) return false;
   const decl = binding.path;
   // A call of what-react translate mode's marks (babel-plugin.js
   // TRANSLATED_MARKS) on the function: `_$translated(function Row() {…})`,

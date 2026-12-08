@@ -11,7 +11,7 @@ import { installDOM } from '../../../test-utils/dom.js';
 
 installDOM();
 
-const { signal, effect, flushSync, onCleanup, createRoot } = await import('../src/reactive.js');
+const { signal, effect, flushSync, onCleanup, createRoot, __DEV__ } = await import('../src/reactive.js');
 const { mapArray, insert, setProp, spread } = await import('../src/render.js');
 const { h } = await import('../src/h.js');
 
@@ -768,6 +768,37 @@ describe('reconcileKeyed: swap and single-move fast paths', () => {
     });
   }
 
+  // A drag-and-drop move of one row past 997 others (fast path B): the rows
+  // it passes keep their old keys. A row whose position changed needs its
+  // new key read once, including when the key builds a string.
+  for (const [from, to] of [[1, 998], [998, 1]]) {
+    it(`a move of one row from ${from} to ${to} among 1,000 reads each key in its range once`, async () => {
+      const container = getContainer();
+      let keyReads = 0;
+      const key = (i) => { keyReads++; return `row-${i.id}`; };
+      const Row = (item) => { const el = document.createElement('div'); el.dataset.id = item.id; return el; };
+      const initial = Array.from({ length: 1000 }, (_, i) => ({ id: String(i) }));
+      const items = signal(initial);
+      mapArray(items, Row, { key, raw: true })(container, null);
+      flushSync(); await flush();
+      const nodes = [...container.children];
+
+      keyReads = 0;
+      const moved = initial.slice();
+      moved.splice(to, 0, ...moved.splice(from, 1));
+      items(moved);
+      flushSync(); await flush();
+
+      // A development build reads every key once to report duplicates.
+      const reconcileReads = keyReads - (__DEV__ ? initial.length : 0);
+      const range = Math.abs(to - from) + 1;
+      assert.ok(reconcileReads <= range + 24, `the reconciler read ${reconcileReads} keys for a move across ${range} rows`);
+      const after = [...container.children];
+      assert.deepEqual(after.map((n) => n.dataset.id), moved.map((m) => m.id));
+      assert.ok(after.every((n) => nodes.includes(n)), 'every row kept its node');
+    });
+  }
+
   it('a swap that also replaces an item between the pair gives that row its new item', async () => {
     const container = getContainer();
     function Row(item) {
@@ -965,5 +996,40 @@ describe('insert(): component subtree swap removes the old subtree', () => {
 
     assert.ok(container.querySelector('#page-b'), 'page B mounted after swap');
     assert.equal(container.querySelector('#page-a'), null, 'page A removed — no orphaned subtree');
+  });
+});
+
+// --------------------------------------------------------------------------
+// The single-item move fast path matches a shifted row by its item only when
+// the key cannot read the index (render.js reconcileRows, `byItem`). A key of
+// item and place gives the shifted rows new keys, so they are built again,
+// as the general path keys them; only the row whose key stayed is moved.
+// --------------------------------------------------------------------------
+
+describe('mapArray keyed: a move under a key that reads the index', () => {
+  it('builds the rows whose key changed and moves the one whose key stayed', () => {
+    const container = getContainer();
+    const [a, b, c, d, e, f] = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, pinned: id === 'a' }));
+    const items = signal([a, b, c, d, e, f]);
+    const built = [];
+    const key = (item, i) => (item.pinned ? item.id : `${item.id}@${i}`);
+    insert(container, mapArray(items, (item) => {
+      built.push(item.id);
+      const row = document.createElement('p');
+      row.textContent = item.id;
+      return row;
+    }, { key, raw: true }));
+    flushSync();
+    const before = [...container.children];
+    built.length = 0;
+
+    items([b, c, a, d, e, f]);
+    flushSync();
+    const after = [...container.children];
+    assert.equal(container.textContent, 'bcadef');
+    assert.deepEqual(built, ['b', 'c']);
+    assert.equal(after[2], before[0], 'the pinned row is moved, not built again');
+    assert.notEqual(after[0], before[1], 'b has a new key, so a new row');
+    assert.deepEqual(after.slice(3), before.slice(3), 'the rows after the move keep their nodes');
   });
 });

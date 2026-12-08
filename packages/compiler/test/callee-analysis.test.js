@@ -271,3 +271,21 @@ describe('an array Array.from builds is reactive where its elements may be', () 
     isWrapped(shadowed, "ROWS.join('')");
   });
 });
+
+// A fragment is JSX: a module whose only JSX is fragments gets the call
+// analysis too, so a list over a fixed array stays static on both targets.
+describe('a module with fragments and no element', () => {
+  it('reads its calls before the JSX is lowered, as one with elements does', () => {
+    const source = `
+      import { signal } from 'what-framework';
+      const items = signal([]);
+      const total = () => items().length;
+      export const View = () => <>{total()}{[1, 2].map((x) => <>{x}</>)}</>;
+    `;
+    for (const generate of ['dom', 'ssr']) {
+      const code = compileJSX(source, { production: true, pluginOptions: { generate } });
+      assert.ok(code.includes('() => total()'), code);
+      assert.ok(!code.includes('() => [1, 2].map'), code);
+    }
+  });
+});

@@ -37,6 +37,18 @@
       "import": "./src/server.js",
       "default": "./src/server.js"
     },
+    "./islands-lite": {
+      "types": "./islands-lite.d.ts",
+      "production": "./dist/islands-lite.min.js",
+      "import": "./src/islands-lite.js",
+      "default": "./src/islands-lite.js"
+    },
+    "./actions": {
+      "types": "./actions.d.ts",
+      "production": "./dist/actions.min.js",
+      "import": "./src/actions.js",
+      "default": "./src/actions.js"
+    },
     "./render": {
       "types": "./render.d.ts",
       "production": "./dist/render.min.js",
@@ -113,6 +125,8 @@
     "data.d.ts",
     "router.d.ts",
     "server.d.ts",
+    "islands-lite.d.ts",
+    "actions.d.ts",
     "ssr-runtime.d.ts",
     "testing.d.ts",
     "hot.d.ts",
@@ -143,7 +157,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/CelsianJs/what-framework"
+    "url": "https://github.com/CelsianJs/what-framework",
+    "directory": "packages/what"
   },
   "bugs": {
     "url": "https://github.com/CelsianJs/what-framework/issues"

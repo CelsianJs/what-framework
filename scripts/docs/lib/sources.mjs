@@ -27,11 +27,11 @@ export const GENERATED_FROM_CATALOGUE = [
 
 const SCAFFOLD_TEMPLATES = ['spa', 'fullstack', 'islands'];
 
-function walk(dir, accept, out = []) {
+function walk(dir, accept, out = [], skipDirs = new Set()) {
   for (const entry of readdirSync(dir)) {
-    if (entry === 'node_modules' || entry === 'dist' || entry.startsWith('.')) continue;
+    if (entry === 'node_modules' || entry === 'dist' || entry.startsWith('.') || skipDirs.has(entry)) continue;
     const full = join(dir, entry);
-    if (statSync(full).isDirectory()) walk(full, accept, out);
+    if (statSync(full).isDirectory()) walk(full, accept, out, skipDirs);
     else if (accept(entry)) out.push(full);
   }
   return out;
@@ -47,7 +47,9 @@ export function documentFiles(repo) {
     ...readdirSync(join(repo, 'docs')).filter((e) => e.endsWith('.md')).map((e) => `docs/${e}`),
     'docs-site/llms.txt',
     'docs-site/llms-full.txt',
-    ...walk(join(repo, 'docs-site'), (e) => e.endsWith('.html')).map(rel),
+    // Archived snapshots under docs-site/versions/ document prior minor releases
+    // (for example v0.14 before the 0.15 subpath moves) and are verified by check:docs-versions.
+    ...walk(join(repo, 'docs-site'), (e) => e.endsWith('.html'), [], new Set(['versions'])).map(rel),
   ];
   return [...new Set(files)].filter((f) => !GENERATED_FROM_CATALOGUE.includes(f)).sort();
 }

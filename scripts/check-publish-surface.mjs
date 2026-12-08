@@ -54,11 +54,21 @@ const nodeRange = JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'ut
 for (const path of trackedPackageJson) {
   const pkg = JSON.parse(readFileSync(resolve(repoRoot, path), 'utf8'));
   if (allowedPublicPackageJson.has(path)) {
+    const pkgRelDir = path.replace(/\/package\.json$/, '');
     if (pkg.private === true) {
       missingAllowed.push(`${path} is listed as public but has private=true`);
     }
     if (pkg.engines?.node !== nodeRange) {
       missingAllowed.push(`${path} declares engines.node ${JSON.stringify(pkg.engines?.node ?? null)}, not the repository's ${JSON.stringify(nodeRange)}`);
+    }
+    if (pkg.repository?.directory !== pkgRelDir) {
+      missingAllowed.push(`${path} declares repository.directory ${JSON.stringify(pkg.repository?.directory ?? null)}, expected ${JSON.stringify(pkgRelDir)}`);
+    }
+    if (!pkg.bugs?.url) {
+      missingAllowed.push(`${path} is missing bugs.url`);
+    }
+    if (!pkg.homepage) {
+      missingAllowed.push(`${path} is missing homepage`);
     }
     continue;
   }
@@ -114,6 +124,7 @@ const exportsFailures = [];
 let exportsCheckedSubpaths = 0;
 
 for (const path of allowedPublicPackageJson) {
+  const pkgDir = resolve(repoRoot, path.replace(/\/package\.json$/, ''));
   const pkg = JSON.parse(readFileSync(resolve(repoRoot, path), 'utf8'));
   const exportsMap = pkg.exports;
   if (!exportsMap) continue; // no exports field: legacy `main` resolution, nothing to check
@@ -125,6 +136,21 @@ for (const path of allowedPublicPackageJson) {
     try {
       requireFromRoot.resolve(spec);
     } catch (err) {
+      // Pre-build checkout: a subpath whose default ships compiled output under
+      // ./dist/ (such as what-devtools/panel compiled from src/DevPanel.jsx)
+      // cannot resolve before `npm run build` creates dist/. Verify the source
+      // exists and the package is in buildPackages; post-build runs resolve the
+      // built file directly.
+      const entry = typeof exportsMap === 'string' ? exportsMap : exportsMap[subpath];
+      const defaultTarget = typeof entry === 'string' ? entry : entry?.default;
+      const distMatch = typeof defaultTarget === 'string' ? /^\.\/dist\/(.+)\.js$/.exec(defaultTarget) : null;
+      const pkgShortName = path.split('/')[1];
+      const preBuildDistOk = err.code === 'MODULE_NOT_FOUND'
+        && distMatch !== null
+        && !existsSync(join(pkgDir, 'dist'))
+        && buildPackages.includes(pkgShortName)
+        && (existsSync(join(pkgDir, 'src', `${distMatch[1]}.jsx`)) || existsSync(join(pkgDir, 'src', `${distMatch[1]}.js`)));
+      if (preBuildDistOk) continue;
       exportsFailures.push(
         `${spec} (${path}) -> ${err.code || err.message}` +
           (err.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED'
@@ -203,12 +229,57 @@ console.log(
 }
 
 // ---------------------------------------------------------------------------
+// Published dependency floors stay at or above root security overrides
+//
+// Downstream consumers do not inherit the monorepo root's `overrides`, so a
+// security bump applied only in root `overrides` leaves published packages
+// resolving vulnerable ranges on npm. Enforce that every maintained public
+// package declares at least the minimum version pinned in root `overrides`.
+// ---------------------------------------------------------------------------
+
+{
+  const parseSemverFloor = (range) => {
+    const match = /^\s*(?:[\^~>=<]*)\s*(\d+)\.(\d+)\.(\d+)/.exec(String(range || ''));
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  };
+  const compareSemver = (a, b) => {
+    for (let i = 0; i < 3; i += 1) {
+      if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return 0;
+  };
+  const rootOverrides = JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'utf8')).overrides || {};
+  const floorDrifts = [];
+  for (const manifestPath of allowedPublicPackageJson) {
+    if (manifestPath === 'packages/mcp-server/package.json') continue; // frozen deprecated 0.12.4
+    const pkg = JSON.parse(readFileSync(resolve(repoRoot, manifestPath), 'utf8'));
+    for (const section of ['dependencies', 'optionalDependencies']) {
+      for (const [dep, range] of Object.entries(pkg[section] || {})) {
+        if (typeof rootOverrides[dep] !== 'string') continue;
+        const overrideFloor = parseSemverFloor(rootOverrides[dep]);
+        const declaredFloor = parseSemverFloor(range);
+        if (overrideFloor && declaredFloor && compareSemver(declaredFloor, overrideFloor) < 0) {
+          floorDrifts.push(`${manifestPath} ${section}.${dep} is "${range}", below root override "${rootOverrides[dep]}"`);
+        }
+      }
+    }
+  }
+  if (floorDrifts.length) {
+    console.error('\n[publish-surface] Published dependency ranges below root security overrides:');
+    for (const item of floorDrifts) console.error(`  - ${item}`);
+    process.exit(1);
+  }
+  console.log('[publish-surface] OK: maintained public package dependency floors match or exceed root security overrides.');
+}
+
+// ---------------------------------------------------------------------------
 // Dist-content allowlist
 //
 // scripts/build.js cleans dist/ on every run, so after a build the ONLY files
 // allowed in packages/<name>/dist are:
 //   - the tier output (+ .map) of each source module an export names
-//     (tierEntries: <path>.min.js for `production`, <path>.js for `module`)
+//     (tierEntries: <path>.min.js for `production`, <path>.js for `module`),
+//     and each `buildless` entry (dist/buildless/<name>.js)
 //   - the sibling modules those files import, followed transitively
 //   - *.d.ts type declarations
 // Anything else is a stale artifact from a previous build (an "orphan") and
@@ -242,7 +313,7 @@ for (const name of buildPackages) {
   const tiers = tierEntries(pkgDir);
   for (const [tier, extension] of [['production', '.min.js'], ['bundler', '.js']]) {
     for (const input of tiers[tier]) {
-      const output = input.replace(/^src\//, '').replace(/\.js$/, extension);
+      const output = input.replace(/^src\//, '').replace(/\.jsx?$/, extension);
       allowed.add(output);
       allowed.add(`${output}.map`);
       if (existsSync(join(distDir, output))) {
@@ -251,6 +322,11 @@ for (const name of buildPackages) {
         distMissing.push(`packages/${name}/dist/${output} (expected build output is missing)`);
       }
     }
+  }
+  for (const output of tiers.buildless) {
+    allowed.add(output);
+    if (existsSync(join(distDir, output))) entryFiles.push(output);
+    else distMissing.push(`packages/${name}/dist/${output} (expected build output is missing)`);
   }
 
   // Follow relative imports transitively from this build's entry files so the
@@ -424,6 +500,12 @@ try {
   writeFileSync(join(consumerDir, 'consumer.ts'), `
     import { Router, type RouteConfig } from 'what-router';
     import { renderToString, type IslandStore } from 'what-server';
+    import { registerLightIsland, mountLightIslands, onMount as onServerLightMount } from 'what-server/islands-lite';
+    import { mountLightIslands as mountFrameworkLightIslands, onLightMount } from 'what-framework/islands-lite';
+    registerLightIsland('canvas', () => (el) => { onServerLightMount(() => () => {}); onLightMount(() => () => {}); void el; }, { mode: 'visible' });
+    const disposeLite: () => void = mountLightIslands();
+    const disposeFwLite: () => void = mountFrameworkLightIslands();
+    void [disposeLite, disposeFwLite];
     // Node-only entry points live behind the package's \`node\` export condition.
     // Importing one here is the check that the condition's declarations are both
     // published AND reachable: export conditions resolve first-match, so a
@@ -495,12 +577,12 @@ try {
     void firstSignalName;
     void DevPanel;
 
-    const conn = connectDevToolsMCP({ port: 9229, token: 't' });
+    const conn = connectDevToolsMCP({ port: 9428, token: 't' });
     const live: boolean = conn.isConnected;
     conn.disconnect();
     void live;
 
-    const plugins = [whatDevToolsMCP({ port: 9229 })];
+    const plugins = [whatDevToolsMCP({ port: 9428 })];
     const pluginName: string = plugins[0].name;
     void pluginName;
     void DISCOVERY_PATH;

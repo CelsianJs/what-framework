@@ -26,7 +26,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/CelsianJs/what-framework"
+    "url": "https://github.com/CelsianJs/what-framework",
+    "directory": "packages/mcp-server"
   },
   "bugs": {
     "url": "https://github.com/CelsianJs/what-framework/issues"

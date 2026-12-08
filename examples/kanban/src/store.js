@@ -63,7 +63,7 @@ function flushNow(state) {
       activeBoardId: state.activeBoardId,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snap));
-  } catch {}
+  } catch { /* storage unavailable */ }
 }
 
 export const useKanban = createStore({
@@ -322,7 +322,7 @@ export const useKanban = createStore({
 // `beforeunload` on mobile Safari (which never fires the latter on iOS).
 if (typeof window !== 'undefined') {
   const onHide = () => {
-    try { useKanban().flush(); } catch {}
+    try { useKanban().flush(); } catch { /* ignore flush failure during unload */ }
   };
   window.addEventListener('pagehide', onHide);
   window.addEventListener('visibilitychange', () => {

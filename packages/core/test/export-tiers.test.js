@@ -2,7 +2,9 @@
 // condition (docs/ARCHITECTURE.md, "Development and production tiers"):
 // `production` the dist/*.min.js with development code removed, `module` the
 // bundler tier (dist/*.js, checks read process.env.NODE_ENV), and the source
-// for `development`, `node`, `import` and `default`. `development` and
+// for `development`, `node`, `import` and `default`. what-core's browser
+// entries also name `buildless` (dist/buildless/<name>.js), before
+// `production`; only what-server's clientPackages() asks for it. `development` and
 // `production` come first, so a tool that names either never reaches `module`
 // (Vite, webpack, Rollup with @rollup/plugin-node-resolve, Bun's development
 // build); esbuild and rolldown with their default conditions do reach it, and
@@ -29,7 +31,7 @@ import { JSDOM } from 'jsdom';
 import { packages as BUILT } from '../../../scripts/build.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
-const ORDER = ['types', 'development', 'production', 'node', 'module', 'import', 'default'];
+const ORDER = ['types', 'development', 'buildless', 'production', 'node', 'module', 'import', 'default'];
 const PACKAGES = ['core', 'router', 'server'];
 const DIST_BUILT = PACKAGES.every((name) => existsSync(join(repo, 'packages', name, 'dist', 'index.js')));
 
@@ -82,7 +84,11 @@ for (const name of PACKAGES) {
         const { branch, flat } = tiers(entry);
         const keys = Object.keys(flat);
         assert.deepEqual(keys, ORDER.filter((key) => key in flat && !(branch && key === 'node')), `${subpath}: condition order`);
-        assert.deepEqual(keys.filter((key) => key !== 'types'), ORDER.filter((key) => key !== 'types' && !(branch && key === 'node')), `${subpath}: every tier named`);
+        assert.deepEqual(keys.filter((key) => key !== 'types' && key !== 'buildless'), ORDER.filter((key) => key !== 'types' && key !== 'buildless' && !(branch && key === 'node')), `${subpath}: every tier named`);
+        if ('buildless' in flat) {
+          assert.equal(name, 'core', `${subpath}: only what-core has a buildless tier`);
+          assert.match(flat.buildless, /^\.\/dist\/buildless\/[^/]+\.js$/, `${subpath}: buildless`);
+        }
         assert.equal(flat.development, flat.import, `${subpath}: development is the source`);
         if (!branch) assert.equal(flat.node, flat.import, `${subpath}: node is the source`);
         assert.equal(flat.default, flat.import, `${subpath}: default is the source`);
@@ -96,7 +102,7 @@ for (const name of PACKAGES) {
       const published = pkg.files.map(globPattern);
       for (const [subpath, entry] of Object.entries(pkg.exports)) {
         const { branch, flat } = tiers(entry);
-        for (const target of [flat.production, flat.module, ...(branch ? [branch.production] : [])]) {
+        for (const target of [flat.production, flat.module, ...(flat.buildless ? [flat.buildless] : []), ...(branch ? [branch.production] : [])]) {
           assert.ok(published.some((pattern) => pattern.test(target.slice(2))), `${subpath}: ${target} is not in files`);
         }
       }
@@ -109,6 +115,7 @@ for (const name of PACKAGES) {
         const file = (target) => join(repo, 'packages', name, target);
         assert.equal(await resolveWith(specifier, { platform: 'browser' }), file(flat.module), `${specifier}: esbuild's defaults`);
         assert.equal(await resolveWith(specifier, { platform: 'browser', conditions: ['production'] }), file(flat.production), `${specifier}: production`);
+        if (flat.buildless) assert.equal(await resolveWith(specifier, { platform: 'browser', conditions: ['buildless', 'production'] }), file(flat.buildless), `${specifier}: buildless`);
         assert.equal(await resolveWith(specifier, { platform: 'browser', conditions: ['development'] }), file(flat.development), `${specifier}: development`);
         assert.equal(await resolveWith(specifier, { platform: 'node' }), file(branch ? branch.import : flat.node), `${specifier}: a server bundle`);
         assert.equal(import.meta.resolve(specifier), `file://${file(branch ? branch.import : flat.import)}`, `${specifier}: Node`);

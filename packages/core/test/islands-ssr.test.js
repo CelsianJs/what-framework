@@ -131,7 +131,8 @@ describe('islands hydrate on the client', () => {
     await tick();
 
     const el = app().querySelector('[data-island]');
-    assert.ok(el.hasAttribute('data-island-hydrated'));
+    assert.equal(el.getAttribute('data-island'), 'Counter', 'data-island remains intact on compiler-emitted islands');
+    assert.equal(el.getAttribute('data-island-hydrated'), 'true');
     assert.equal(el.hasAttribute('data-hydrate'), false, 'the pending marker is cleared');
     assert.deepEqual(announced, { name: 'Counter', mode: 'load' });
   });

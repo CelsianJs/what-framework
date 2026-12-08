@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tutorial: Building the Board · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.14.0</span></a>
+      <div class="nav-links">
+        <a href="../learn/">Learn</a>
+        <a href="../reference/">Reference</a>
+        <a href="./" class="active">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Tutorial</div>
+        <ul class="sidebar-links">
+          <li><a href="./">Overview</a></li>
+          <li><a href="./setup.html">Setup</a></li>
+          <li><a href="./the-board.html" class="active">Building the Board</a></li>
+          <li><a href="./state.html">Adding State</a></li>
+          <li><a href="./taking-turns.html">Taking Turns</a></li>
+          <li><a href="./winner.html">Declaring a Winner</a></li>
+          <li><a href="./time-travel.html">Adding Time Travel</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>Building the Board</h1>
+          <p class="subtitle">Create the 3x3 grid of squares that makes up our tic-tac-toe board.</p>
+
+          <h2 id="square-component">The Square Component</h2>
+          <p>Let's start by creating a single square. A square is a button that will display either nothing, "X", or "O".</p>
+
+          <div class="code-header">src/main.jsx</div>
+<pre><code><span class="keyword">import</span> <span class="string">'./styles.css'</span>;
+<span class="keyword">import</span> { mount } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">function</span> <span class="function">Square</span>({ value, onClick }) {
+  <span class="keyword">return</span> (
+    &lt;button className=<span class="string">"square"</span> onClick={onClick}&gt;
+      {value}
+    &lt;/button&gt;
+  );
+}
+
+<span class="keyword">function</span> <span class="function">Game</span>() {
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"game"</span>&gt;
+      &lt;h1&gt;Tic-Tac-Toe&lt;/h1&gt;
+      &lt;Square value=<span class="string">"X"</span> onClick={() =&gt; console.log(<span class="string">'clicked'</span>)} /&gt;
+    &lt;/div&gt;
+  );
+}
+
+mount(&lt;<span class="function">Game</span> /&gt;, <span class="string">'#app'</span>);</code></pre>
+
+          <p>Click the square and check your browser console. You should see "clicked" logged.</p>
+
+          <h2 id="understanding-square">Understanding the Square</h2>
+          <p>Let's break down what we wrote:</p>
+
+<pre><code><span class="keyword">function</span> <span class="function">Square</span>({ value, onClick }) {</code></pre>
+
+          <p>This is a component that receives two props:</p>
+          <ul>
+            <li><code>value</code>: What to display in the square (null, "X", or "O")</li>
+            <li><code>onClick</code>: A function to call when the square is clicked</li>
+          </ul>
+
+          <p>The component returns a button with these props wired up.</p>
+
+          <h2 id="board-component">The Board Component</h2>
+          <p>Now let's create the full board with 9 squares:</p>
+
+          <div class="code-header">src/main.jsx</div>
+<pre><code><span class="keyword">import</span> <span class="string">'./styles.css'</span>;
+<span class="keyword">import</span> { mount } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">function</span> <span class="function">Square</span>({ value, onClick }) {
+  <span class="keyword">return</span> (
+    &lt;button className=<span class="string">"square"</span> onClick={onClick}&gt;
+      {value}
+    &lt;/button&gt;
+  );
+}
+
+<span class="keyword">function</span> <span class="function">Board</span>() {
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"board"</span>&gt;
+      &lt;Square value={<span class="keyword">null</span>} onClick={() =&gt; {}} /&gt;
+      &lt;Square value={<span class="keyword">null</span>} onClick={() =&gt; {}} /&gt;
+      &lt;Square value={<span class="keyword">null</span>} onClick={() =&gt; {}} /&gt;
+      &lt;Square value={<span class="keyword">null</span>} onClick={() =&gt; {}} /&gt;
+      &lt;Square value={<span class="keyword">null</span>} onClick={() =&gt; {}} /&gt;
+      &lt;Square value={<span class="keyword">null</span>} onClick={() =&gt; {}} /&gt;
+      &lt;Square value={<span class="keyword">null</span>} onClick={() =&gt; {}} /&gt;
+      &lt;Square value={<span class="keyword">null</span>} onClick={() =&gt; {}} /&gt;
+      &lt;Square value={<span class="keyword">null</span>} onClick={() =&gt; {}} /&gt;
+    &lt;/div&gt;
+  );
+}
+
+<span class="keyword">function</span> <span class="function">Game</span>() {
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"game"</span>&gt;
+      &lt;h1&gt;Tic-Tac-Toe&lt;/h1&gt;
+      &lt;Board /&gt;
+    &lt;/div&gt;
+  );
+}
+
+mount(&lt;<span class="function">Game</span> /&gt;, <span class="string">'#app'</span>);</code></pre>
+
+          <p>You should now see a 3x3 grid of empty squares. The CSS we added earlier handles the grid layout.</p>
+
+          <h2 id="render-with-loop">Rendering with a Loop</h2>
+          <p>Writing 9 Square components is repetitive. Let's use a loop instead:</p>
+
+          <div class="code-header">src/main.jsx</div>
+<pre><code><span class="keyword">function</span> <span class="function">Board</span>() {
+  <span class="keyword">const</span> squares = Array(<span class="number">9</span>).fill(<span class="keyword">null</span>);
+
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"board"</span>&gt;
+      {squares.map((value, i) =&gt; (
+        &lt;Square
+          key={i}
+          value={value}
+          onClick={() =&gt; console.log(<span class="string">`Square ${i} clicked`</span>)}
+        /&gt;
+      ))}
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+          <p>Now clicking any square logs its index (0-8). This will be important when we track moves.</p>
+
+          <div class="callout callout-info">
+            <p class="callout-title">Why <code>key={i}</code>?</p>
+            <p>When you render a list with <code>.map()</code>, give each item a <code>key</code> so What can match items up across updates. An index like <code>i</code> is the item's <em>position</em>, not its identity, so the compiler cannot use it for keyed reconciliation: it falls back to positional reconciliation and prints a note in your terminal saying so. That is the right answer for a fixed board of 9 squares that never reorders. For a list that can reorder, key on something stable that belongs to the item itself, like <code>key={item.id}</code>.</p>
+          </div>
+
+          <h2 id="checkpoint">Checkpoint</h2>
+          <p>Your code should look like this:</p>
+
+          <div class="code-header">src/main.jsx (complete)</div>
+<pre><code><span class="keyword">import</span> <span class="string">'./styles.css'</span>;
+<span class="keyword">import</span> { mount } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">function</span> <span class="function">Square</span>({ value, onClick }) {
+  <span class="keyword">return</span> (
+    &lt;button className=<span class="string">"square"</span> onClick={onClick}&gt;
+      {value}
+    &lt;/button&gt;
+  );
+}
+
+<span class="keyword">function</span> <span class="function">Board</span>() {
+  <span class="keyword">const</span> squares = Array(<span class="number">9</span>).fill(<span class="keyword">null</span>);
+
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"board"</span>&gt;
+      {squares.map((value, i) =&gt; (
+        &lt;Square
+          key={i}
+          value={value}
+          onClick={() =&gt; console.log(<span class="string">`Square ${i} clicked`</span>)}
+        /&gt;
+      ))}
+    &lt;/div&gt;
+  );
+}
+
+<span class="keyword">function</span> <span class="function">Game</span>() {
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"game"</span>&gt;
+      &lt;h1&gt;Tic-Tac-Toe&lt;/h1&gt;
+      &lt;Board /&gt;
+    &lt;/div&gt;
+  );
+}
+
+mount(&lt;<span class="function">Game</span> /&gt;, <span class="string">'#app'</span>);</code></pre>
+
+          <p>You have a board with 9 clickable squares. Next, we'll add state to track the game!</p>
+
+          <div class="page-nav">
+            <a href="./setup.html">
+              <span class="label">Previous</span>
+              <span class="title">Setup</span>
+            </a>
+            <a href="./state.html" class="next">
+              <span class="label">Next</span>
+              <span class="title">Adding State</span>
+            </a>
+          </div>
+        </div>
+
+        <aside class="toc">
+          <div class="toc-title">On This Page</div>
+          <ul class="toc-links">
+            <li><a href="#square-component">The Square Component</a></li>
+            <li><a href="#understanding-square">Understanding the Square</a></li>
+            <li><a href="#board-component">The Board Component</a></li>
+            <li><a href="#render-with-loop">Rendering with a Loop</a></li>
+            <li><a href="#checkpoint">Checkpoint</a></li>
+          </ul>
+        </aside>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

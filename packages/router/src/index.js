@@ -47,6 +47,7 @@ export function isSafeUrl(url) {
   if (typeof url !== 'string') return false;
   const trimmed = url.trim();
   // Check for dangerous protocols (case-insensitive, ignoring whitespace/control chars)
+  // eslint-disable-next-line no-control-regex -- strips ASCII control chars to block scheme bypasses
   const normalized = trimmed.replace(/[\s\x00-\x1f]/g, '').toLowerCase();
   if (normalized.startsWith('javascript:')) return false;
   if (normalized.startsWith('data:')) return false;
@@ -1428,7 +1429,7 @@ export function Router({ routes, fallback, globalLayout, url = null }) {
   // propagates to the app's ErrorBoundary unchanged.
   const content = () => {
     /** @type {any} */
-    let sig = null;
+    let sig;
     try {
       return renderMatch();
     } catch (e) {

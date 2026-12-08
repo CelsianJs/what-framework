@@ -11,7 +11,7 @@
 //           gate lets a shipped feature be invisible to every TypeScript user,
 //           which is how a capability gets built and then never adopted.
 
-import { readFileSync, existsSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tscDiagnose } from './lib/tsc-diagnose.mjs';
@@ -117,11 +117,12 @@ export function packageTypeNames(pkgDir) {
 
 function entriesFor(pkgDir, pkg) {
   const pairs = [];
-  const add = (types, runtime) => {
+  const add = (types, runtime, requireRuntime = false) => {
     if (!types || !runtime) return;
     const t = join(pkgDir, types);
     const r = join(pkgDir, runtime);
-    if (!existsSync(t) || !existsSync(r)) return;
+    if (!existsSync(t)) return;
+    if (!existsSync(r) && !requireRuntime) return;
     if (pairs.some((p) => p.types === t)) return;
     pairs.push({ types: t, runtime: r });
   };
@@ -130,7 +131,7 @@ function entriesFor(pkgDir, pkg) {
   if (exp && typeof exp === 'object') {
     for (const cond of Object.values(exp)) {
       if (!cond || typeof cond !== 'object') continue;
-      add(cond.types, cond.import || cond.default);
+      add(cond.types, cond.import || cond.default, true);
     }
   }
   add(pkg.types || pkg.typings, pkg.main || pkg.module);
@@ -144,21 +145,6 @@ function entriesFor(pkgDir, pkg) {
   }
   return pairs;
 }
-
-// `what-devtools/panel` is authored in JSX, and Node cannot import a `.jsx`
-// file. Reporting it unimportable would be right but useless: the entry is
-// published, its declarations are published, and nothing would ever check one
-// against the other. Compile it the way the framework does and import that.
-//
-// The compiled file is written NEXT TO its source rather than in a temp dir, so
-// every specifier inside it — relative (`./index.js`) and bare (`what-core`,
-// resolved through the workspace link) — resolves exactly as it does for the
-// original. A temp dir breaks both.
-const jsxTemps = new Set();
-let jsxModuleId = 0;
-process.on('exit', () => {
-  for (const file of jsxTemps) { try { rmSync(file, { force: true }); } catch {} }
-});
 
 // A runtime entry that starts with `#!` is a program (a package's bin):
 // importing what-devtools-mcp or what-mcp starts an MCP server on stdio. Its
@@ -189,37 +175,27 @@ async function programExports(runtime) {
 }
 
 async function importRuntime(runtime) {
-  if (readFileSync(runtime, 'utf8').startsWith('#!')) return programExports(runtime);
-  if (!runtime.endsWith('.jsx')) return import(pathToFileURL(runtime).href);
-
-  const [{ transformSync }, { default: babelPlugin }] = await Promise.all([
-    import('@babel/core'),
-    import('../packages/compiler/src/babel-plugin.js'),
-  ]);
-  const code = transformSync(readFileSync(runtime, 'utf8'), {
-    filename: runtime,
-    plugins: [[babelPlugin, { production: false }]],
-    parserOpts: { plugins: ['jsx'] },
-    configFile: false,
-    babelrc: false,
-  }).code;
-
-  const file = join(dirname(runtime), `.type-parity-${jsxModuleId++}.mjs`);
-  jsxTemps.add(file);
-  writeFileSync(file, code);
-
-  // Compiled output calls `_$template()` at module scope, which needs a
-  // document. Install one only for this import and take it back down after, so
-  // the rest of the run stays in a bare Node process.
-  const { installDOM } = await import('../test-utils/dom.js');
-  const { cleanup } = installDOM();
-  try {
-    return await import(pathToFileURL(file).href);
-  } finally {
-    cleanup();
-    rmSync(file, { force: true });
-    jsxTemps.delete(file);
+  if (!existsSync(runtime)) {
+    throw new Error(`file does not exist (run \`npm run build\` first)`);
   }
+  const source = readFileSync(runtime, 'utf8');
+  if (source.startsWith('#!')) return programExports(runtime);
+
+  // Compiled JSX entries (such as what-devtools/panel) call `_$template()` at
+  // module scope, which requires a document. Install jsdom only for that
+  // import and tear it back down immediately so the checker stays read-only
+  // and runs in a bare Node process for every other entry.
+  if (source.includes('_$template(')) {
+    const { installDOM } = await import('../test-utils/dom.js');
+    const { cleanup } = installDOM();
+    try {
+      return await import(pathToFileURL(runtime).href);
+    } finally {
+      cleanup();
+    }
+  }
+
+  return import(pathToFileURL(runtime).href);
 }
 
 // A runtime entry that only re-exports another package (`export * from 'x'`)

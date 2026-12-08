@@ -14,8 +14,9 @@ what-fw/
 │   ├── router/         # what-router — client-side + file-based routing
 │   ├── server/         # what-server — SSR, islands, static generation, server actions
 │   ├── cache/          # what-isr — origin-first ISR cache engine
-│   ├── compiler/       # what-compiler — JSX transform (Babel + Vite plugin)
-│   ├── what-text/      # what-text — optional text engine (@chenglou/pretext)
+│   ├── compiler/       # what-compiler: JSX transform (native Rust/OXC loader + Babel fallback + Vite plugin)
+│   ├── compiler-native/# what-compiler-native (private): optional Rust/OXC JSX/TSX compiler addon
+│   ├── what-text/      # what-text: optional text engine (@chenglou/pretext)
 │   ├── create-what/    # create-what — scaffolder (npm create what@latest)
 │   ├── cli/            # what-framework-cli — dev server, build, start
 │   ├── react-compat/   # what-react — React compatibility layer
@@ -45,12 +46,22 @@ Avoid alias/package drift in docs and examples.
 ## Common commands
 
 ```bash
-npm test
-npm run build
+npm test                 # builds dist/ first (pretest), then runs every test
+npm run build            # builds all package dist tiers (core, router, server, react-compat, devtools/panel, ...)
+npm run lint             # eslint . --max-warnings=0
+npm run typecheck        # strict declaration checks
+npm run check:cycles     # enforces zero intra-package circular imports
+npm run check:size       # verifies production bundle budgets and zero dev-branch leakage
+npm run check:secrets    # static credential scan over tracked files
+npm run hygiene:types    # verifies .d.ts exports match runtime exports
+npm run hygiene:publish  # verifies package exports and dist surfaces
+npm run check:docs-versions # verifies docs-site version manifest, build, links, canonical/noindex, search, and llms feeds
+npm run docs:snapshot    # updates docs-site/versions.json and freezes minor snapshots on release bumps
 npm run bench
 npm run bench:dx
 npm run bench:gate
-npm run smoke:scaffold   # scaffold both templates from local tarballs and verify hydration
+npm run smoke:scaffold   # scaffold templates from local tarballs and verify hydration
+npm run smoke:fresh-install   # install the packed packages by version range, no lockfile, with the running npm
 ```
 
 Notes:

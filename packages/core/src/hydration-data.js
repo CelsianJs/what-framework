@@ -39,10 +39,10 @@
 // Every read first merges the elements it has not seen yet, so data that
 // arrives with a late boundary is found by the same lookups.
 
-import { isHydrating, _resumeBoundary, _rowKeyDigest, _rowKeySalt, _installRowEntry } from './render.js';
-import { getCurrentComponent } from './dom.js';
+import { _installRowEntry } from './hydration-hooks.js';
+import { _rowKeyDigest, _rowKeySalt } from './row-key-digests.js';
 import { _currentComponent, _installSeedOps, _installStoreSeedOps, _serverStoreKey, __DEV__ } from './reactive.js';
-import { getServerContext, isServerRender } from './server-context.js';
+import { getServerContext, isServerRender } from './server-state.js';
 import { report } from './diagnostics.js';
 
 /** @type {any} */
@@ -200,7 +200,7 @@ export function _assignOwnerPath(frame, parent, root, site) {
 
 /** The owner path of the component frame running now, or undefined outside one. */
 export function _currentOwnerPath() {
-  const frame = getCurrentComponent();
+  const frame = _currentComponent();
   return frame ? frame._ownerPath : undefined;
 }
 
@@ -668,9 +668,13 @@ export function _adoptOwnedValue(frame) {
 /** @type {typeof seedFor | null} */
 let seeder = null;
 
+/** @type {() => boolean} */
+let isHydrating = () => false;
+
 /** @internal A hydration is starting: async values take part in the channel. */
-export function _installSeeding() {
+export function _installSeeding(checkHydrating) {
   seeder = seedFor;
+  if (checkHydrating !== undefined) isHydrating = checkHydrating;
 }
 
 /** @internal A server render is starting: async values take part in the channel, through its resource store. */
@@ -708,7 +712,7 @@ function seedFor(key, track) {
     return {
       store: keyed ? ctx.resources : ctx.owned,
       key: keyed ? key : _nextOwnerKey(frame, ctx),
-      owner: keyed ? undefined : (frame && frame.Component && frame.Component.name) || '',
+      owner: keyed ? undefined : frame?.Component?.name || '',
     };
   }
   if (keyed || !isHydrating()) return null;
@@ -731,8 +735,8 @@ export function _caughtError(frame) {
 
 /** @internal A server error record as the Error the client exposes. */
 export function _errorFromRecord(record) {
-  const error = new Error(record && record.message ? record.message : 'Server error');
-  if (record && record.code) /** @type {any} */ (error).code = record.code;
+  const error = new Error(record?.message || 'Server error');
+  if (record?.code) /** @type {any} */ (error).code = record.code;
   return error;
 }
 
@@ -857,7 +861,7 @@ export function applyStreamedBoundaries() {
       if (!end) continue;
       swapBoundary(placeholder, content, end);
       if (data.head && Object.hasOwn(data.head, id)) applyLateHead(data.head[id]);
-      _resumeBoundary(id);
+      /** @type {any} */ (globalThis)._$W?.h?.(id);
       count++;
       progress = true;
     }
@@ -871,7 +875,7 @@ export function applyStreamedBoundaries() {
     if (open !== null && open.nodeType === 8 && /** @type {Comment} */ (open).data === 'b') /** @type {Comment} */ (open).data = 'b!';
     end.remove();
     placeholder.remove();
-    _resumeBoundary(id);
+    /** @type {any} */ (globalThis)._$W?.h?.(id);
   }
   return count;
 }

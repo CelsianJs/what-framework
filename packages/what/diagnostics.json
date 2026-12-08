@@ -1013,6 +1013,19 @@
       "example": "// Good - a namespaced key and a small value:\nconst theme = useLocalStorage('myapp:theme', 'light');"
     },
     {
+      "code": "ERR_STORE_WRITE_NOT_STATE",
+      "severity": "warning",
+      "detects": [
+        "reported"
+      ],
+      "raisedBy": [
+        "what-core"
+      ],
+      "trigger": "A createStore action assigned \"{{key}}\", which is not a state field of the store, so the value was dropped.",
+      "fix": "In an action, assigning `this.key` writes a state field: a key the store definition gives a plain initial value. Any other key is dropped (a misspelling such as this.cuont = 1 changes nothing). Check the spelling, or give the field an initial value in createStore(). A derived() value follows the state it reads, so write that state instead; an action cannot be replaced.",
+      "example": "import { createStore } from 'what-framework';\n\n// Bad - \"cuont\" is not a field of the store, so the count never changes:\nconst useCounter = createStore({ count: 0, increment() { this.cuont = this.count + 1; } });\nuseCounter().increment();\n\n// Good:\nconst useCounter = createStore({ count: 0, increment() { this.count = this.count + 1; } });\nuseCounter().increment();"
+    },
+    {
       "code": "ERR_SUSPEND_IN_TRANSITION",
       "severity": "warning",
       "detects": [

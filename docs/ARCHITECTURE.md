@@ -54,7 +54,7 @@ Your component function executes a single time and returns real DOM nodes. Every
 |                                                      |
 |  +--------------------------------------------------+ |
 |  |           MCP DevTools Bridge                    | |
-|  |  25 tools: signals, effects, components, DOM,    | |
+|  |  26 tools: signals, effects, components, DOM,    | |
 |  |  cache, errors, dependency graph, diagnostics    | |
 |  +--------------------------------------------------+ |
 |                                                      |
@@ -68,9 +68,12 @@ Your component function executes a single time and returns real DOM nodes. Every
 ### How JSX Becomes DOM
 
 ```
-JSX source code
+JSX / TSX source code
       |
-  Babel compiler (babel-plugin.js)
+  Native Rust/OXC compiler (packages/compiler-native, automatic)
+      |  (transparent fallback on unsupported syntax, missing binary,
+      |   WHAT_COMPILER_JS=1, or native: false)
+  Babel compiler (packages/compiler/src/babel-plugin.js, lazy-loaded)
       |
       +--- Static HTML -> template() calls (module-level constants)
       |         |
@@ -84,6 +87,8 @@ JSX source code
                 |
            Each reactive prop gets its own micro-effect
 ```
+
+The Vite plugin (`what-compiler/vite`) and compile pool try the optional native Rust/OXC backend (`packages/compiler-native`, built with OXC, NAPI-RS, and Rayon) first for DOM, hydratable DOM, and compiled SSR lowering with V3 source maps. `@babel/core` is loaded lazily only when a module hits a fallback or when the caller opts out via `WHAT_COMPILER_JS=1` or `what({ native: false })`. On the 1,121-file mixed corpus, the native backend achieves a 100% native hit rate with zero `@babel/core` load, ~71x single-thread throughput (44.3 ms cold / 39.1 ms warm), ~186x batch throughput (16.7 ms cold / 14.9 ms warm), and ~75-79% RSS reduction while keeping zero-byte-diff production bundle parity with Babel.
 
 ### Compiler Output Example
 
@@ -294,10 +299,11 @@ An owner can carry handlers. `_onError` receives errors: an error thrown by an e
 
 ### Development and production tiers
 
-`__DEV__` is the only switch. Each export of what-core, what-router and what-server names three files for it, by condition:
+`__DEV__` is the only switch. Each export of `what-core`, `what-router`, `what-server`, `what-react` (all 14 subpaths), and `what-devtools` (including precompiled `what-devtools/panel`) names built tiers by export condition:
 
 - `production`: `dist/*.min.js`, where it is the literal `false`, so devtools hooks, dev warnings and the devtools pre-install buffer are removed from the bundle. what-compiler/vite, webpack 5, Rollup's node-resolve (its default with `NODE_ENV` unset or `production`) and `node --conditions=production` select it; any non-development `vite build` through `what-compiler/vite` also folds it in the source.
 - `module`: `dist/*.js`, where each use reads `(process.env.NODE_ENV !== "production")` in place. A bundler that names neither `development` nor `production` selects it: esbuild and rolldown with their default conditions, `bun build --production`. Each defines `process.env.NODE_ENV` itself: `"production"` when it minifies (Bun: with `--production`), `"development"` otherwise. So an unminified esbuild or rolldown build with no `NODE_ENV` of its own is a development build, diagnostics included, and a production build must minify or define `process.env.NODE_ENV` as `"production"`. Node, Vite, webpack, Rollup with node-resolve and the buildless template's import map never select `module`.
+- `buildless` (what-core only): `dist/buildless/`, the production tier for a page with an import map and no bundler. Every export re-exports from one minified `core.js`, so the page fetches its entries plus `core.js` instead of one file per module, and never loads this tier and the per-module one together. Only what-server's `clientPackages({ production: true })` asks for it; Node and bundlers skip it.
 - `development`, `node`, `import`, `default`: `src/`, for dev servers, Node, server bundles and tests. `node` comes before `module`, so a server bundle (esbuild for Node, `bun build --target=bun`) resolves the source exactly as Node does.
 
 The source reads the flag through what-core's `#env` import (package.json `imports`), which follows the same conditions:
@@ -307,7 +313,7 @@ The source reads the flag through what-core's `#env` import (package.json `impor
 
 A buildless page that maps the framework's source through an import map maps `#env` in what-core's scope (create-what's full-stack template does). A tool that resolves `node` for a bundle served to a browser (esbuild `--platform=node`) gets `src/` with the runtime flag, which a browser answers with production; give such a build `--conditions=development` or `--conditions=production`.
 
-Every dist file is one source module's output and imports its siblings, in both tiers (`scripts/build.js`): two exports that reach a module share its state (what-server's action registry, what-core's component stack and tracking context), and an app bundled from dist/ tree-shakes as it does from src/. A process can still load two tiers, or a tier and the source: a component bundled for the browser that the production server renders. The state that is the process's is kept once for every tier, under `Symbol.for` keys on `globalThis`: the render context (so that component's `getResponse()` and loader data are the render's), the async context provider and the server-process mark, the server action registry, the devtools hooks, and the page's streamed-boundary hook, which resumes the boundaries of each tier. The signal graph and the caches stay a tier's own: a signal of one tier read in an effect of another is not tracked, so an app's client code comes from one tier. `scripts/check-size.mjs` fails if a production bundle contains development-only code, including a counter built with esbuild's defaults (`--bundle --minify`, nothing else).
+Every dist file is one source module's output and imports its siblings, in both tiers (`scripts/build.js`): two exports that reach a module share its state (what-server's action registry, what-core's component stack and tracking context), and an app bundled from dist/ tree-shakes as it does from src/. A process can still load two tiers, or a tier and the source: a component bundled for the browser that the production server renders. The state that is the process's is kept once for every tier, under `Symbol.for` keys on `globalThis`: the render context (so that component's `getResponse()` and loader data are the render's), the async context provider and the server-process mark, the server action registry, the devtools hooks, and the page's streamed-boundary hook, which resumes the boundaries of each tier. The signal graph and the caches stay a tier's own: a signal of one tier read in an effect of another is not tracked, so an app's client code comes from one tier. `scripts/check-size.mjs` fails if a production bundle contains development-only code (including `what-react` dev-branch sentinels across `packages/react-compat/dist/*.min.js` and a counter built with esbuild's defaults, `--bundle --minify`, nothing else). Every maintained package also enforces zero intra-package circular imports via `npm run check:cycles`.
 
 ### Component Lifecycle
 
@@ -358,6 +364,13 @@ The `<App />` above can come from any JSX toolchain: `h()` by hand, the
 automatic JSX runtime (`jsxImportSource: "what-framework"`), or
 **what-compiler's server target**, which the Vite plugin uses for every module it
 transforms for the server.
+
+`renderDocument()` and `renderDocumentStream()` accept `DocumentOptions` to
+configure the HTML shell cleanly:
+
+- `viewport?: string | false` sets `<meta name="viewport">` (default `'width=device-width, initial-scale=1'`), or omits it with `false`. When `<Head>` or `options.head` already supplies a `<meta name="viewport">` tag, the default tag is automatically suppressed to avoid duplicates (and `generateStaticPage()` applies the same check for `page.meta.viewport`).
+- `htmlAttrs` and `bodyAttrs` (`Record<string, string | boolean | null | undefined>`) add validated, HTML-escaped attributes to `<html>` and `<body>` (rejecting event handlers, refused attributes, and unsafe names), merging cleanly with `lang` and `bodyClass` without duplicate attributes.
+- `exportStatic()` accepts `documentOptions` as either a static object or a sync/async function `(ctx) => DocumentOptions` receiving `{ path, route, params, pageModule }`, merges route-level and page-level `documentOptions`, and passes `path` and `route` on `reqCtx` to custom `render` hooks.
 
 #### Compiled server output (`generate: "ssr"`)
 
@@ -791,7 +804,28 @@ vnode (`icon={<Icon />}`) is recorded by its path in `data-island-vnodes`, and
 the client revives exactly those paths into vnodes with `h()`; anything else
 shaped like a vnode stays data, so props from an API cannot become markup.
 
-Six hydration modes control when each island activates:
+`<Island>` renders a host element (default `<div>`) and supports custom host
+tags via `as` (strictly validated against safe lowercase HTML tag names,
+rejecting non-container/dangerous tags such as `script`, `style`, `iframe`,
+`object`, `embed`, `link`, `meta`, `base`, `title`, and `textarea`), plus
+`class` / `className` and `style` (string or style object). After hydration
+completes, `data-island="<name>"` remains on the host element so `[data-island]`
+CSS selectors stay stable without layout reflows, while `data-island-hydrated="true"`
+marks completion and transient payload attributes are stripped. `hydrateIslands()`
+is idempotent and skips already-scheduled, hydrated, and `[data-island-hydrated]`
+elements.
+
+For static or content sites that need lightweight DOM/canvas interactivity without
+the full hydration runtime, `what-framework/islands-lite` (re-exporting
+`what-server/islands-lite`) provides `registerLightIsland()`,
+`mountLightIslands()` (returning a `dispose()` cleanup), and `onLightMount()`
+(`onMount()` on `what-server/islands-lite`) with zero dependency on `what-core`
+or `hydrate()` (~1.8 KB gzipped vs ~27 KB gzipped for full `what-server/islands`,
+93% smaller). Mark light hosts with `<Island clientOnly>`, `<Island lite>`, or
+`<Island mode="light">` (`data-island-lite="true"`); `hydrateIslands()` skips
+them so both runtimes coexist on the same page.
+
+Six trigger modes control when each island activates (plus `mode="light"` to mark a client-only light island):
 
 | Mode | Triggers when |
 |------|---------------|
@@ -809,7 +843,7 @@ The `what-devtools-mcp` package provides a WebSocket bridge between a running Wh
 ```
 +------------------+      WebSocket       +------------------+      stdio/MCP      +------------------+
 |  Browser App     | <------------------> |  Bridge Server   | <------------------> |  AI Agent        |
-|  (client.js)     |      port 9229       |  (Node.js)       |                     |  (Claude, etc.)  |
+|  (client.js)     |      port 9428       |  (Node.js)       |                     |  (Claude, etc.)  |
 +------------------+                      +------------------+                      +------------------+
 ```
 
@@ -817,7 +851,7 @@ The bridge:
 1. Receives state snapshots (signals, effects, components) from the browser client
 2. Stamps every event with a sequence number and keeps a bounded log, the page's coded diagnostics and an error log
 3. Forwards commands from the agent to the browser (eval, navigate, set-signal, etc.)
-4. Exposes 25 MCP tools for agents to query and manipulate app state
+4. Exposes 26 MCP tools for agents to query and manipulate app state
 
 See `/docs/MCP-DEVTOOLS.md` for the complete tool reference.
 
@@ -845,12 +879,13 @@ packages/
 |       +-- head.js         Document head management
 |       +-- helpers.js      Utilities (cls, style, useMediaQuery, …: what-framework/dom; transitionClass: /motion; Portal)
 |       +-- index.js        Public API re-exports
-+-- compiler/           Babel plugin: JSX -> client templates + bindings, or server string templates
++-- compiler/           JSX compiler (Vite plugin + Babel fallback + native loader)
++-- compiler-native/    Optional Rust/OXC native JSX/TSX compiler addon (NAPI-RS + Rayon)
 +-- router/             Client-side routing (Router, Link, navigate, guards)
-+-- server/             SSR, SSG, islands hydration, server actions
-+-- react-compat/       React compatibility layer (see REACT-COMPAT.md for the tested matrix)
-+-- devtools/           In-page instrumentation (__WHAT_DEVTOOLS__) and the DevPanel component
-+-- devtools-mcp/       MCP-based AI debugging bridge (25 tools)
++-- server/             SSR, SSG, islands hydration, islands-lite, server actions
++-- react-compat/       React compatibility layer with built production/module dist tiers (see REACT-COMPAT.md)
++-- devtools/           In-page instrumentation (__WHAT_DEVTOOLS__) and precompiled DevPanel (what-devtools/panel)
++-- devtools-mcp/       MCP-based AI debugging bridge (26 tools)
 +-- eslint-plugin/      Lint rules for What Framework patterns
 +-- mcp-server/         MCP documentation server (deprecated — see what-devtools-mcp)
 +-- cli/                Development tools (dev, build, preview, generate)

@@ -195,6 +195,22 @@ describe('response safety and shape', () => {
     assert.equal(await res.text(), '');
   });
 
+  // A Response with one of these statuses cannot carry a body: building one
+  // with the page's HTML would throw instead of answering.
+  it('a 204 or 304 from the page is sent without a body, streamed or buffered', async () => {
+    for (const status of [204, 304]) {
+      for (const page of [{ mode: 'server' }, { mode: 'server', stream: false }]) {
+        const handle = createRequestHandler({
+          routes: [{ path: '/', page, loader: ({ response }) => response.setStatus(status), component: () => h('p', null, 'x') }],
+          csrf: false,
+        });
+        const res = await handle(new Request('http://x/'));
+        assert.equal(res.status, status, `${status} ${JSON.stringify(page)}`);
+        assert.equal(await res.text(), '', `${status} ${JSON.stringify(page)}`);
+      }
+    }
+  });
+
   it('getResponse() outside a server render is inert', () => {
     const response = getResponse();
     response.setStatus(500);

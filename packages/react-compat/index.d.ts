@@ -160,18 +160,20 @@ export function useActionState<S, P>(
 ): [state: Awaited<S>, dispatch: (payload: P) => void, isPending: boolean];
 export function useEffectEvent<T extends (...args: any[]) => any>(callback: T): T;
 export function useId(): string;
-export function useDebugValue<T>(value?: T, format?: (value: T) => any): void;
+export function useDebugValue<T>(value?: T, format?: (value: T) => unknown): void;
 export function use<T>(usable: Promise<T> | Context<T>): T;
 
 // ---------------------------------------------------------------------------
 // Element creation & utilities
 // ---------------------------------------------------------------------------
 
-export function createElement(
-  type: any,
-  props?: any,
+export type ElementType<P = any> = string | ComponentType<P> | ExoticComponent<P>;
+
+export function createElement<P extends Record<string, unknown> = Record<string, unknown>>(
+  type: ElementType<P>,
+  props?: (P & { key?: Key | null; ref?: Ref<any> }) | null,
   ...children: ReactNode[]
-): ReactElement;
+): ReactElement<P>;
 
 export const Fragment: ExoticComponent<{ children?: ReactNode }>;
 
@@ -182,7 +184,7 @@ export function forwardRef<T, P = {}>(
   render: ForwardRefRenderFunction<T, P>,
 ): FunctionComponent<P & { ref?: Ref<T> }>;
 
-export function createRef<T = any>(): RefObject<T>;
+export function createRef<T = unknown>(): RefObject<T>;
 
 export function memo<P extends object>(
   Component: FunctionComponent<P>,
@@ -213,15 +215,15 @@ export const Children: {
   toArray(children: ReactNode): ReactNode[];
 };
 
-export function cloneElement(
-  element: ReactElement,
-  props?: any,
+export function cloneElement<P extends Record<string, unknown> = Record<string, unknown>>(
+  element: ReactElement<P>,
+  props?: (Partial<P> & { key?: Key | null; ref?: Ref<any> }) | null,
   ...children: ReactNode[]
-): ReactElement;
+): ReactElement<P>;
 
-export function createFactory(
-  type: any,
-): (props?: any, ...children: ReactNode[]) => ReactElement;
+export function createFactory<P extends Record<string, unknown> = Record<string, unknown>>(
+  type: ElementType<P>,
+): (props?: (P & { key?: Key | null; ref?: Ref<any> }) | null, ...children: ReactNode[]) => ReactElement<P>;
 
 export function isValidElement(object: unknown): object is ReactElement;
 
@@ -254,7 +256,7 @@ export function act(callback: () => void | Promise<void>): Promise<void>;
 
 // Class components are shimmed but expose the familiar base-class surface.
 export class Component<P = {}, S = {}> {
-  constructor(props: P, context?: any);
+  constructor(props: P, context?: unknown);
   props: Readonly<P> & { children?: ReactNode };
   state: Readonly<S>;
   context: unknown;

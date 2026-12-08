@@ -1,0 +1,12 @@
+{
+  "name": "what-compiler-native",
+  "version": "0.15.1",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}

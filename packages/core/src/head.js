@@ -11,7 +11,7 @@
 import { getServerContext, isServerRender } from './server-context.js';
 import { SAFE_ATTR_NAME, escapeHtml } from './markup-rules.js';
 import { isVNode } from './vnode-renderer.js';
-import { _headChildren } from './render.js';
+import { _headChildren } from './render-dom.js';
 
 const headState = {
   title: null,

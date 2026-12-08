@@ -67,7 +67,7 @@ export function isVNode(value) {
   return VNode.is(value);
 }
 
-/** @type {((vnode: any, parent?: any, isSvg?: boolean, inParent?: 1) => Node) | null} */
+/** @type {((vnode: any, parent?: any, isSvg?: boolean, inParent?: 1, mounting?: boolean) => Node | Node[]) | null} */
 export let vnodeRenderer = null;
 
 // The elements only SVG has, by name in any case (`clipPath`, `clippath`): the

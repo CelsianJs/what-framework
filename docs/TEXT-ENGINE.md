@@ -12,7 +12,7 @@
 npm install what-text @chenglou/pretext
 ```
 
-`what-text` is a peer of `what-core` (the framework core). `@chenglou/pretext` is an optional peer of `what-text` — if not installed, measure mode emits a warning and alpha components show errors gracefully.
+`what-text` is a peer of `what-core` (the framework core). `@chenglou/pretext` is an optional peer of `what-text`: if not installed, measure mode surfaces the coded error `ERR_PRETEXT_NOT_INSTALLED` once (while keeping text rendered normally), and explicit calls to `ensurePretext()` or `measureText()` reject with an error carrying `code: 'ERR_PRETEXT_NOT_INSTALLED'`.
 
 ---
 
@@ -38,7 +38,7 @@ mount(h(App, {}), '#app');
 **When it is a no-op:**
 - During server-side rendering (SSR) — measurement is skipped automatically.
 - During hydration — the server already wrote the text nodes; the engine skips re-measurement.
-- When `@chenglou/pretext` is not installed — calls to `measureText()` will reject with a clear error.
+- When `@chenglou/pretext` is not installed: measure mode surfaces `ERR_PRETEXT_NOT_INSTALLED` once without blocking text rendering, and `ensurePretext()` / `measureText()` reject with `{ code: 'ERR_PRETEXT_NOT_INSTALLED' }`.
 
 **Configuring cache size:**
 

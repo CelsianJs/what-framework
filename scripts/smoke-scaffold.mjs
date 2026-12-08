@@ -21,7 +21,9 @@
 //                     and passes the same keyboard checks as the default SPA
 //        fullstack -> / returns SSR HTML, /src/entry-client.js is served,
 //                     second request is an ISR HIT, and the page HYDRATES
-//                     (Like button increments; zero page errors)
+//                     (Like button increments; zero page errors). In production,
+//                     notes submit natively in both JS modes and the blog
+//                     form submits as JSON and opens the new post.
 //        islands   -> dev and built pages are server-rendered HTML, the island
 //                     hydrates IN PLACE and increments, and a page with no
 //                     islands loads only the entry script
@@ -46,6 +48,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { islandServerRender, stripHydrationMarkup } from './lib/hydration-markup.mjs';
+import { extractHtmlBlocks } from './docs/lib/extract.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT_BASE = Number(process.env.WHAT_SMOKE_PORT_BASE) || 4500; // 4500-4599 reserved for this script
@@ -82,7 +85,7 @@ function assert(cond, msg) { if (!cond) fail(msg); else log(`  ok - ${msg}`); }
 
 function cleanup() {
   for (const child of children) {
-    try { child.kill('SIGTERM'); } catch {}
+    try { child.kill('SIGTERM'); } catch { /* process already exited */ }
   }
   children.clear();
 }
@@ -125,7 +128,7 @@ async function waitForHttp(url, { timeoutMs = 20000, child } = {}) {
     try {
       const res = await fetch(url);
       if (res.ok) return res;
-    } catch {}
+    } catch { /* ignore cleanup error */ }
     await new Promise((r) => setTimeout(r, 250));
   }
   fail(`timed out waiting for ${url}${child ? `\n--- process logs ---\n${child.logs}` : ''}`);
@@ -196,6 +199,32 @@ export default function Pair() {
     .replace("import './actions/posts.js';", "import './actions/posts.js';\nimport Gate, { loader as gateLoader, page as gatePage } from './pages/gate.js';\nimport Lab, { loader as labLoader, page as labPage } from './pages/lab.js';\nimport Pair, { loader as pairLoader, page as pairPage } from './pages/pair.js';")
     .replace('export const routes = [', "export const routes = [\n  { path: '/gate', component: Gate, loader: gateLoader, page: gatePage, mode: gatePage.mode },\n  { path: '/lab/:sub', component: Lab, loader: labLoader, page: labPage, mode: labPage.mode },\n  { path: '/pair', component: Pair, loader: pairLoader, page: pairPage, mode: pairPage.mode },");
   if (patched === routes) fail('smoke: could not add the smoke routes to src/routes.js');
+  writeFileSync(routesFile, patched);
+}
+
+function addNotesWalkthrough(appDir) {
+  const html = readFileSync(join(REPO, 'docs-site/docs/learn/full-stack.html'), 'utf8');
+  const lines = html.split('\n');
+  const examples = new Map(extractHtmlBlocks(html).map(({ code, line }) => [
+    lines[line - 2]?.trim().match(/^<div class="code-header">(.+)<\/div>$/)?.[1],
+    code,
+  ]));
+  function example(label) {
+    const code = examples.get(label);
+    if (!code) fail(`no code block for ${label} in the full-stack notes walkthrough`);
+    return code;
+  }
+  for (const file of ['src/notes.js', 'src/components/note-actions.js', 'src/pages/notes.js']) {
+    writeFileSync(join(appDir, file), example(file) + '\n');
+  }
+  const routesFile = join(appDir, 'src/routes.js');
+  const routes = readFileSync(routesFile, 'utf8');
+  const patched = routes.replace('export const routes = [', [
+    example('src/routes.js (import)'),
+    'export const routes = [',
+    '  ' + example('src/routes.js (route)'),
+  ].join('\n'));
+  if (patched === routes) fail('smoke: could not register /notes in src/routes.js');
   writeFileSync(routesFile, patched);
 }
 
@@ -604,10 +633,62 @@ async function smokeStyledSpa(workDir, tarballs, browser, style) {
 
 // --- 3d. Fullstack template ------------------------------------------------
 
+async function checkFullstackForms(browser, base) {
+  await withPage(browser, base + '/new', async (page, errors) => {
+    const posts = [];
+    page.on('request', (request) => { if (request.method() === 'POST') posts.push(request); });
+    const token = await page.locator('input[name="what-csrf-token"]').inputValue();
+    await page.getByPlaceholder('Title').fill('Smoke Post');
+    await page.getByPlaceholder('Write something…').fill('Created by smoke-scaffold.');
+    await page.getByRole('button', { name: 'Publish' }).click();
+    await page.waitForURL('**/blog/smoke-post', { timeout: 8000 });
+    const action = posts[0];
+    const headers = action?.headers();
+    const reply = await action?.response();
+    assert(posts.length === 1 && new URL(action.url()).pathname === '/__what_action'
+      && headers['content-type'] === 'application/json' && headers['x-what-action'] === 'createPost'
+      && token && headers['x-csrf-token'] === token && reply?.status() === 200,
+      'production publish sends one JSON action with CSRF and receives 200');
+    assert((await page.textContent('article h1')) === 'Smoke Post', 'publish opens the new blog post');
+    assert(errors.length === 0, `no browser errors during publish (got: ${errors.join('; ') || 'none'})`);
+  });
+  const home = await (await fetch(base + '/')).text();
+  assert(home.includes('Smoke Post'), 'action revalidated the cached home page (new post listed)');
+
+  for (const javaScriptEnabled of [false, true]) {
+    const mode = javaScriptEnabled ? 'with JavaScript' : 'without JavaScript';
+    const note = `Smoke note ${mode}`;
+    await withPage(browser, base + '/notes', async (page, errors) => {
+      const posts = [];
+      page.on('request', (request) => { if (request.method() === 'POST') posts.push(request); });
+      await page.getByRole('textbox', { name: 'Note' }).fill(note);
+      // /notes redirects to itself, so waiting for a matching URL would race the POST.
+      await Promise.all([
+        page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: 8000 }),
+        page.getByRole('button', { name: 'Save note' }).click(),
+      ]);
+      const action = posts[0];
+      const reply = await action?.response();
+      const contentType = action?.headers()['content-type'];
+      const location = reply?.headers().location;
+      const path = new URL(page.url()).pathname;
+      assert(posts.length === 1 && new URL(action.url()).pathname === '/__what_action'
+        && contentType === 'application/x-www-form-urlencoded'
+        && reply?.status() === 303 && location === '/notes' && path === '/notes',
+        `notes submit natively ${mode} (got ${posts.length} POSTs, ${contentType}, ${reply?.status()} ${location ?? ''}, landed at ${path})`);
+      const saved = page.getByText(note, { exact: true });
+      await saved.first().waitFor({ timeout: 8000 });
+      assert(await saved.count() === 1, `one saved note is visible on arrival ${mode}`);
+      assert(errors.length === 0, `no browser errors during note submit ${mode} (got: ${errors.join('; ') || 'none'})`);
+    }, { javaScriptEnabled });
+  }
+}
+
 async function smokeFullstack(workDir, tarballs, browser) {
   log('--- fullstack template (SSR + ISR + hydration) ---');
   const appDir = scaffoldApp(workDir, 'smoke-fullstack', tarballs, ['--fullstack']);
   addSmokePages(appDir);
+  addNotesWalkthrough(appDir);
   const port = PORT_BASE + 10;
 
   await assertPortFree(port);
@@ -726,18 +807,6 @@ async function smokeFullstack(workDir, tarballs, browser) {
       assert(snapshot.signals.length > 0, `devtools sees the app's signals (got ${snapshot ? snapshot.signals.length : 0})`);
     });
 
-    // Server action round-trip: create a post via the enhanced form.
-    await withPage(browser, base + '/new', async (page, errors) => {
-      await page.fill('input[name=title]', 'Smoke Post');
-      await page.fill('textarea[name=body]', 'Created by smoke-scaffold.');
-      await page.click('button[type=submit]');
-      await page.waitForURL('**/blog/smoke-post', { timeout: 8000 });
-      assert((await page.textContent('article h1')) === 'Smoke Post', 'server action creates the post and redirects to it');
-      assert(errors.length === 0, `no browser errors during action submit (got: ${errors.join('; ') || 'none'})`);
-    });
-    const home = await (await fetch(base + '/')).text();
-    assert(home.includes('Smoke Post'), 'action revalidated the cached home page (new post listed)');
-
     // The editor, in Chromium, with JavaScript off and on: the same error next
     // to the title as typed, then a save that lands on the post.
     for (const javaScriptEnabled of [false, true]) {
@@ -764,15 +833,24 @@ async function smokeFullstack(workDir, tarballs, browser) {
   // simply not mounted.
   const prodPort = PORT_BASE + 20;
   await assertPortFree(prodPort);
+  const prodBase = `http://127.0.0.1:${prodPort}`;
   const prod = startProcess(process.execPath, ['server.js'], {
     cwd: appDir,
-    env: { ...process.env, NODE_ENV: 'production', WHAT_REVALIDATE_SECRET: '', PORT: String(prodPort) },
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      WHAT_REVALIDATE_SECRET: '',
+      HOST: '127.0.0.1',
+      PORT: String(prodPort),
+      PUBLIC_ORIGIN: prodBase,
+    },
   });
-  await waitForHttp(`http://localhost:${prodPort}/`, { child: prod });
-  const webhook = await fetch(`http://localhost:${prodPort}/__what_revalidate`, {
+  await waitForHttp(prodBase + '/', { child: prod });
+  const webhook = await fetch(prodBase + '/__what_revalidate', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"paths":["/"]}',
   });
   assert(webhook.status === 404 && prod.logs.includes('WHAT_REVALIDATE_SECRET'), 'production without WHAT_REVALIDATE_SECRET serves, warns, and does not mount the webhook (404)');
+  if (browser) await checkFullstackForms(browser, prodBase);
   prod.kill('SIGTERM');
 
   // The scheduled warm-up runs as scaffolded: its renderer takes a match with
@@ -857,8 +935,8 @@ export function List({ items }: { items: Item[] }) {
 // and a page without islands never loads the island runtime.
 
 async function waitForIslandHydration(page) {
-  // hydrateIslands() strips data-island from the host once it has hydrated.
-  await page.waitForSelector('[data-island]', { state: 'detached', timeout: 15000 });
+  // hydrateIslands() keeps data-island stable and marks data-island-hydrated="true".
+  await page.waitForSelector('[data-island][data-island-hydrated="true"]', { timeout: 15000 });
 }
 
 async function smokeIslands(workDir, tarballs, browser) {

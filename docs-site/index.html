@@ -190,6 +190,7 @@
     /* Hero Code Block */
     .hero-code {
       position: relative;
+      min-width: 0;
     }
 
     .hero-code-inner {
@@ -233,6 +234,7 @@
       font-family: 'JetBrains Mono', monospace;
       font-size: 13px;
       line-height: 1.7;
+      overflow-x: auto;
     }
 
     /* --- Side-by-Side Panels --- */
@@ -249,6 +251,7 @@
 
     .side-panel {
       padding: 0;
+      min-width: 0;
     }
 
     .side-panel .code-header {
@@ -362,6 +365,7 @@
 
     .feature-card {
       padding: 32px;
+      min-width: 0;
       background: var(--bg-cream-raised);
       border: 1px solid var(--border-cream);
       border-radius: 12px;
@@ -524,6 +528,7 @@
 
     .setup-card {
       padding: 32px;
+      min-width: 0;
       background: var(--bg-raised);
       border: 1px solid var(--border);
       border-radius: 12px;
@@ -978,12 +983,12 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
           </div>
           <h3>Small &amp; Fast</h3>
-          <p>A small reactive core (<code>signal</code>, <code>computed</code>, <code>effect</code>, <code>batch</code>) plus opt-in modules. A compiled counter app is 5.4KB gzipped, zero third-party code in the shipped bundle, tree-shakeable. Agents generate less code, ship smaller bundles, and reason about a smaller API surface.</p>
+          <p>A small reactive core (<code>signal</code>, <code>computed</code>, <code>effect</code>, <code>batch</code>) plus opt-in modules. A compiled counter app is 5.36KB gzipped, zero third-party code in the shipped bundle, tree-shakeable. See <a href="https://benchmarks.whatfw.com" style="color: inherit; text-decoration: underline;">benchmarks.whatfw.com</a> for full signal, rendering, and SSR numbers.</p>
           <div class="feature-code">
 <pre><span class="comment">// The full API an agent needs to learn:</span>
 <span class="keyword">import</span> { signal, computed, effect,
   mount, Show, For, createStore } <span class="keyword">from</span> <span class="string">'what-framework'</span>
-<span class="comment">// A compiled counter: 5.4KB gzipped. That's it.</span></pre>
+<span class="comment">// A compiled counter: 5.36KB gzipped. That's it.</span></pre>
           </div>
         </div>
       </div>
@@ -1074,7 +1079,7 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
       <div class="section-header animate-in">
         <span class="pill">Getting Started</span>
         <h2>Set up MCP in two minutes.</h2>
-        <p>Connect your AI agent to a running What app. Works with Claude Code, Cursor, and any MCP-compatible client. <code>create-what</code> writes both files below for you and installs the browser bridge. On an existing project add it yourself: <code>npm i -D what-devtools what-devtools-mcp</code>, then put <code>whatDevTools()</code> from <code>what-devtools-mcp/vite-plugin</code> in your Vite plugins. Without that bridge only the four offline tools answer (<code>what_connection_status</code>, <code>what_lint</code>, <code>what_scaffold</code>, <code>what_fix</code>); the other 21 need a live page.</p>
+        <p>Connect your AI agent to a running What app. Works with Claude Code, Cursor, and any MCP-compatible client. <code>create-what</code> writes both files below for you and installs the browser bridge. On an existing project add it yourself: <code>npm i -D what-devtools what-devtools-mcp</code>, then put <code>whatDevTools()</code> from <code>what-devtools-mcp/vite-plugin</code> in your Vite plugins. Without that bridge only the five offline tools answer (<code>what_connection_status</code>, <code>what_lint</code>, <code>what_scaffold</code>, <code>what_docs</code>, <code>what_fix</code>); the other 21 need a live page.</p>
       </div>
 
       <div class="setup-grid">
@@ -1193,7 +1198,7 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
           </tbody>
         </table>
       </div>
-      <p class="animate-in delay-2" style="margin-top: 1rem; font-size: 0.8rem; opacity: 0.6;"><sup>*</sup> Gzipped JS from a Vite production build of the same minimal counter app, What 0.15.0 5.41KB (the create-what counter compiled by what-compiler/vite, <code>npm run check:size</code>, 2026-11-28); measured 2026-08-11: React 19.2 + react-dom 60.7KB, Solid 1.9 3.6KB, Svelte 5.56 11.7KB. Real-world app bundles vary by features used and differ between frameworks at app scale, so these figures don't imply byte-for-byte parity. Solid ships the smallest runtime here; What is not the smallest.</p>
+      <p class="animate-in delay-2" style="margin-top: 1rem; font-size: 0.8rem; opacity: 0.6;"><sup>*</sup> Gzipped JS from a Vite production build of the same minimal counter app, What 0.15.1 5.36KB (5,486 B, the create-what counter compiled by what-compiler/vite, <code>npm run check:size</code>, 2026-12-08; full signal, rendering, and SSR numbers at <a href="https://benchmarks.whatfw.com" style="color: inherit; text-decoration: underline;">benchmarks.whatfw.com</a>); measured 2026-08-11: React 19.2 + react-dom 60.7KB, Solid 1.9 3.6KB, Svelte 5.56 11.7KB. Real-world app bundles vary by features used and differ between frameworks at app scale, so these figures don't imply byte-for-byte parity. Solid ships the smallest runtime here; What is not the smallest.</p>
     </div>
   </section>
 
@@ -1245,7 +1250,7 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
 
       <div class="stats-grid">
         <div class="stat animate-in delay-1">
-          <div class="stat-value">5.4KB</div>
+          <div class="stat-value">5.36KB</div>
           <div class="stat-label">Gzipped compiled counter</div>
         </div>
         <div class="stat animate-in delay-2">
@@ -1253,11 +1258,11 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
           <div class="stat-label">Core primitives</div>
         </div>
         <div class="stat animate-in delay-3">
-          <div class="stat-value">1,900+</div>
+          <div class="stat-value">8,600+</div>
           <div class="stat-label">Tests passing</div>
         </div>
         <div class="stat animate-in delay-4">
-          <div class="stat-value stat-value-orange">29</div>
+          <div class="stat-value stat-value-orange">26</div>
           <div class="stat-label">MCP devtools</div>
         </div>
       </div>

@@ -53,6 +53,16 @@ export interface WhatVitePluginOptions {
    */
   verbose?: boolean;
   /**
+   * Compile in worker threads during `vite build`, once a build has compiled
+   * 512 modules and a worker is ready. true starts
+   * `os.availableParallelism() - 1` workers, at most 4, and none with fewer
+   * than 4 available cores; a number sets the pool size. Defaults to false
+   * (the main thread), because the pool costs more CPU than it saves in wall
+   * time on the apps measured. The environment variable
+   * `WHAT_COMPILER_WORKERS` overrides it (`0` is off).
+   */
+  workers?: boolean | number;
+  /**
    * Compile client JSX so that `hydrate()` adopts server-rendered markup
    * (what-compiler's `hydratable` option). `'auto'`, the default, does when
    * the config says the project renders on the server: `appType: 'custom'`,
@@ -60,6 +70,12 @@ export interface WhatVitePluginOptions {
    * the client build has none of these.
    */
   hydratable?: boolean | 'auto';
+  /**
+   * Use the native Rust/OXC compiler backend when available, falling back
+   * automatically to Babel for unsupported constructs or missing binaries.
+   * Defaults to true. Set to false (or `WHAT_COMPILER_JS=1`) to force Babel.
+   */
+  native?: boolean;
 }
 
 // Structural Vite plugin shape — assignable to Vite's `PluginOption` without a

@@ -78,9 +78,48 @@ function constantTag(elPath) {
   const name = elPath.node.openingElement.name;
   if (!t.isJSXIdentifier(name) || !/^[A-Z]/.test(name.name)) return null;
   const binding = elPath.scope.getBinding(name.name);
-  if (!binding || !binding.constant || !t.isVariableDeclarator(binding.path.node)) return null;
+  if (!binding || binding.constantViolations.length > 0 || !t.isVariableDeclarator(binding.path.node)) return null;
   const init = binding.path.node.init;
   return t.isStringLiteral(init) && /^[a-z][a-zA-Z0-9]*(-[a-zA-Z0-9]+)*$/.test(init.value) ? init.value : null;
+}
+
+// One walk of the program before any pass: every name it spells (so a
+// generated name never collides with one), its <noscript> elements, and
+// which nodes hold a JSX element or fragment, themselves included. Visits
+// what t.traverseFast visits, in the same order.
+function scanProgram(program, state, noscripts) {
+  const holds = new WeakSet();
+  const seen = new WeakSet();
+  const keys = t.VISITOR_KEYS;
+  const walk = (node) => {
+    const nodeKeys = keys[node.type];
+    if (!nodeKeys) return false;
+    seen.add(node);
+    const type = node.type;
+    let has = false;
+    if (type === 'Identifier' || type === 'JSXIdentifier') recordName(state, node.name);
+    else if (type === 'JSXElement' || type === 'JSXFragment') {
+      has = true;
+      if (type === 'JSXElement' && t.isJSXIdentifier(node.openingElement.name, { name: 'noscript' })) noscripts.push(node);
+    }
+    for (const key of nodeKeys) {
+      const sub = node[key];
+      if (!sub) continue;
+      if (Array.isArray(sub)) {
+        for (const child of sub) if (child && walk(child)) has = true;
+      } else if (walk(sub)) has = true;
+    }
+    if (has) holds.add(node);
+    return has;
+  };
+  walk(program);
+  return { holds, seen };
+}
+
+// For a pass that only visits JSX elements: skip a subtree the scan saw
+// hold none. A node made since the scan is walked as before.
+function skipWithoutJsx(p, spine) {
+  if (spine.seen.has(p.node) && !spine.holds.has(p.node)) p.skip();
 }
 
 export default function whatBabelPlugin({ types }) {
@@ -189,24 +228,26 @@ export default function whatBabelPlugin({ types }) {
           unwrapHostSpreads(path, hostProps);
 
           // Every name the file already spells, so a generated name never
-          // collides with one.
-          t.traverseFast(path.node, (node) => {
-            if (node.type === 'Identifier' || node.type === 'JSXIdentifier') recordName(state, node.name);
-          });
+          // collides with one. And whether it has JSX: a module without any
+          // (one compiled for its server actions or development names) gets
+          // none from the passes below, so the passes that only visit JSX,
+          // and the reading of its calls for the JSX lowering, are skipped.
+          // The same walk keeps which nodes hold JSX (jsxSpine), so the
+          // passes below that only visit JSX elements skip the rest.
+          const noscripts = [];
+          const jsxSpine = scanProgram(path.node, state, noscripts);
+          const hasJsx = jsxSpine.holds.has(path.node);
           // A client never builds a <noscript>'s content: with scripts on, the
           // browser parses it as text, so there is nothing of it to create or
           // to hydrate (React's rule). The server writes it.
-          if (!state.ssr) {
-            t.traverseFast(path.node, (node) => {
-              if (node.type === 'JSXElement' && t.isJSXIdentifier(node.openingElement.name, { name: 'noscript' })) node.children = [];
-            });
-          }
+          if (!state.ssr) for (const node of noscripts) node.children = [];
           // A tag held in a constant the file spells (`const Tag = 'select'`)
           // is that element, as React renders it: written as the element, it
           // is lowered as one on both targets (its namespace, a select's code,
           // hydration). A tag the compiler cannot read is a component call,
           // which what-core renders as the element at run time.
-          path.traverse({
+          if (hasJsx) path.traverse({
+            enter(p) { skipWithoutJsx(p, jsxSpine); },
             JSXElement(elPath) {
               markRowKey(elPath, state);
               const tag = constantTag(elPath);
@@ -255,13 +296,10 @@ export default function whatBabelPlugin({ types }) {
             },
           });
           // A spread's children, read where they render, once the props
-          // they come from are read where they are used.
-          path.traverse({
-            JSXElement(elPath) {
-              spreadChildren(elPath, state);
-            },
-          });
-          resolveCallees(path, calls, state.importedIdentifiers);
+          // they come from are read where they are used. It rewrites only
+          // the element's own children, which the walk that records what
+          // each name refers to reaches after it, so the two share it.
+          resolveCallees(path, hasJsx ? calls : null, state.importedIdentifiers, (elPath) => spreadChildren(elPath, state));
         },
 
         exit(path, state) {

@@ -674,6 +674,34 @@ kbd {
 }
 
 @media (max-width: 768px) {
+  .header {
+    height: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .example-selector-wrap {
+    width: 100%;
+    min-width: 0;
+  }
+
+  #example-selector {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .header-right {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+  }
+
+  .toolbar-btn,
+  .toolbar-icon-btn {
+    min-height: 36px;
+  }
+
   .split-container {
     flex-direction: column;
   }
@@ -707,16 +735,16 @@ kbd {
 }
 
 @media (max-width: 480px) {
-  .toolbar-btn span {
-    display: none;
-  }
-
   .toolbar-btn {
     padding: 6px 8px;
   }
 
+  .toolbar-btn svg {
+    display: none;
+  }
+
   .header {
-    padding: 0 10px;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .header-title {

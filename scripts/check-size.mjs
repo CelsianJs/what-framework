@@ -9,7 +9,8 @@
 // Prerequisite: `node scripts/build.js` (dist/ must exist), and the mixed
 //               browser fixture's install for the recharts scenario
 //               (`npm ci --prefix packages/react-compat/test/fixtures/mixed`).
-// Usage:        node scripts/check-size.mjs
+// Usage:        node scripts/check-size.mjs [--write-readme]
+//               (--write-readme puts the measured counter sizes into README.md)
 // Attribution:  node benchmark/size/why.mjs <scenario> (what is in a
 //               scenario's bundle, and what keeps each part there).
 //
@@ -18,7 +19,8 @@
 // in the same PR — deliberately, with a reason in the diff.
 
 import { build } from 'esbuild';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -58,7 +60,12 @@ const DEV_BRANCH_SENTINELS = [
   'suspense:waiting',                                         // components.js: Suspense observation
   'hydration:complete',                                      // render.js: hydration observation
   'onComponentUnmount',                                       // reactive.js: devtools mount hooks and pre-install buffer
+  'devOwnerRef',                                              // reactive-devtools.js: development ownership for signals
   'installed by importing h, ',                               // render.js: a vnode reaching the compiled-JSX runtime
+];
+const REACT_DEV_BRANCH_SENTINELS = [
+  'ERR_HYDRATION_MISMATCH',                                  // react-compat/hydrate.js: dev hydration mismatch diagnostic
+  'CompatBridge',                                            // react-compat/runtime.js: dev displayName on bridge
 ];
 const DEV_MODULE_SENTINELS = [
   'codeExample',                                              // errors.js: a field of every catalogue entry
@@ -484,20 +491,19 @@ hydrate(<App />, document.getElementById('app'));
 `;
 
 // The mixed plugin tells a React file from a native one by reading the file
-// an import resolves to, so the app's files are written out, to
-// benchmark/size/.scenarios/<name> (which git ignores): a React file that
-// existed only in memory would be compiled as a native one, and its component
-// called as a native component instead of rendered as an island.
+// an import resolves to, so the app's files are written out to a temporary
+// directory under os.tmpdir() (and removed on completion) so the repo tree
+// remains strictly read-only during check-size: a React file that existed only
+// in memory would be compiled as a native one, and its component called as a
+// native component instead of rendered as an island.
 // `dir`: where the app's files sit instead (relative to the repository), kept
 // in memory, so that the package they import resolves from that directory's
 // node_modules. `framework`: measure only the chunk that holds what-core and
 // what-react; the package's own code (everything from node_modules) goes in a
 // chunk of its own, which is not counted.
-function scenarioDir(name, dir) {
-  if (dir) return join(repoRoot, dir);
-  const out = join(repoRoot, 'benchmark/size/.scenarios', name);
-  mkdirSync(out, { recursive: true });
-  writeFileSync(join(repoRoot, 'benchmark/size/.scenarios/.gitignore'), '*\n');
+function makeTempScenarioDir(name) {
+  const out = mkdtempSync(join(tmpdir(), `what-size-${name}-`));
+  symlinkSync(join(repoRoot, 'node_modules'), join(out, 'node_modules'), 'dir');
   return out;
 }
 
@@ -505,9 +511,10 @@ async function mixedBundle(name, files, { hydratable = true, dir = '', framework
   const { build: viteBuild } = await import('vite');
   const { default: what } = await import('../packages/compiler/src/vite-plugin.js');
   const { reactCompat } = await import('../packages/react-compat/src/vite-plugin.js');
-  const base = scenarioDir(name, dir);
+  const tempBase = dir ? null : makeTempScenarioDir(name);
+  const base = tempBase ?? join(repoRoot, dir);
   const sources = new Map(Object.entries(files).map(([file, text]) => [join(base, file), text]));
-  if (!dir) for (const [file, text] of sources) writeFileSync(file, text);
+  if (tempBase) for (const [file, text] of sources) writeFileSync(file, text);
   const entry = join(base, `${name}.jsx`);
   const log = console.log;
   console.log = () => {};
@@ -536,6 +543,7 @@ async function mixedBundle(name, files, { hydratable = true, dir = '', framework
     });
   } finally {
     console.log = log;
+    if (tempBase) rmSync(tempBase, { recursive: true, force: true });
   }
   const chunks = (Array.isArray(output) ? output : [output]).flatMap((o) => o.output).filter((o) => o.type === 'chunk');
   if (framework) {
@@ -655,15 +663,27 @@ productionBundles['async-app (vite, source)'] = await viteBundle('async-app-src'
 const allExports = ['', ...['a11y', 'ui', 'motion', 'dom', 'form', 'data'].map((kit) => `/${kit}`)]
   .map((sub) => `export * from 'what-core${sub}';`).join('\n');
 const developmentBundle = Buffer.from(await esbuildBundle('all-exports-dev', { source: allExports, loader: 'js', conditions: ['development'] })).toString();
+const reactAllExports = `export * from 'what-react';\nexport * from 'what-react/mixed';\n`;
+const reactDevelopmentBundle = Buffer.from(await esbuildBundle('react-all-exports-dev', { source: reactAllExports, loader: 'js', conditions: ['development'] })).toString();
 const coreDist = join(repoRoot, 'packages/core/dist');
-const distFiles = Object.fromEntries(readdirSync(coreDist)
+const distFiles = Object.fromEntries(readdirSync(coreDist, { recursive: true })
   .filter((f) => f.endsWith('.min.js'))
   .map((f) => [`packages/core/dist/${f}`, readFileSync(join(coreDist, f))]));
+const reactDist = join(repoRoot, 'packages/react-compat/dist');
+const reactDistFiles = Object.fromEntries(readdirSync(reactDist, { recursive: true })
+  .filter((f) => f.endsWith('.min.js'))
+  .map((f) => [`packages/react-compat/dist/${f}`, readFileSync(join(reactDist, f))]));
 
 console.log('\n[check-size] development-only code in production output:\n');
 for (const sentinel of [...DEV_BRANCH_SENTINELS, ...DEV_MODULE_SENTINELS]) {
   if (!developmentBundle.includes(sentinel)) {
     console.error(`  ✗ sentinel ${JSON.stringify(sentinel)} is not in the development bundle; update the sentinel lists.`);
+    failed = true;
+  }
+}
+for (const sentinel of REACT_DEV_BRANCH_SENTINELS) {
+  if (!reactDevelopmentBundle.includes(sentinel)) {
+    console.error(`  ✗ react sentinel ${JSON.stringify(sentinel)} is not in the what-react development bundle; update REACT_DEV_BRANCH_SENTINELS.`);
     failed = true;
   }
 }
@@ -679,9 +699,11 @@ const checkLeaks = (name, bytes, sentinels) => {
 // catalogue itself).
 const ownWords = (name) => (name.startsWith('what-error') ? ['codeExample'] : []);
 for (const [name, bytes] of Object.entries(productionBundles)) {
-  checkLeaks(name, bytes, [...DEV_BRANCH_SENTINELS, ...DEV_MODULE_SENTINELS].filter((s) => !ownWords(name).includes(s)));
+  const extra = name === 'react-counter' || name.startsWith('mixed-') ? REACT_DEV_BRANCH_SENTINELS : [];
+  checkLeaks(name, bytes, [...DEV_BRANCH_SENTINELS, ...DEV_MODULE_SENTINELS, ...extra].filter((s) => !ownWords(name).includes(s)));
 }
 for (const [name, bytes] of Object.entries(distFiles)) checkLeaks(name, bytes, DEV_BRANCH_SENTINELS);
+for (const [name, bytes] of Object.entries(reactDistFiles)) checkLeaks(name, bytes, REACT_DEV_BRANCH_SENTINELS);
 
 // --- The vnode renderer only where a vnode is made ------------------------
 // '__portal' is the renderer's portal branch (dom.js createDOM). From the dist
@@ -815,9 +837,45 @@ for (const [dist, source] of [
   if (!ok) failed = true;
 }
 
+// --- README.md quotes two of these sizes -----------------------------------
+// The h() counter and the compiled counter, in the "Small & Fast" line. They
+// come from here: `--write-readme` puts the measured sizes in, and the check
+// fails while the README says anything else.
+console.log('\n[check-size] sizes quoted in README.md:\n');
+{
+  const readmePath = resolve(repoRoot, 'README.md');
+  let readme = readFileSync(readmePath, 'utf8');
+  const quotes = [
+    ['core-counter', /(a counter app is )\d+\.\d\dKB \(\d+ B\)()/],
+    ['compiled-counter', /(is )\d+\.\d\dKB \(\d+ B\)( of JavaScript)/],
+  ];
+  const write = process.argv.includes('--write-readme');
+  for (const [name, pattern] of quotes) {
+    const gzipBytes = gzipSync(productionBundles[name], { level: 9 }).length;
+    const quoted = `${(gzipBytes / 1024).toFixed(2)}KB (${gzipBytes} B)`;
+    const found = pattern.exec(readme);
+    if (!found) {
+      console.log(`  ✗ ${name}: README.md no longer quotes this size where the check looks (${pattern})`);
+      failed = true;
+      continue;
+    }
+    const current = found[0].slice(found[1].length, found[0].length - found[2].length);
+    if (current === quoted) {
+      console.log(`  ✓ ${name}: ${quoted}`);
+    } else if (write) {
+      readme = readme.replace(pattern, (_, before, after) => `${before}${quoted}${after}`);
+      console.log(`  ✓ ${name}: ${current} -> ${quoted} (written)`);
+    } else {
+      console.log(`  ✗ ${name}: README.md says ${current}, measured ${quoted}. Run \`npm run check:size -- --write-readme\`.`);
+      failed = true;
+    }
+  }
+  if (write) writeFileSync(readmePath, readme);
+}
+
 console.log('');
 if (failed) {
-  console.error('[check-size] FAIL: size budget exceeded, development code in a production bundle, a default esbuild build that is not the production build, or the dist does not tree-shake like the source.');
+  console.error('[check-size] FAIL: size budget exceeded, development code in a production bundle, a default esbuild build that is not the production build, the dist does not tree-shake like the source, or README.md quotes another size.');
   process.exit(1);
 }
-console.log('[check-size] OK: all scenarios within budget, no development code in production bundles, a default esbuild build is the production build, the dist tree-shakes like the source.');
+console.log('[check-size] OK: all scenarios within budget, no development code in production bundles, a default esbuild build is the production build, the dist tree-shakes like the source, README.md quotes the measured sizes.');

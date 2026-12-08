@@ -49,6 +49,42 @@ function resolveInsideOutDir(outDir, urlPath) {
   return dirPath;
 }
 
+function hasCaseInsensitiveKey(obj, target) {
+  if (!obj || typeof obj !== 'object') return false;
+  for (const key of Object.keys(obj)) {
+    if (key.toLowerCase() === target) return true;
+  }
+  return false;
+}
+
+function stripCaseInsensitiveKey(obj, target) {
+  const out = {};
+  for (const [key, val] of Object.entries(obj)) {
+    if (key.toLowerCase() !== target) out[key] = val;
+  }
+  return out;
+}
+
+function mergeDocumentOptions(base, override) {
+  if (!override || typeof override !== 'object') return base || {};
+  if (!base || typeof base !== 'object') return override;
+  const merged = { ...base, ...override };
+  if (base.head && override.head) {
+    merged.head = base.head + override.head;
+  }
+  if (base.htmlAttrs || override.htmlAttrs) {
+    let baseHtmlAttrs = base.htmlAttrs || {};
+    if (override.lang !== undefined && !hasCaseInsensitiveKey(override.htmlAttrs, 'lang')) {
+      baseHtmlAttrs = stripCaseInsensitiveKey(baseHtmlAttrs, 'lang');
+    }
+    merged.htmlAttrs = { ...baseHtmlAttrs, ...(override.htmlAttrs || {}) };
+  }
+  if (base.bodyAttrs || override.bodyAttrs) {
+    merged.bodyAttrs = { ...(base.bodyAttrs || {}), ...(override.bodyAttrs || {}) };
+  }
+  return merged;
+}
+
 /**
  * Each page's loader and components get a `request` (a GET of the URL its
  * file is served at, `/about/` for `about/index.html`, below `basePath` when
@@ -62,8 +98,8 @@ function resolveInsideOutDir(outDir, urlPath) {
  * @param {object} [options]
  * @param {any[]} [options.routes]
  * @param {string} [options.outDir]
- * @param {(route: any, documentOptions: any) => any} [options.render]
- * @param {Record<string, any>} [options.documentOptions]
+ * @param {(pageModule: any, reqCtx: any) => any} [options.render]
+ * @param {Record<string, any> | ((ctx: { path: string, route: any, params: Record<string, string>, pageModule: any }) => any)} [options.documentOptions]
  * @param {string} [options.basePath]
  */
 export async function exportStatic({ routes = [], outDir, render, documentOptions = {}, basePath = '' } = {}) {
@@ -99,8 +135,16 @@ export async function exportStatic({ routes = [], outDir, render, documentOption
       // links it resolves are the ones the browser hydrates with.
       const served = urlPath.endsWith('/') ? urlPath : urlPath + '/';
       const request = new Request(new URL(base + served, 'http://localhost'));
-      const reqCtx = { params, query: {}, request, response };
-      const pageModule = { default: route.component, loader: route.loader };
+      const reqCtx = { path: urlPath, route, params, query: {}, request, response };
+      const pageModule = {
+        default: route.component,
+        loader: route.loader,
+        ...(route.documentOptions !== undefined
+          ? { documentOptions: route.documentOptions }
+          : (route.component && route.component.documentOptions !== undefined
+            ? { documentOptions: route.component.documentOptions }
+            : {})),
+      };
       const hasLoader = typeof pageModule.loader === 'function';
       // One snapshot per concrete page, shared with default/custom renderers
       // and client navigation. Custom renderers may prepare the context first.
@@ -112,9 +156,28 @@ export async function exportStatic({ routes = [], outDir, render, documentOption
         });
       }
 
-      const html = render
-        ? await render(pageModule, reqCtx)
-        : await renderDocument(pageModule, reqCtx, documentOptions);
+      let html;
+      if (render) {
+        html = await render(pageModule, reqCtx);
+      } else {
+        const docCtx = { path: urlPath, route, params, pageModule };
+        const baseDocOptions = typeof documentOptions === 'function'
+          ? await documentOptions(docCtx)
+          : documentOptions;
+        const pageDocRaw = route.page && route.page.documentOptions;
+        const pageDocOptions = typeof pageDocRaw === 'function'
+          ? await pageDocRaw(docCtx)
+          : pageDocRaw;
+        const moduleDocRaw = pageModule.documentOptions;
+        const moduleDocOptions = typeof moduleDocRaw === 'function'
+          ? await moduleDocRaw(docCtx)
+          : moduleDocRaw;
+        const resolvedDocOptions = mergeDocumentOptions(
+          mergeDocumentOptions(baseDocOptions || {}, pageDocOptions),
+          moduleDocOptions,
+        );
+        html = await renderDocument(pageModule, reqCtx, resolvedDocOptions);
+      }
 
       if (response.location) {
         await mkdir(dirPath, { recursive: true });

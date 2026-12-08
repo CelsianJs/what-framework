@@ -73,7 +73,7 @@ function createConcreteStore(storeMap, name, initialState) {
     signals[key] = signal(value);
     Object.defineProperty(store, key, {
       get: () => signals[key](),
-      set: (val) => signals[key].set(val),
+      set: (val) => { signals[key].set(val); },
       enumerable: true,
     });
   }
@@ -311,28 +311,76 @@ function reviveIslandProps(json, vnodePaths) {
 // data-what-row (digests, no key), so the island's useActionState keys are
 // the server's too.
 
-export function Island({ name, props = {}, children, mode, priority, stores }) {
+const SAFE_ISLAND_TAG = /^[a-z][a-z0-9-]*$/;
+const ALLOWED_ISLAND_TAGS = new Set([
+  'div', 'span', 'section', 'article', 'aside', 'main', 'header', 'footer',
+  'nav', 'figure', 'figcaption', 'details', 'summary', 'dialog', 'search',
+  'form', 'fieldset', 'p', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'address',
+  'menu', 'hgroup', 'output', 'label', 'a', 'button',
+]);
+
+function resolveIslandTag(as) {
+  const isCustomElement = typeof as === 'string' && as.includes('-') && SAFE_ISLAND_TAG.test(as);
+  if (typeof as !== 'string' || (!ALLOWED_ISLAND_TAGS.has(as) && !isCustomElement)) {
+    throw new Error(
+      `[what-server] Invalid <Island as=${JSON.stringify(as)}> host tag. ` +
+      'Use a safe lowercase HTML container tag name (e.g. "div", "section", "span", "aside", "nav") or a custom element tag.'
+    );
+  }
+  return as;
+}
+
+export function Island({
+  name,
+  props = {},
+  children,
+  mode,
+  priority,
+  stores,
+  as = 'div',
+  class: className,
+  className: reactClassName,
+  style,
+  clientOnly = false,
+  lite = false,
+}) {
+  const tag = resolveIslandTag(as);
   const entry = islandRegistry.get(name);
   const resolvedMode = mode || entry?.mode || 'idle';
   const resolvedPriority = priority ?? entry?.priority ?? 0;
   const resolvedStores = stores || entry?.stores || [];
-  const ownerPath = getServerContext() ? _currentOwnerPath() : undefined;
+  const isLite = Boolean(lite || clientOnly || resolvedMode === 'light');
+  const ownerPath = !isLite && getServerContext() ? _currentOwnerPath() : undefined;
   const rowPath = ownerPath !== undefined ? _currentRowPath(_renderSalt()) : null;
 
-  // Server: render as a div with data attributes for hydration
+  // Server: render the host element with data attributes for hydration or lite mount
   const { json, vnodes } = serializeIslandProps(props);
   /** @type {Record<string, any>} */
   const markerProps = {
     'data-island': name,
     'data-island-mode': resolvedMode,
     'data-island-props': json,
-    'data-island-priority': resolvedPriority,
-    'data-island-stores': JSON.stringify(resolvedStores),
   };
-  if (vnodes.length > 0) markerProps['data-island-vnodes'] = JSON.stringify(vnodes);
-  if (ownerPath !== undefined) markerProps['data-what-owner'] = ownerPath;
-  if (rowPath !== null) markerProps['data-what-row'] = rowPath;
-  return h('div', markerProps, children);
+  if (isLite) {
+    markerProps['data-island-lite'] = 'true';
+    if (resolvedPriority !== 0) markerProps['data-island-priority'] = resolvedPriority;
+  } else {
+    markerProps['data-island-priority'] = resolvedPriority;
+    markerProps['data-island-stores'] = JSON.stringify(resolvedStores);
+    if (vnodes.length > 0) markerProps['data-island-vnodes'] = JSON.stringify(vnodes);
+    if (ownerPath !== undefined) markerProps['data-what-owner'] = ownerPath;
+    if (rowPath !== null) markerProps['data-what-row'] = rowPath;
+  }
+  const resolvedClass = className ?? reactClassName;
+  if (resolvedClass !== undefined && resolvedClass !== null && resolvedClass !== false) {
+    markerProps.class = resolvedClass;
+  }
+  if (style !== undefined && style !== null && style !== false) {
+    markerProps.style = style;
+  }
+  return h(tag, markerProps, children);
 }
 
 // --- Priority Hydration Queue ---
@@ -402,6 +450,15 @@ export function hydrateIslands(options) {
     // the registry and must not be claimed here.
     if (el.dataset.islandSelf) continue;
 
+    // Client-only light islands (`what-server/islands-lite`) manage their own
+    // lifecycle and must not be claimed by the full hydration runtime.
+    if (el.hasAttribute('data-island-lite') || el.dataset.islandMode === 'light') continue;
+
+    // Skip if already hydrated, scheduled/loading, or marked hydrated by
+    // another runtime (keeps repeated hydrateIslands() calls idempotent while
+    // letting a failed loader release its claim for retry).
+    if (hydratedIslands.has(el) || claimedIslands.has(el) || el.hasAttribute('data-island-hydrated')) continue;
+
     const name = el.dataset.island;
     const mode = el.dataset.islandMode || 'idle';
     const props = reviveIslandProps(el.dataset.islandProps, el.dataset.islandVnodes);
@@ -414,9 +471,7 @@ export function hydrateIslands(options) {
       continue;
     }
 
-    // Skip if already hydrated, or scheduled and not yet failed
-    if (hydratedIslands.has(el) || claimedIslands.has(el)) continue;
-    claimedIslands.add(el);
+    if (mode !== 'static') claimedIslands.add(el);
 
     scheduleHydration(el, entry, props, mode, priority, name, stores, options);
   }
@@ -424,7 +479,7 @@ export function hydrateIslands(options) {
 
 function scheduleHydration(el, entry, props, mode, priority, name, stores, options) {
   const hydrateIsland = async () => {
-    if (hydratedIslands.has(el)) return;
+    if (hydratedIslands.has(el) || el.hasAttribute('data-island-hydrated')) return;
     // An island taken out of the page before its turn is not loaded or
     // mounted. Released, so it hydrates if it comes back and is scanned again.
     if (!el.isConnected) { claimedIslands.delete(el); return; }
@@ -437,7 +492,7 @@ function scheduleHydration(el, entry, props, mode, priority, name, stores, optio
       claimedIslands.delete(el);
       throw e;
     }
-    if (hydratedIslands.has(el)) return;
+    if (hydratedIslands.has(el) || el.hasAttribute('data-island-hydrated')) return;
     if (!el.isConnected) { claimedIslands.delete(el); return; }
     hydratedIslands.add(el);
     const Component = mod.default || mod;
@@ -458,8 +513,10 @@ function scheduleHydration(el, entry, props, mode, priority, name, stores, optio
       mount(vnode, el);
     }
 
-    // Clean up data attributes
-    el.removeAttribute('data-island');
+    // Keep data-island on the host so [data-island] CSS rules do not stop
+    // matching and cause layout reflows; mark completion with
+    // data-island-hydrated="true" and strip transient payload attributes.
+    el.setAttribute('data-island-hydrated', 'true');
     el.removeAttribute('data-island-mode');
     el.removeAttribute('data-island-props');
     el.removeAttribute('data-island-vnodes');

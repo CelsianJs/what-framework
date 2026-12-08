@@ -4,7 +4,7 @@
 // browser and edge consumer six functions their runtime does not have.
 
 export * from './index.js';
-import type { RequestHandlerOptions, RenderRequestContext, DocumentOptions } from './index.js';
+import type { RequestHandlerOptions, RenderRequestContext, DocumentOptions, DocumentOptionsResolver, RouteDefinition, NodeIncomingLike, NodeResponseLike } from './index.js';
 
 
 /**
@@ -19,24 +19,33 @@ import type { RequestHandlerOptions, RenderRequestContext, DocumentOptions } fro
 export function toNodeListener(
   handler: ((request: Request) => Promise<Response> | Response) & { bodyLimit?: number },
   options?: { bodyLimit?: number },
-): (req: any, res: any) => Promise<void>;
+): (req: NodeIncomingLike, res: NodeResponseLike) => Promise<void>;
 
 /** connect/express middleware. Calls next() on a 404 so other routes can answer. */
-export function whatMiddleware(options?: RequestHandlerOptions): (req: any, res: any, next?: () => void) => Promise<void>;
+export function whatMiddleware(options?: RequestHandlerOptions): (req: NodeIncomingLike, res: NodeResponseLike, next?: () => void) => Promise<void>;
 
-/** A ready-to-listen node:http server. Starts `scheduler` and stops it on SIGTERM/SIGINT. */
+/**
+ * A ready-to-listen node:http server. Starts `scheduler` and stops it on
+ * SIGTERM/SIGINT. With `shutdownTimeout` (ms), those signals also stop the
+ * server: no new connections, idle ones closed, requests in flight closed
+ * when the deadline passes.
+ */
 // Structural, not `import('node:http').Server`. Referencing a Node builtin here
 // would make @types/node a hard requirement for every consumer of what-server,
 // including the browser and edge ones that never touch this entry point. The
 // runtime value IS an http.Server; this types what callers actually do with it.
 export interface NodeHttpServer {
-  listen(...args: any[]): NodeHttpServer;
+  listen(...args: unknown[]): NodeHttpServer;
   close(callback?: (err?: Error) => void): NodeHttpServer;
   address(): string | { address: string; family: string; port: number } | null;
-  on(event: string, listener: (...args: any[]) => void): NodeHttpServer;
+  on(event: string, listener: (...args: unknown[]) => void): NodeHttpServer;
 }
 
-export function createServer(options?: RequestHandlerOptions & { scheduler?: { start(): void; stop(): void } }): NodeHttpServer;
+export function createServer(options?: RequestHandlerOptions & {
+  scheduler?: { start(): void; stop(): void };
+  /** Milliseconds the requests in flight get after SIGTERM or SIGINT before their connections are closed. Installs the signal handlers even without a scheduler. */
+  shutdownTimeout?: number;
+}): NodeHttpServer;
 
 /** Vercel Functions entry: a Web-Fetch handler. */
 export function createVercelHandler(options?: RequestHandlerOptions): (request: Request) => Promise<Response>;
@@ -116,10 +125,10 @@ export interface VuraOutputResult {
 export function buildVuraOutput(options: VuraOutputOptions): Promise<VuraOutputResult>;
 
 export interface ExportStaticOptions {
-  routes?: any[];
+  routes?: RouteDefinition[];
   outDir: string;
-  render?: (pageModule: any, reqCtx: RenderRequestContext) => Promise<string> | string;
-  documentOptions?: DocumentOptions;
+  render?: (pageModule: RouteDefinition | Record<string, unknown>, reqCtx: RenderRequestContext) => Promise<string> | string;
+  documentOptions?: DocumentOptionsResolver;
   /**
    * The path the site is served below (`'/app'`, or `'/app/'` as Vite writes
    * it): each page is rendered for its URL below it, so a `<Router>` with the
@@ -145,3 +154,74 @@ export interface ExportStaticResult {
  * stub, any other status but 200 skips the page.
  */
 export function exportStatic(options?: ExportStaticOptions): Promise<ExportStaticResult>;
+
+export interface SendFileOptions {
+  /** Cache-Control `no-cache` (revalidate every time) when true, `no-store` when false. Default: `NODE_ENV === 'production'`. */
+  production?: boolean;
+  /** Replaces the Cache-Control value, for example `public, max-age=31536000, immutable` for content-hashed URLs. */
+  cacheControl?: string;
+  /** Replaces the content type read from the file's extension. */
+  contentType?: string;
+  /** The most bytes of file and compressed copies kept in memory across files. Default: 64 MiB. */
+  maxCacheBytes?: number;
+}
+
+/**
+ * Answer a GET or HEAD with one file the caller has already resolved and
+ * allowed (its allowlist and path checks stay the caller's). Text of 1 KB to
+ * 4 MB is sent br or gzip as `Accept-Encoding` allows, compressed once per
+ * file version and kept in memory; other files are streamed. Sends a strong
+ * ETag per encoding, `Vary: Accept-Encoding`, and 304 on a matching
+ * If-None-Match. Other methods get 405, a missing file 404, a file that
+ * cannot be read 500 (logged with `console.error`). Range requests are not
+ * supported: the whole file is sent.
+ */
+export function sendFile(req: NodeIncomingLike, res: NodeResponseLike, file: string, options?: SendFileOptions): void;
+
+export interface ClientPackage {
+  name: string;
+  /** Where Node found the package. */
+  dir: string;
+  /** The URL it is served at: `/node_modules/<name>/`. */
+  url: string;
+  /** Import map entries: `[specifier, url]`. */
+  imports: Array<[string, string]>;
+  /** The package's own `#` imports, mapped in its URL's scope. */
+  scope: Array<[string, string]>;
+  /** The URLs the browser may load and the files behind them. A URL ending in `/` is a directory. */
+  dirs: Array<{ url: string; dir: string }>;
+}
+
+export interface ClientImportMap {
+  imports: Record<string, string>;
+  scopes: Record<string, Record<string, string>>;
+}
+
+/**
+ * The framework packages a buildless page loads as native ES modules
+ * (what-framework, what-core, what-router, what-server, and in development
+ * the devtools entries when installed), found from `root` the way Node finds
+ * them. `production: true` maps each export to its production build
+ * (`dist/*.min.js`) and lists only those files in `dirs`.
+ */
+export function clientPackages(options: { root: string; dev?: boolean; production?: boolean }): ClientPackage[];
+
+/** The import map for clientPackages(). */
+export function importMapFor(packages: ClientPackage[]): ClientImportMap;
+
+/**
+ * The URLs of every module `entry` imports statically, directly or through
+ * other modules (re-exports included, `import()` not), resolved through
+ * `importMap`. A URL `resolveFile` refuses (returns a falsy value for) is
+ * neither listed nor followed. The entry itself is not listed.
+ */
+export function modulePreloads(
+  entry: string,
+  options: {
+    importMap: { imports?: Record<string, string>; scopes?: Record<string, Record<string, string>> };
+    resolveFile: (url: string) => string | null | undefined | false;
+  },
+): string[];
+
+/** `<link rel="modulepreload">` tags for `urls`. Place them after the page's import map and its stylesheets. */
+export function modulePreloadTags(urls: string[]): string;
