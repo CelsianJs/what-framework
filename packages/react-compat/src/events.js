@@ -67,7 +67,7 @@ function fieldsOf(native) {
   if (fields === undefined) {
     fields = [];
     for (const key in native) {
-      if (NOT_COPIED.has(key) || key.startsWith('moz') || Object.prototype.hasOwnProperty.call(native, key)) continue;
+      if (NOT_COPIED.has(key) || key.startsWith('moz') || Object.hasOwn(native, key)) continue;
       if (typeof native[key] !== 'function') fields.push(key);
     }
     eventFields.set(proto, fields);
@@ -113,12 +113,14 @@ const eventProps = new Map();
 const passive = new Set(['touchstart', 'touchmove', 'wheel']);
 const targetOnly = new Set(('beforetoggle cancel close error invalid load scroll scrollend toggle ' +
   'abort canplay canplaythrough durationchange emptied encrypted ended loadeddata loadedmetadata loadstart pause play playing progress ratechange resize seeked seeking stalled suspend timeupdate volumechange waiting').split(' '));
+const mouseMove = ['onMouseLeave', 'onMouseEnter', 'mouseleave', 'mouseenter'];
+const pointerMove = ['onPointerLeave', 'onPointerEnter', 'pointerleave', 'pointerenter'];
 const movement = {
   __proto__: null,
-  mouseout: ['onMouseLeave', 'onMouseEnter', 'mouseleave', 'mouseenter'],
-  mouseover: ['onMouseLeave', 'onMouseEnter', 'mouseleave', 'mouseenter'],
-  pointerout: ['onPointerLeave', 'onPointerEnter', 'pointerleave', 'pointerenter'],
-  pointerover: ['onPointerLeave', 'onPointerEnter', 'pointerleave', 'pointerenter'],
+  mouseout: mouseMove,
+  mouseover: mouseMove,
+  pointerout: pointerMove,
+  pointerover: pointerMove,
 };
 const aliases = { __proto__: null, doubleclick: 'dblclick', focus: 'focusin', blur: 'focusout' };
 const syntheticTypes = { __proto__: null, focusin: 'focus', focusout: 'blur' };

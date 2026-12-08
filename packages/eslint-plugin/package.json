@@ -36,7 +36,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/CelsianJs/what-framework"
+    "url": "https://github.com/CelsianJs/what-framework",
+    "directory": "packages/eslint-plugin"
   },
   "bugs": {
     "url": "https://github.com/CelsianJs/what-framework/issues"

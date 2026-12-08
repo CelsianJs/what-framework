@@ -455,7 +455,6 @@ export function reactCompat(options = {}) {
       // what-react/mixed then all resolve to the same module. `what-react` is
       // deduped below, so the name resolves from the root whichever package
       // imports `react` (under pnpm a library cannot see what-react itself).
-      const withSelector = path.join(compatDir, 'src', 'use-sync-external-store-with-selector.js');
       const alias = [
         exactAlias('react/jsx-runtime', 'what-react/jsx-runtime'),
         exactAlias('react/jsx-dev-runtime', 'what-react/jsx-dev-runtime'),
@@ -475,18 +474,15 @@ export function reactCompat(options = {}) {
         exactAlias('react-reconciler', 'what-react/reconciler'),
         // Vite installs the selected hydration tier in its compiled modules.
         // In translate mode, with how React code renders a translated
-        // component installed (mixed-translate.js).
-        ...(mixedOn ? [exactAlias('what-react/mixed', path.join(compatDir, 'src', options.translate ? 'mixed-translate.js' : 'mixed.js'))] : []),
+        // component installed (mixed-translate.js). Routing through package
+        // exports guarantees these resolve in the exact same src/dist tier as
+        // `what-react`.
+        ...(mixedOn ? [exactAlias('what-react/mixed', options.translate ? 'what-react/internal/mixed-translate' : 'what-react/internal/mixed')] : []),
         // What translate mode's components call (mixed-plugin.js, translate.js).
-        ...(mixedOn ? [exactAlias('what-react/translated', path.join(compatDir, 'src', 'translated.js'))] : []),
+        ...(mixedOn ? [exactAlias('what-react/translated', 'what-react/internal/translated')] : []),
         // use-sync-external-store shims (needed by react-redux, zustand
-        // internals). with-selector is a file of what-react that no export
-        // names; it imports the package's index.js as a sibling, which is the
-        // module `what-react` resolves to.
-        exactAlias('use-sync-external-store/with-selector.js', withSelector),
-        exactAlias('use-sync-external-store/with-selector', withSelector),
-        exactAlias('use-sync-external-store/shim/with-selector.js', withSelector),
-        exactAlias('use-sync-external-store/shim/with-selector', withSelector),
+        // internals). with-selector is resolved in resolveId so it matches
+        // what-react's active tier (dist/*.min.js, dist/*.js, or src/*.js).
         exactAlias('use-sync-external-store/shim/index.js', 'what-react'),
         exactAlias('use-sync-external-store/shim', 'what-react'),
       ];
@@ -551,15 +547,28 @@ export function reactCompat(options = {}) {
       console.log(`\n  ⚡ what-react compat active${mixedOn ? ' (mixed: native What files and React files)' : ''}\n`);
     },
 
-    resolveId(id, importer, opts) {
+    async resolveId(id, importer, opts) {
       // Fast Refresh's runtime, beside the what-react the app uses.
       if (id === REFRESH_RUNTIME) return path.join(compatDir, 'src', 'refresh.js');
+      // use-sync-external-store/with-selector shim: resolve beside whatever
+      // tier `what-react` resolves to (dist/*.min.js, dist/*.js, or src/*.js)
+      // so both always share one module graph.
+      if (WITH_SELECTOR_SPECS.has(id)) {
+        const resolved = await this.resolve('what-react', importer, { ...opts, skipSelf: true });
+        if (resolved && !resolved.external) {
+          const target = resolved.id.split('?')[0];
+          const suffix = target.endsWith('.min.js') ? '.min.js' : '.js';
+          const candidate = path.join(path.dirname(target), `use-sync-external-store-with-selector${suffix}`);
+          if (fs.existsSync(candidate)) return candidate;
+        }
+        return path.join(compatDir, 'src', 'use-sync-external-store-with-selector.js');
+      }
       // A client build has no use for an island's server render: mixed.js
       // reaches server.js only where what-core renders on the server, so a
       // build for the browser gets a stand-in, and its bundle does not carry
       // the server's renderer (the dev server, and tests run through Vite,
       // keep the file).
-      if (id === './server.js' && building && importer !== undefined && !isServerResolve(this, opts) && isWhatReactFile(importer, 'mixed.js')) return SERVER_STUB;
+      if ((id === './server.js' || id === './server.min.js') && building && importer !== undefined && !isServerResolve(this, opts) && isWhatReactFile(importer, 'mixed')) return SERVER_STUB;
       // An app whose root cannot resolve `what-react`: the name is this
       // plugin's own package.
       if (ownEntries === null || !Object.prototype.hasOwnProperty.call(ownEntries, id)) return null;
@@ -725,7 +734,10 @@ function isFrameworkFile(file) {
   }
   for (const dir of seen) packagesOf.set(dir, pkg);
   if (pkg === null) return false;
-  if (pkg.name === 'what-react') return file.startsWith(path.join(pkg.root, 'src') + path.sep);
+  if (pkg.name === 'what-react') {
+    return file.startsWith(path.join(pkg.root, 'src') + path.sep)
+      || file.startsWith(path.join(pkg.root, 'dist') + path.sep);
+  }
   return pkg.name === 'what-compiler' || FRAMEWORK_PACKAGES.includes(pkg.name);
 }
 
@@ -743,10 +755,20 @@ function isServerResolve(ctx, opts) {
 /** @type {Map<string, boolean>} */
 const ownFiles = new Map();
 
-// Whether `id` is what-react's src/<name> (any copy of the package).
-function isWhatReactFile(id, name) {
+const WITH_SELECTOR_SPECS = new Set([
+  'use-sync-external-store/with-selector',
+  'use-sync-external-store/with-selector.js',
+  'use-sync-external-store/shim/with-selector',
+  'use-sync-external-store/shim/with-selector.js',
+]);
+
+// Whether `id` is what-react's src/<base>.js, dist/<base>.js, or dist/<base>.min.js (any copy of the package).
+function isWhatReactFile(id, base) {
   const file = id.split('?')[0];
-  if (!file.endsWith(path.join('src', name))) return false;
+  const stem = base.replace(/\.js$/, '');
+  if (!file.endsWith(path.join('src', `${stem}.js`))
+    && !file.endsWith(path.join('dist', `${stem}.js`))
+    && !file.endsWith(path.join('dist', `${stem}.min.js`))) return false;
   let known = ownFiles.get(file);
   if (known === undefined) {
     try {

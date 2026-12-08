@@ -9,9 +9,10 @@ import { fileURLToPath } from 'node:url';
 // the `production` export condition (dist/*.min.js), which a clean checkout,
 // the publisher's, does not have.
 export const CORRECTNESS_GATES = [
-  'hygiene:publish', 'build', 'test', 'hygiene:publish', 'hygiene:types',
-  'check:error-codes', 'check:error-docs', 'check:import-docs', 'check:node-floor', 'typecheck', 'typecheck:src', 'lint',
-  'check:size', 'test:prod', 'smoke:scaffold', 'smoke:apps',
+  'hygiene:publish', 'build', 'test', 'test:gc', 'hygiene:publish', 'hygiene:types',
+  'check:error-codes', 'check:error-docs', 'check:import-docs', 'check:node-floor', 'check:secrets', 'check:audit',
+  'typecheck', 'typecheck:src', 'lint',
+  'check:size', 'test:prod', 'test:prod:runtime', 'smoke:scaffold', 'smoke:apps',
 ];
 
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));

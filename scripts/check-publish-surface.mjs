@@ -54,11 +54,21 @@ const nodeRange = JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'ut
 for (const path of trackedPackageJson) {
   const pkg = JSON.parse(readFileSync(resolve(repoRoot, path), 'utf8'));
   if (allowedPublicPackageJson.has(path)) {
+    const pkgRelDir = path.replace(/\/package\.json$/, '');
     if (pkg.private === true) {
       missingAllowed.push(`${path} is listed as public but has private=true`);
     }
     if (pkg.engines?.node !== nodeRange) {
       missingAllowed.push(`${path} declares engines.node ${JSON.stringify(pkg.engines?.node ?? null)}, not the repository's ${JSON.stringify(nodeRange)}`);
+    }
+    if (pkg.repository?.directory !== pkgRelDir) {
+      missingAllowed.push(`${path} declares repository.directory ${JSON.stringify(pkg.repository?.directory ?? null)}, expected ${JSON.stringify(pkgRelDir)}`);
+    }
+    if (!pkg.bugs?.url) {
+      missingAllowed.push(`${path} is missing bugs.url`);
+    }
+    if (!pkg.homepage) {
+      missingAllowed.push(`${path} is missing homepage`);
     }
     continue;
   }
@@ -114,6 +124,7 @@ const exportsFailures = [];
 let exportsCheckedSubpaths = 0;
 
 for (const path of allowedPublicPackageJson) {
+  const pkgDir = resolve(repoRoot, path.replace(/\/package\.json$/, ''));
   const pkg = JSON.parse(readFileSync(resolve(repoRoot, path), 'utf8'));
   const exportsMap = pkg.exports;
   if (!exportsMap) continue; // no exports field: legacy `main` resolution, nothing to check
@@ -125,6 +136,21 @@ for (const path of allowedPublicPackageJson) {
     try {
       requireFromRoot.resolve(spec);
     } catch (err) {
+      // Pre-build checkout: a subpath whose default ships compiled output under
+      // ./dist/ (such as what-devtools/panel compiled from src/DevPanel.jsx)
+      // cannot resolve before `npm run build` creates dist/. Verify the source
+      // exists and the package is in buildPackages; post-build runs resolve the
+      // built file directly.
+      const entry = typeof exportsMap === 'string' ? exportsMap : exportsMap[subpath];
+      const defaultTarget = typeof entry === 'string' ? entry : entry?.default;
+      const distMatch = typeof defaultTarget === 'string' ? /^\.\/dist\/(.+)\.js$/.exec(defaultTarget) : null;
+      const pkgShortName = path.split('/')[1];
+      const preBuildDistOk = err.code === 'MODULE_NOT_FOUND'
+        && distMatch !== null
+        && !existsSync(join(pkgDir, 'dist'))
+        && buildPackages.includes(pkgShortName)
+        && (existsSync(join(pkgDir, 'src', `${distMatch[1]}.jsx`)) || existsSync(join(pkgDir, 'src', `${distMatch[1]}.js`)));
+      if (preBuildDistOk) continue;
       exportsFailures.push(
         `${spec} (${path}) -> ${err.code || err.message}` +
           (err.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED'
@@ -287,7 +313,7 @@ for (const name of buildPackages) {
   const tiers = tierEntries(pkgDir);
   for (const [tier, extension] of [['production', '.min.js'], ['bundler', '.js']]) {
     for (const input of tiers[tier]) {
-      const output = input.replace(/^src\//, '').replace(/\.js$/, extension);
+      const output = input.replace(/^src\//, '').replace(/\.jsx?$/, extension);
       allowed.add(output);
       allowed.add(`${output}.map`);
       if (existsSync(join(distDir, output))) {

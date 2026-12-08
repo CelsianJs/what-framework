@@ -734,6 +734,14 @@ export function _flushPendingPassive() {
   }
 }
 
+function runEffectCleanup(fn) {
+  try { fn(); } catch (e) { console.error('[what-react] effect cleanup error:', e); }
+}
+
+function safeDetachRef(rn) {
+  try { detachRef(rn); } catch (e) { console.error('[what-react] ref cleanup error:', e); }
+}
+
 // Run the cleanups queued in `queue` (and those they queue), each one's
 // error reported, as effects: a flushSync or an unmount one asks for waits.
 function runAll(queue) {
@@ -741,9 +749,7 @@ function runAll(queue) {
   try {
     while (queue.length > 0) {
       const batch = queue.splice(0);
-      for (let i = 0; i < batch.length; i++) {
-        try { batch[i](); } catch (e) { console.error('[what-react] effect cleanup error:', e); }
-      }
+      for (let i = 0; i < batch.length; i++) runEffectCleanup(batch[i]);
     }
   } finally {
     effectDepth--;
@@ -766,7 +772,7 @@ function flushEffectQueue(queue) {
         const cleanup = entry.slot.cleanup;
         if (cleanup) {
           entry.slot.cleanup = null;
-          try { cleanup(); } catch (e) { console.error('[what-react] effect cleanup error:', e); }
+          runEffectCleanup(cleanup);
         }
       }
       for (let i = 0; i < batch.length; i++) {
@@ -801,9 +807,8 @@ function flushEffectQueue(queue) {
 // stood in).
 function keepCleanup(inst, slot, result) {
   if (typeof result !== 'function') return;
-  if (inst.unmounted) {
-    try { result(); } catch (e) { console.error('[what-react] effect cleanup error:', e); }
-  } else slot.cleanup = result;
+  if (inst.unmounted) runEffectCleanup(result);
+  else slot.cleanup = result;
 }
 
 
@@ -823,7 +828,7 @@ function flushInsertionQueue() {
       if (slot.cleanup) {
         const cleanup = slot.cleanup;
         slot.cleanup = null;
-        try { cleanup(); } catch (e) { console.error('[what-react] effect cleanup error:', e); }
+        runEffectCleanup(cleanup);
       }
       try {
         keepCleanup(entry.inst, slot, entry.fn());
@@ -1911,6 +1916,21 @@ export function newInstance(type, props, key, parent, start, end, svg) {
   return inst;
 }
 
+function mountPortalChildren(rn, target, children, owner) {
+  if (isForeignHost(target)) {
+    rn.mirror = createMirror(target);
+    rn.children = patchChildren(rn.mirror.shadow, NO_RNODES, children, null, rn.mirror, owner, rn);
+    return;
+  }
+  registerPortal(rn);
+  try {
+    rn.children = patchChildren(target, NO_RNODES, children, null, targetMode(target), owner, rn);
+  } catch (error) {
+    unregisterPortal(rn);
+    throw error;
+  }
+}
+
 // A portal puts no node where it stands (a comment only at the top of an
 // island, as a hole does): its children are in its container.
 export function mountPortal(v, parentDom, before, owner, into) {
@@ -1920,18 +1940,7 @@ export function mountPortal(v, parentDom, before, owner, into) {
     console.warn('[what-react] createPortal: target container not found');
     return rn;
   }
-  if (isForeignHost(target)) {
-    rn.mirror = createMirror(target);
-    rn.children = patchChildren(rn.mirror.shadow, NO_RNODES, v.children, null, rn.mirror, owner, rn);
-    return rn;
-  }
-  registerPortal(rn);
-  try {
-    rn.children = patchChildren(target, NO_RNODES, v.children, null, targetMode(target), owner, rn);
-  } catch (error) {
-    unregisterPortal(rn);
-    throw error;
-  }
+  mountPortalChildren(rn, target, v.children, owner);
   return rn;
 }
 
@@ -2069,14 +2078,18 @@ function patchRNode(rn, v, kind, svg, owner) {
   return rn;
 }
 
+function patchRef(rn, ref, el, owner) {
+  if (rn.ref !== ref) {
+    // The old one with the commit's mutations, the new one in the layout phase.
+    if (rn.ref) mutations.push(() => detachRef(rn));
+    if (ref) layoutQueue.push({ rn, ref, el, inst: owner });
+    rn.ref = ref;
+  }
+}
+
 function patchElement(rn, v, svg, owner) {
   if (rn.resource !== undefined) {
-    const ref = v.props?.ref || null;
-    if (ref !== rn.ref) {
-      if (rn.ref) mutations.push(() => detachRef(rn));
-      if (ref) layoutQueue.push({ rn, ref, el: rn.resource.node, inst: owner });
-      rn.ref = ref;
-    }
+    patchRef(rn, v.props?.ref || null, rn.resource.node, owner);
     rn.vnode = v;
     return rn;
   }
@@ -2120,13 +2133,7 @@ function patchElement(rn, v, svg, owner) {
     if (emptySelect && el.options.length > 0) resetSelect(el, null);
 
     // Refs
-    const newRef = newProps.ref || null;
-    if (rn.ref !== newRef) {
-      // The old one with the commit's mutations, the new one in the layout phase.
-      if (rn.ref) mutations.push(() => detachRef(rn));
-      if (newRef) layoutQueue.push({ rn, ref: newRef, el, inst: owner });
-      rn.ref = newRef;
-    }
+    patchRef(rn, newProps.ref || null, el, owner);
   } else {
     // Same props object — still recurse children (descendant components may
     // need the render cascade; bailouts happen at component level).
@@ -2210,16 +2217,8 @@ function patchPortal(rn, v, owner) {
   } else {
     teardown(rn); // its children leave the old container
     rn.container = target || null;
-    if (target && isForeignHost(target)) {
-      rn.mirror = createMirror(target);
-      rn.children = patchChildren(rn.mirror.shadow, NO_RNODES, v.children, null, rn.mirror, owner, rn);
-      rn.vnode = v;
-      return rn;
-    }
-    if (target) registerPortal(rn);
-    rn.children = target
-      ? patchChildren(target, NO_RNODES, v.children, null, targetMode(target), owner, rn)
-      : NO_RNODES;
+    if (target) mountPortalChildren(rn, target, v.children, owner);
+    else rn.children = NO_RNODES;
   }
   rn.vnode = v;
   return rn;
@@ -2270,7 +2269,7 @@ export function teardown(rn) {
   switch (rn.kind) {
     case KIND_ELEMENT: {
       if (rn.ref) {
-        try { detachRef(rn); } catch (e) { console.error('[what-react] ref cleanup error:', e); }
+        safeDetachRef(rn);
         rn.ref = null; // invalidates any queued mount-time ref entry
       }
       // A hoisted resource has no event host of its own (mountResource).
@@ -2324,9 +2323,7 @@ function teardownInstance(inst) {
       const cleanup = slot.cleanup;
       slot.cleanup = null;
       if (slot._effect === EFFECT_PASSIVE) unmountedPassive.push(cleanup);
-      else {
-        try { cleanup(); } catch (e) { console.error('[what-react] effect cleanup error:', e); }
-      }
+      else runEffectCleanup(cleanup);
     }
   }
 
@@ -2677,9 +2674,7 @@ function visitHidden(rns, mask, layout, passive) {
       if ((was & ~mask) !== 0) reconnect(c, was & ~mask, layout, passive);
     } else if (rn.kind === KIND_ELEMENT) {
       const hidden = (mask & OFF_LAYOUT) !== 0;
-      if (hidden && rn._refAttached != null) {
-        try { detachRef(rn); } catch (e) { console.error('[what-react] ref cleanup error:', e); }
-      }
+      if (hidden && rn._refAttached != null) safeDetachRef(rn);
       visitHidden(rn.children, mask, layout, passive);
       if (!hidden && rn.ref && rn._refAttached == null) layout.push({ rn, ref: rn.ref, el: rn.dom, inst: null });
     } else if (rn.kind === KIND_PORTAL) {
@@ -2701,9 +2696,7 @@ function disconnect(c, bits, now) {
     slot.cleanup = null;
     if (!cleanup) continue;
     if (slot._effect === EFFECT_PASSIVE && !now) unmountedPassive.push(cleanup);
-    else {
-      try { cleanup(); } catch (e) { console.error('[what-react] effect cleanup error:', e); }
-    }
+    else runEffectCleanup(cleanup);
   }
 }
 
@@ -2745,7 +2738,7 @@ export function _strictMode(inst) {
 
 /** Whether `inst` is called twice per render (a class's wrapper calls its own methods twice). */
 export function rendersTwice(inst) {
-  return inst._strict === true && inst.type._strictSelf !== true;
+  return __DEV__ && inst._strict === true && inst.type._strictSelf !== true;
 }
 
 function remountStrict() {
@@ -2774,9 +2767,7 @@ function strictCleanup(rns, bits) {
       disconnect(rn.inst, bits, true);
       strictCleanup(rn.inst.rendered, bits);
     } else if (rn.kind === KIND_ELEMENT || rn.kind === KIND_PORTAL) {
-      if (bits === OFF_LAYOUT && rn._refAttached != null) {
-        try { detachRef(rn); } catch (e) { console.error('[what-react] ref cleanup error:', e); }
-      }
+      if (bits === OFF_LAYOUT && rn._refAttached != null) safeDetachRef(rn);
       strictCleanup(rn.children, bits);
     }
   }
@@ -3096,7 +3087,7 @@ export function _setIslandClaim(fn) {
  */
 export function _island(view, svg) {
   // Its React state lives in React: rebuilding the island loses it.
-  _devHoldsState();
+  if (__DEV__) _devHoldsState();
   const parent = _hostInstance();
   const owner = getOwner();
   if (islandClaim !== null) {
@@ -3210,7 +3201,7 @@ export function getBridge(renderFn) {
     }, null);
   };
   bridge._compatType = renderFn;
-  bridge.displayName = renderFn.displayName || renderFn.name || 'CompatBridge';
+  if (__DEV__) bridge.displayName = renderFn.displayName || renderFn.name || 'CompatBridge';
 
   bridgeCache.set(renderFn, bridge);
   return bridge;
@@ -3386,7 +3377,7 @@ export function trackField(el) {
   el._compatField = true;
   const field = isCheckable(el) ? 'checked' : 'value';
   // Shadowed already (by a library, or by React in a page that has both).
-  if (Object.prototype.hasOwnProperty.call(el, field)) return;
+  if (Object.hasOwn(el, field)) return;
   const accessor = accessorFor(el, field);
   if (accessor === null) return;
   el._compatSeen = '' + el[field];

@@ -7,15 +7,24 @@
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
+      "development": "./src/index.js",
+      "production": "./dist/index.min.js",
+      "node": "./src/index.js",
+      "module": "./dist/index.js",
+      "import": "./src/index.js",
       "default": "./src/index.js"
     },
     "./panel": {
       "types": "./src/DevPanel.d.ts",
-      "default": "./src/DevPanel.jsx"
+      "production": "./dist/DevPanel.min.js",
+      "module": "./dist/DevPanel.js",
+      "import": "./dist/DevPanel.js",
+      "default": "./dist/DevPanel.js"
     }
   },
   "files": [
-    "src"
+    "src",
+    "dist/**/*.js"
   ],
   "keywords": [
     "what",
@@ -35,7 +44,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/CelsianJs/what-framework"
+    "url": "https://github.com/CelsianJs/what-framework",
+    "directory": "packages/devtools"
   },
   "bugs": {
     "url": "https://github.com/CelsianJs/what-framework/issues"

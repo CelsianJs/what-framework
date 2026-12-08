@@ -83,13 +83,16 @@ export {
 const REACT_FRAGMENT_TYPE = Symbol.for('react.fragment');
 export const Fragment = REACT_FRAGMENT_TYPE;
 
-function FragmentComponent(props) {
-  return props.children;
+function _makeFragmentBridge() {
+  function FragmentComponent(props) {
+    return props.children;
+  }
+  FragmentComponent.displayName = 'Fragment';
+  // Not a frame of its own in a component stack.
+  FragmentComponent._hidden = true;
+  return getBridge(FragmentComponent);
 }
-FragmentComponent.displayName = 'Fragment';
-// Not a frame of its own in a component stack.
-FragmentComponent._hidden = true;
-const fragmentBridge = getBridge(FragmentComponent);
+const fragmentBridge = /* @__PURE__ */ _makeFragmentBridge();
 
 // ---- Class components ----
 
@@ -569,7 +572,7 @@ function revealThrottled() {
 // The components below carry their statics from where they are made (a
 // marked-pure Object.assign), not from assignments at module scope, which a
 // bundler keeps whether or not the component is used.
-export const Suspense = /* @__PURE__ */ (() => {
+function _makeSuspense() {
   // Its fallback renders in the commit that suspended.
   _installBoundaries();
   _installThrottle(afterThrottle);
@@ -589,13 +592,15 @@ export const Suspense = /* @__PURE__ */ (() => {
     if (suspended && inst._keepPrimary !== true) return [null, fallback];
     return [createElement(Offscreen, { hidden: suspended, mask: OFF_LAYOUT }, props.children), suspended ? fallback : null];
   }, { displayName: 'Suspense', $$typeof: REACT_SUSPENSE_TYPE });
-})();
+}
+
+export const Suspense = /* @__PURE__ */ _makeSuspense();
 
 // Content that can be hidden and kept (React's Offscreen): a Suspense's,
 // which while hidden detaches its refs and layout effects (`mask`
 // OFF_LAYOUT), and an Activity's, which detaches its passive effects too.
 // Hidden or shown in the commit's mutation phase (runtime.js _setHidden).
-const Offscreen = /* @__PURE__ */ (() => {
+function _makeOffscreen() {
   // Effects wait while what they belong to is hidden (runtime.js).
   _installHidden();
   return Object.assign(function Offscreen(props) {
@@ -613,7 +618,9 @@ const Offscreen = /* @__PURE__ */ (() => {
     }, []);
     return props.children;
   }, { displayName: 'Offscreen', _hidden: true });
-})();
+}
+
+const Offscreen = /* @__PURE__ */ _makeOffscreen();
 
 // ---- Children utilities ----
 
@@ -841,7 +848,7 @@ export function act(callback) {
  * @typedef {{ props: any, state: any, context: any, _mounted: boolean, _enqueue: ((update: { partial: any, callback: any, force: boolean }) => void) | null, [key: string]: any }} ClassInstance
  */
 
-export const Component = /* @__PURE__ */ (() => {
+function _makeComponent() {
   /**
    * @this {ClassInstance}
    * @param {any} props
@@ -884,9 +891,11 @@ export const Component = /* @__PURE__ */ (() => {
 
   _installClasses();
   return Component;
-})();
+}
 
-export const PureComponent = /* @__PURE__ */ (() => {
+export const Component = /* @__PURE__ */ _makeComponent();
+
+function _makePureComponent() {
   /**
    * @this {ClassInstance}
    * @param {any} props
@@ -900,7 +909,9 @@ export const PureComponent = /* @__PURE__ */ (() => {
   PureComponent.prototype.constructor = PureComponent;
   PureComponent.prototype.isPureReactComponent = true;
   return PureComponent;
-})();
+}
+
+export const PureComponent = /* @__PURE__ */ _makePureComponent();
 
 // ---- Internal helpers ----
 
@@ -911,17 +922,15 @@ function shallowEqual(a, b) {
   // (a memo row is compared on every render of its list).
   let count = 0;
   for (const key in a) {
-    if (!hasOwn.call(a, key)) continue;
-    if (!hasOwn.call(b, key) || !Object.is(a[key], b[key])) return false;
+    if (!Object.hasOwn(a, key)) continue;
+    if (!Object.hasOwn(b, key) || !Object.is(a[key], b[key])) return false;
     count++;
   }
   for (const key in b) {
-    if (hasOwn.call(b, key)) count--;
+    if (Object.hasOwn(b, key)) count--;
   }
   return count === 0;
 }
-
-const hasOwn = Object.prototype.hasOwnProperty;
 
 // ---- flushSync re-export (some libraries import it from 'react') ----
 
