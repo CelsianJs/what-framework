@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>&lt;Show&gt; · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.16.1</span></a>
+      <div class="nav-links">
+        <a href="../learn/">Learn</a>
+        <a href="./" class="active">Reference</a>
+        <a href="../tutorial/">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Reactivity</div>
+        <ul class="sidebar-links">
+          <li><a href="./signal.html">signal()</a></li>
+          <li><a href="./computed.html">computed()</a></li>
+          <li><a href="./effect.html">effect()</a></li>
+          <li><a href="./batch.html">batch()</a></li>
+          <li><a href="./untrack.html">untrack()</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Rendering</div>
+        <ul class="sidebar-links">
+          <li><a href="./h.html">h() (Advanced)</a></li>
+          <li><a href="./mount.html">mount()</a></li>
+          <li><a href="./Show.html" class="active">&lt;Show&gt;</a></li>
+          <li><a href="./For.html">&lt;For&gt;</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Diagnostics</div>
+        <ul class="sidebar-links">
+          <li><a href="./errors.html">Error codes</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>&lt;Show&gt;</h1>
+          <p class="subtitle">Conditional rendering component. Renders children when a condition is truthy, otherwise renders an optional fallback.</p>
+
+<pre><code>&lt;<span class="function">Show</span> when={condition} fallback={alternative}&gt;
+  {children}
+&lt;/<span class="function">Show</span>&gt;</code></pre>
+
+          <h2 id="props">Props</h2>
+          <table>
+            <thead>
+              <tr><th>Prop</th><th>Type</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>when</code></td>
+                <td><code>T | (() =&gt; T)</code></td>
+                <td>The condition to evaluate. Children render when this is truthy. A thunk (<code>when={() =&gt; user()}</code>) or an expression (<code>when={items().length &gt; 0}</code>) is always safe. The compiler calls a bare identifier as an accessor when it can tell the name is a signal (a local initialised by <code>signal()</code>, a destructured prop, or an import), so <code>when={flag}</code> throws if such a name holds a plain value; a property access is <em>not</em> called, so <code>when={props.user}</code> tests the function object and stays permanently truthy.</td>
+              </tr>
+              <tr>
+                <td><code>fallback</code></td>
+                <td><code>Element | null</code></td>
+                <td>Optional. What to render when <code>when</code> is falsy. Defaults to <code>null</code> (renders nothing).</td>
+              </tr>
+              <tr>
+                <td><code>children</code></td>
+                <td><code>Element | Element[]</code></td>
+                <td>The content to render when <code>when</code> is truthy.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h2 id="returns">Returns</h2>
+          <p>A reactive region, not a value you handle yourself. <code>Show</code> returns a thunk that the renderer installs as a fine-grained effect; each time the effect runs it yields <code>children</code> if <code>when</code> is truthy and <code>fallback</code> (or <code>null</code>) if it is falsy, and the previous branch is disposed.</p>
+
+          <h2 id="usage">Usage</h2>
+
+          <h3>Basic Conditional</h3>
+<pre><code><span class="keyword">import</span> { Show, signal } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">const</span> isLoggedIn = <span class="function">signal</span>(<span class="keyword">false</span>);
+
+&lt;Show when={isLoggedIn} fallback={&lt;p&gt;Please log in&lt;/p&gt;}&gt;
+  &lt;p&gt;Welcome back!&lt;/p&gt;
+&lt;/Show&gt;</code></pre>
+
+          <h3>With a Signal Value</h3>
+<pre><code><span class="keyword">const</span> user = <span class="function">signal</span>(<span class="keyword">null</span>);
+
+&lt;Show when={user} fallback={&lt;LoginForm /&gt;}&gt;
+  &lt;Dashboard /&gt;
+&lt;/Show&gt;
+
+<span class="comment">// When user is set, Dashboard renders</span>
+user.set({ name: <span class="string">'Alice'</span> });</code></pre>
+
+          <h3>Without Fallback</h3>
+<pre><code><span class="keyword">const</span> showHint = <span class="function">signal</span>(<span class="keyword">false</span>);
+
+&lt;Show when={showHint}&gt;
+  &lt;p className=<span class="string">"hint"</span>&gt;Press Enter to submit&lt;/p&gt;
+&lt;/Show&gt;</code></pre>
+
+          <h3>In a Component</h3>
+<pre><code><span class="keyword">function</span> <span class="function">UserProfile</span>({ user }) {
+  <span class="keyword">return</span> (
+    &lt;div&gt;
+      &lt;Show when={user} fallback={&lt;p&gt;No user found&lt;/p&gt;}&gt;
+        &lt;h2&gt;{() =&gt; user()?.name}&lt;/h2&gt;
+        &lt;p&gt;{() =&gt; user()?.email}&lt;/p&gt;
+      &lt;/Show&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+          <p><code>user</code> here is a signal passed down as a prop, which is what lets the compiler call it. The <code>?.</code> is not what makes the first render work: the branch is not built at all while <code>user</code> is null. It earns its place on the way back out, when the branch closes again (see below).</p>
+
+          <h2 id="how-it-works">How It Works</h2>
+          <p>Uncompiled (plain <code>h()</code> or the automatic JSX runtime), <code>Show</code> runs as an ordinary component and returns a reactive thunk. The renderer installs that thunk as a fine-grained region, and every time the region re-runs it reads <code>when</code>, calling it first if it is a function, and yields <code>children</code> or <code>fallback</code>. The region is reactive on its own; it does not need to be wrapped in anything.</p>
+          <p>Compiled, <code>Show</code> is never called at all. The babel plugin erases the tag and emits the same conditional thunk inline, with the condition behind a memo so only a change in truthiness rebuilds the branch. The uncompiled region has no such memo and re-runs on every write to the condition signal.</p>
+          <p>Children are lazy on both paths. Nothing in the branch is constructed and no binding inside it runs until <code>when</code> is truthy, so <code>&lt;Show when={user}&gt;&lt;h2&gt;{() =&gt; user().name}&lt;/h2&gt;&lt;/Show&gt;</code> renders the fallback instead of throwing while <code>user</code> is null. That holds for a plain element child and for a component child alike, and closing the branch removes it again: <code>onCleanup</code> in a component child fires on the swap.</p>
+          <p>Where the two paths still differ is that swap back. Compiled, a binding that belonged to a branch which has closed can re-run when the condition changes again, and an unguarded read of the value that has just gone away prints <code>[what] Uncaught error in effect during update</code>. The rendered DOM is correct either way, so this is console noise rather than a broken screen, and writing <code>user()?.name</code> removes it.</p>
+
+          <h2 id="notes">Notes</h2>
+          <ul>
+            <li><code>Show</code> is a convenience component. You can achieve the same result with a ternary expression: <code>{() =&gt; condition() ? &lt;A/&gt; : &lt;B/&gt;}</code>.</li>
+            <li>Uncompiled, the <code>when</code> prop accepts a signal, a thunk or a plain value. Compiled, a bare identifier the compiler reads as a signal name is called, so a plain value passed that way throws; pass a thunk when the value might not be a function.</li>
+            <li>For multiple conditions, use <code>&lt;Switch&gt;</code> and <code>&lt;Match&gt;</code> instead of nested <code>&lt;Show&gt;</code> components.</li>
+            <li>When <code>when</code> is falsy and no <code>fallback</code> is provided, nothing is rendered.</li>
+            <li>The compiler requires a <code>when</code> prop: <code>&lt;Show&gt;</code> without one fails the build. The message names the file and prints a code frame at the offending tag, wherever it appears in the file:
+<pre><code>$ npx vite build
+...
+error during build:
+[plugin vite-plugin-what] src/Nested.jsx
+SyntaxError: src/Nested.jsx: &lt;Show&gt; requires a "when" prop. Example: &lt;Show when={isOpen} fallback={null}&gt;...&lt;/Show&gt;
+   6 |       &lt;section&gt;
+&gt;  7 |         &lt;Show&gt;
+     |         ^
+   8 |           &lt;p&gt;hi&lt;/p&gt;</code></pre>
+            <code>&lt;Switch&gt;</code> refuses the same way, with its own text, when an arm is missing a <code>when</code> prop or when the arms cannot be read statically.</li>
+          </ul>
+
+          <div class="page-nav">
+            <a href="./mount.html">
+              <span class="label">Previous</span>
+              <span class="title">mount()</span>
+            </a>
+            <a href="./For.html" class="next">
+              <span class="label">Next</span>
+              <span class="title">&lt;For&gt;</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

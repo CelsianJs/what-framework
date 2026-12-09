@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Components · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.16.1</span></a>
+      <div class="nav-links">
+        <a href="./" class="active">Learn</a>
+        <a href="../reference/">Reference</a>
+        <a href="../tutorial/">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Get Started</div>
+        <ul class="sidebar-links">
+          <li><a href="./">Quick Start</a></li>
+          <li><a href="./coming-from-react.html">Coming from React</a></li>
+          <li><a href="./signals.html">Signals</a></li>
+          <li><a href="./components.html" class="active">Components</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Core Concepts</div>
+        <ul class="sidebar-links">
+          <li><a href="./effects.html">Effects</a></li>
+          <li><a href="./control-flow.html">Control Flow</a></li>
+          <li><a href="./lifecycle.html">Lifecycle</a></li>
+          <li><a href="./context.html">Context</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Data &amp; State</div>
+        <ul class="sidebar-links">
+          <li><a href="./data-fetching.html">Data Fetching</a></li>
+          <li><a href="./forms.html">Forms</a></li>
+          <li><a href="./stores.html">Stores</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Navigation &amp; Caching</div>
+        <ul class="sidebar-links">
+          <li><a href="./routing.html">Routing</a></li>
+          <li><a href="./caching.html">Caching</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Full-Stack</div>
+        <ul class="sidebar-links">
+          <li><a href="./data-loading.html">Data Loading</a></li>
+          <li><a href="./actions.html">Server Actions</a></li>
+          <li><a href="./caching-isr.html">Caching &amp; ISR</a></li>
+          <li><a href="./deployment.html">Deployment</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Advanced</div>
+        <ul class="sidebar-links">
+          <li><a href="./islands.html">Islands</a></li>
+          <li><a href="./ssr.html">Server Rendering</a></li>
+          <li><a href="./animation.html">Animation</a></li>
+          <li><a href="./accessibility.html">Accessibility</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>Components</h1>
+          <p class="subtitle">Components are functions that return JSX. They're the building blocks of your UI, letting you split the interface into reusable, independent pieces.</p>
+
+          <h2 id="defining-components">Defining Components</h2>
+          <p>A component is a function that returns JSX:</p>
+
+<pre><code><span class="keyword">function</span> <span class="function">Greeting</span>() {
+  <span class="keyword">return</span> &lt;h1&gt;Hello, World!&lt;/h1&gt;;
+}
+
+<span class="comment">// Use it like an HTML tag</span>
+&lt;Greeting /&gt;</code></pre>
+
+          <p>Components must start with a capital letter. Lowercase names are treated as HTML elements.</p>
+
+          <h2 id="props">Props</h2>
+          <p>Pass data to components through props:</p>
+
+<pre><code><span class="keyword">function</span> <span class="function">Greeting</span>({ name, className }) {
+  <span class="keyword">return</span> (
+    &lt;h1 className={className}&gt;
+      Hello, {name}!
+    &lt;/h1&gt;
+  );
+}
+
+<span class="comment">// Usage</span>
+&lt;Greeting name=<span class="string">"Alice"</span> className=<span class="string">"title"</span> /&gt;</code></pre>
+
+          <h3 id="default-props">Default Values</h3>
+          <p>Use destructuring defaults for optional props:</p>
+
+<pre><code><span class="keyword">function</span> <span class="function">Button</span>({
+  variant = <span class="string">'primary'</span>,
+  size = <span class="string">'medium'</span>,
+  children
+}) {
+  <span class="keyword">return</span> (
+    &lt;button className={<span class="string">`btn btn-${variant} btn-${size}`</span>}&gt;
+      {children}
+    &lt;/button&gt;
+  );
+}
+
+<span class="keyword">function</span> <span class="function">Actions</span>() {
+  <span class="keyword">return</span> (
+    &lt;div&gt;
+      {<span class="comment">/* Uses defaults */</span>}
+      &lt;Button&gt;Click me&lt;/Button&gt;
+
+      {<span class="comment">/* Override defaults */</span>}
+      &lt;Button variant=<span class="string">"secondary"</span> size=<span class="string">"large"</span>&gt;Submit&lt;/Button&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+          <h3 id="spread-props">Spreading Props</h3>
+          <p>Pass remaining props to child elements:</p>
+
+<pre><code><span class="keyword">function</span> <span class="function">Input</span>({ label, ...rest }) {
+  <span class="keyword">return</span> (
+    &lt;label&gt;
+      {label}
+      &lt;input {...rest} /&gt;
+    &lt;/label&gt;
+  );
+}
+
+&lt;Input
+  label=<span class="string">"Email"</span>
+  type=<span class="string">"email"</span>
+  placeholder=<span class="string">"you@example.com"</span>
+  required
+/&gt;</code></pre>
+
+          <p>The rest keeps the props live, as React's re-render would: a prop that reads a signal updates the input where it renders, and a handler handed through the rest (<code>onInput</code>) follows the parent's current one. An attribute written after the spread wins over it, as in React: <code>&lt;input {...rest} type="email" /&gt;</code> keeps <code>email</code> whatever <code>rest.type</code> is.</p>
+
+          <h2 id="children">Children</h2>
+          <p>Content between component tags is passed as <code>children</code>:</p>
+
+<pre><code><span class="keyword">function</span> <span class="function">Card</span>({ title, children }) {
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"card"</span>&gt;
+      &lt;h2&gt;{title}&lt;/h2&gt;
+      &lt;div className=<span class="string">"card-body"</span>&gt;
+        {children}
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+
+&lt;Card title=<span class="string">"Welcome"</span>&gt;
+  &lt;p&gt;This is the card content.&lt;/p&gt;
+  &lt;button&gt;Learn More&lt;/button&gt;
+&lt;/Card&gt;</code></pre>
+
+          <p>Children are built where the component places them, however it reads them: destructured (renamed, with a rest element or a literal default), from <code>props</code> in the body, or as <code>props.children</code>, placed in an element, a fragment, a condition or another component. On a page rendered on the server, they keep the nodes the server sent, and what the user typed in them before the page's code ran. The same holds for JSX passed in any other prop (<code>header={&lt;Nav /&gt;}</code>, a boundary's <code>fallback</code>, <code>items={links.map((l) =&gt; &lt;li&gt;{l}&lt;/li&gt;)}</code>) and for a prop a component hands on to another: it is built where the component places it, as an element written with <code>h()</code> is, and placed twice it is built twice. Placed in a <code>&lt;Show&gt;</code> or a condition, it is not built again when a signal its JSX read changes. Read after the component's run without being placed (a test in <code>onMount</code>, a handler that shows it in a dialog), it runs its components no second time: the test is true, and the dialog shows a copy built where it shows it. A component that inspects its children (<code>children.length</code>, <code>children.map(...)</code> as <code>TabList</code> below does, a test such as <code>{children &amp;&amp; ...}</code>) builds them where it inspects them, so while hydrating they are built on the client and take the place of the server's (reported as a hydration mismatch of kind <code>prebuilt</code>, with what the user typed in them kept). Hand such a component its data as a prop when it renders on the server.</p>
+
+          <h2 id="state-in-components">State in Components</h2>
+          <p>Use signals for component state:</p>
+
+<pre><code><span class="keyword">import</span> { signal } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">function</span> <span class="function">Counter</span>() {
+  <span class="keyword">const</span> count = <span class="function">signal</span>(<span class="number">0</span>);
+
+  <span class="keyword">return</span> (
+    &lt;div&gt;
+      &lt;span&gt;Count: {count()}&lt;/span&gt;
+      &lt;button onClick={() =&gt; count.set(c =&gt; c + 1)}&gt;
+        Increment
+      &lt;/button&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+          <div class="callout callout-info">
+            <p class="callout-title">Components Run Once</p>
+            <p>Unlike React, What components only run once when first rendered. Updates happen through signals, not by re-running the component function. This is a key difference from React's mental model.</p>
+            <p>Props still follow the parent's state, as React's re-render would: <code>&lt;Greeting name={name()} /&gt;</code> hands the child a live prop, so its <code>{name}</code> says "Bob" after <code>name.set('Bob')</code>. What runs once is the child's body: a value it computes there, outside JSX (<code>const upper = name.toUpperCase()</code>, then <code>{upper}</code>), keeps its first value, and nothing reports it. Compute it in the JSX (<code>{name.toUpperCase()}</code>) or with <code>computed()</code>, and call it there. When the child writes the state, pass the signal itself; see <a href="#best-practices">Pass the Signal When the Child Writes It</a> below.</p>
+          </div>
+
+          <h2 id="composition">Composition Patterns</h2>
+
+          <h3 id="compound-components">Compound Components</h3>
+          <p>Create related components that work together:</p>
+
+<pre><code><span class="keyword">function</span> <span class="function">Tabs</span>({ children }) {
+  <span class="keyword">const</span> activeTab = <span class="function">signal</span>(<span class="number">0</span>);
+
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"tabs"</span>&gt;
+      {children(activeTab)}
+    &lt;/div&gt;
+  );
+}
+
+<span class="keyword">function</span> <span class="function">TabList</span>({ activeTab, children }) {
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"tab-list"</span>&gt;
+      {children.map((child, i) =&gt; (
+        &lt;button
+          key={child}
+          className={<span class="function">() =&gt;</span> activeTab() === i ? <span class="string">'active'</span> : <span class="string">''</span>}
+          onClick={() =&gt; activeTab.set(i)}
+        &gt;
+          {child}
+        &lt;/button&gt;
+      ))}
+    &lt;/div&gt;
+  );
+}
+
+<span class="keyword">function</span> <span class="function">TabPanels</span>({ activeTab, children }) {
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"tab-panels"</span>&gt;
+      {<span class="function">() =&gt;</span> children[activeTab()]}
+    &lt;/div&gt;
+  );
+}
+
+<span class="comment">// Usage: Tabs calls children(activeTab), so pass a function</span>
+&lt;Tabs&gt;
+  {(activeTab) =&gt; (
+    &lt;&gt;
+      &lt;TabList activeTab={activeTab}&gt;
+        &lt;span&gt;One&lt;/span&gt;
+        &lt;span&gt;Two&lt;/span&gt;
+      &lt;/TabList&gt;
+      &lt;TabPanels activeTab={activeTab}&gt;
+        &lt;p&gt;First panel&lt;/p&gt;
+        &lt;p&gt;Second panel&lt;/p&gt;
+      &lt;/TabPanels&gt;
+    &lt;/&gt;
+  )}
+&lt;/Tabs&gt;</code></pre>
+
+          <p>Function-as-children is what makes this pattern work in a run-once framework. There is no re-render to thread the active index back down, so the parent hands its <code>activeTab</code> signal to the children instead, and each child subscribes to it where it needs it.</p>
+
+          <h3 id="render-props">Render Props</h3>
+          <p>Pass a function as children for flexible rendering:</p>
+
+<pre><code><span class="keyword">function</span> <span class="function">Toggle</span>({ children }) {
+  <span class="keyword">const</span> on = <span class="function">signal</span>(<span class="keyword">false</span>);
+  <span class="keyword">const</span> toggle = () =&gt; on.set(v =&gt; !v);
+
+  <span class="keyword">return</span> children({ on, toggle });
+}
+
+<span class="comment">// Usage</span>
+&lt;Toggle&gt;
+  {({ on, toggle }) =&gt; (
+    &lt;button onClick={toggle}&gt;
+      {<span class="function">() =&gt;</span> on() ? <span class="string">'ON'</span> : <span class="string">'OFF'</span>}
+    &lt;/button&gt;
+  )}
+&lt;/Toggle&gt;</code></pre>
+
+          <h2 id="how-jsx-compiles">How JSX Compiles</h2>
+          <p>With the What compiler (the Vite and SPA setup), JSX is transformed into direct DOM operations: static HTML is extracted into cloneable templates and dynamic parts are wrapped in fine-grained effects. The compiler is optional. Without it, JSX goes through the runtime <code>h()</code> path, which is correct but does not do keyed list reconciliation, and the <code>fullstack</code> scaffold has no compiler and no JSX at all (you write <code>h()</code> directly there).</p>
+
+          <p>Here is what the compiler actually emits:</p>
+<pre><code><span class="comment">// Your JSX:</span>
+<span class="keyword">export function</span> <span class="function">Card</span>() {
+  <span class="keyword">return</span> (
+    &lt;div className=<span class="string">"card"</span>&gt;
+      &lt;p&gt;Count: {count()} items&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+<pre><code><span class="comment">// Compiler output:</span>
+<span class="keyword">import</span> { _$template, insert <span class="keyword">as</span> _$insert } <span class="keyword">from</span> <span class="string">"what-framework/render"</span>;
+
+<span class="keyword">const</span> _tmpl$0 = <span class="function">_$template</span>(<span class="string">"&lt;div class=card&gt;&lt;p&gt;Count: &lt;!&gt; items"</span>);
+
+<span class="keyword">export function</span> <span class="function">Card</span>() {
+  <span class="keyword">const</span> _el$0 = <span class="function">_tmpl$0</span>();
+  <span class="keyword">const</span> _el$1 = _el$0.firstChild;
+  <span class="function">_$insert</span>(_el$1, () =&gt; count(), _el$1.firstChild.nextSibling);
+  <span class="keyword">return</span> _el$0;
+}</code></pre>
+
+          <p>Three details are worth reading closely. <code>_$template(...)</code> returns a <em>factory</em>, so <code>_tmpl$0()</code> hands back a fresh clone each time. The template string is minified HTML: the closing tags and attribute quotes the HTML parser restores are left out. And the <code>&lt;!&gt;</code> in it is the anchor: it marks the exact position the dynamic child occupies, which is the third argument to <code>_$insert</code>, so the effect can update that one spot without touching its siblings. A dynamic child that comes last needs no anchor, and the third argument is <code>null</code>. There is no separate <code>render()</code> function, the component body <em>is</em> the render.</p>
+
+          <div class="callout callout-info">
+            <p class="callout-title">Fine-Grained Rendering</p>
+            <p>Static HTML is extracted into templates that are cloned once. Dynamic expressions like <code>{count()}</code> are wrapped in effects that update only the specific DOM nodes that depend on them. There is no virtual DOM, no diffing, and no re-rendering of the entire component. The compiler does the work at build time so the runtime stays minimal.</p>
+          </div>
+
+          <h2 id="jsx-basics">JSX Basics</h2>
+          <p>JSX is syntactic sugar for creating elements. Here are the key things to know:</p>
+
+          <h3 id="expressions">Expressions</h3>
+          <p>Use curly braces for JavaScript expressions:</p>
+
+<pre><code><span class="keyword">const</span> name = <span class="string">'Alice'</span>;
+<span class="keyword">const</span> items = [<span class="string">'Apple'</span>, <span class="string">'Banana'</span>, <span class="string">'Cherry'</span>];
+
+&lt;div&gt;
+  {<span class="comment">/* Variables */</span>}
+  &lt;h1&gt;Hello, {name}!&lt;/h1&gt;
+
+  {<span class="comment">/* Expressions */</span>}
+  &lt;p&gt;{<span class="number">1</span> + <span class="number">1</span>}&lt;/p&gt;
+
+  {<span class="comment">/* Function calls */</span>}
+  &lt;p&gt;{name.toUpperCase()}&lt;/p&gt;
+
+  {<span class="comment">/* Arrays */</span>}
+  &lt;ul&gt;
+    {items.map(item =&gt; &lt;li key={item}&gt;{item}&lt;/li&gt;)}
+  &lt;/ul&gt;
+&lt;/div&gt;</code></pre>
+
+          <p>Give the <code>.map()</code> callback a <code>key</code>. With one, the compiler lowers the map to keyed reconciliation and only touches the rows that actually changed. Without one it warns at build time and rebuilds every row on each update. Use something stable on the item itself (<code>item.id</code>, or the item when it is a unique string, as here) rather than the index, which is a position and cannot survive a reorder.</p>
+
+          <h3 id="attributes">Attributes</h3>
+          <p>Some differences from HTML:</p>
+
+<pre><code>&lt;div&gt;
+  {<span class="comment">/* class or className: both set the element's class */</span>}
+  &lt;div className=<span class="string">"container"</span> /&gt;
+
+  {<span class="comment">/* camelCase for multi-word attributes */</span>}
+  &lt;input tabIndex={<span class="number">1</span>} autoFocus /&gt;
+
+  {<span class="comment">/* style as an object */</span>}
+  &lt;div style={{ color: <span class="string">'red'</span>, fontSize: <span class="string">'16px'</span> }} /&gt;
+
+  {<span class="comment">/* boolean attributes */</span>}
+  &lt;input disabled /&gt;
+  &lt;input disabled={<span class="keyword">true</span>} /&gt;
+  &lt;input disabled={isDisabled()} /&gt;
+&lt;/div&gt;</code></pre>
+
+          <p>Two things to watch. A numeric attribute value has to be an expression, so <code>tabIndex={1}</code>, not <code>tabIndex=1</code>, which is a JSX syntax error. And unlike React, What does not append <code>px</code> to numbers in a style object: <code>fontSize: 16</code> is rejected by the CSSOM and silently dropped, so write the unit yourself. Genuinely unitless properties such as <code>opacity</code> and <code>zIndex</code> take numbers fine.</p>
+
+          <h3 id="fragments">Fragments</h3>
+          <p>Return multiple elements without a wrapper:</p>
+
+<pre><code><span class="keyword">function</span> <span class="function">List</span>() {
+  <span class="keyword">return</span> (
+    &lt;&gt;
+      &lt;li&gt;First&lt;/li&gt;
+      &lt;li&gt;Second&lt;/li&gt;
+      &lt;li&gt;Third&lt;/li&gt;
+    &lt;/&gt;
+  );
+}</code></pre>
+
+          <h2 id="best-practices">Best Practices</h2>
+
+          <h3>1. Keep Components Small</h3>
+          <p>If a component gets too large, split it into smaller pieces:</p>
+
+<pre><code><span class="comment">// Instead of one large component</span>
+<span class="keyword">function</span> <span class="function">Dashboard</span>() {
+  <span class="keyword">return</span> (
+    &lt;div&gt;
+      &lt;Header /&gt;
+      &lt;Sidebar /&gt;
+      &lt;MainContent /&gt;
+      &lt;Footer /&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+          <h3>2. Lift State Up When Needed</h3>
+          <p>If two components need to share state, lift it to their common parent:</p>
+
+<pre><code><span class="keyword">function</span> <span class="function">Parent</span>() {
+  <span class="keyword">const</span> value = <span class="function">signal</span>(<span class="string">''</span>);
+
+  <span class="keyword">return</span> (
+    &lt;div&gt;
+      &lt;Input value={value} /&gt;
+      &lt;Display value={value} /&gt;
+    &lt;/div&gt;
+  );
+}
+
+<span class="keyword">function</span> <span class="function">Input</span>({ value }) {
+  <span class="keyword">return</span> &lt;input value={value} onInput={e =&gt; value.set(e.target.value)} /&gt;;
+}
+
+<span class="keyword">function</span> <span class="function">Display</span>({ value }) {
+  <span class="keyword">return</span> &lt;p&gt;You typed: {value}&lt;/p&gt;;
+}</code></pre>
+
+          <h3>3. Pass the Signal When the Child Writes It</h3>
+          <p>A prop that reads a signal (<code>count={count()}</code>) is enough for a child that shows the value. A child that changes it gets the signal itself:</p>
+
+<pre><code><span class="comment">// GOOD - Child can update the signal</span>
+&lt;Counter count={count} /&gt;
+
+<span class="keyword">function</span> <span class="function">Counter</span>({ count }) {
+  <span class="keyword">return</span> &lt;button onClick={() =&gt; count.set(c =&gt; c + 1)}&gt;{count()}&lt;/button&gt;;
+}</code></pre>
+
+          <div class="page-nav">
+            <a href="./signals.html">
+              <span class="label">Previous</span>
+              <span class="title">Signals</span>
+            </a>
+            <a href="./effects.html" class="next">
+              <span class="label">Next</span>
+              <span class="title">Effects</span>
+            </a>
+          </div>
+        </div>
+
+        <aside class="toc">
+          <div class="toc-title">On This Page</div>
+          <ul class="toc-links">
+            <li><a href="#defining-components">Defining Components</a></li>
+            <li><a href="#props">Props</a></li>
+            <li><a href="#children">Children</a></li>
+            <li><a href="#state-in-components">State in Components</a></li>
+            <li><a href="#composition">Composition Patterns</a></li>
+            <li><a href="#how-jsx-compiles">How JSX Compiles</a></li>
+            <li><a href="#jsx-basics">JSX Basics</a></li>
+            <li><a href="#best-practices">Best Practices</a></li>
+          </ul>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          document.querySelectorAll('.toc-links a').forEach(a => {
+            a.classList.toggle('active', a.getAttribute('href') === '#' + entry.target.id);
+          });
+        }
+      });
+    }, { rootMargin: '-100px 0px -66%' });
+    document.querySelectorAll('h2[id], h3[id]').forEach(el => observer.observe(el));
+  </script>
+</body>
+</html>

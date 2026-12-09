@@ -4,17 +4,39 @@ All notable changes to What Framework will be documented in this file.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-09
+
+### Upgrading from 0.16
+
+- The persistent ISR stores (Redis, filesystem and the new KV store) now
+  scope their entries to the deployment. Each deploy starts with an empty
+  cache, so the first request for each page after a deploy renders it again.
+- On Node, set `WHAT_BUILD_ID` to a value that changes every deploy, such as
+  the git commit, or pass `deployment` to the store. On Vura,
+  `VURA_DEPLOYMENT_ID` is set for you, and `buildVuraOutput` defines
+  `WHAT_BUILD_ID` in the bundle. With no deployment id, a store neither caches
+  nor serves a page with no `revalidate`, and logs why once.
+- Run Redis with the `noeviction` eviction policy. Under any other policy,
+  Redis can evict a purge mark before the entries it hides, and a rollback
+  could then serve a purged page.
+- An entry now expires `maxTtl` seconds after its render started. The
+  default, and the most a store takes, is a week. In 0.16, a page with no
+  `revalidate` stayed until it was purged.
+- After upgrading, run `store.clear()` once on a Redis or filesystem store, or
+  delete the filesystem store's `dir/entries`. 0.16's entries have no expiry,
+  and a store with a deployment id never reads or removes them.
+
 ### Added
 
 - `createKvStore({ namespace, prefix, deployment, maxTtl, retryDelayMs })` in
   what-isr: an ISR store in a Cloudflare Workers KV namespace, so every isolate
-  of a Worker shares one cache. Entries are scoped to the deployment
-  (the `deployment` option, else `VURA_DEPLOYMENT_ID`, else the build id) and
-  live at most `maxTtl` (a week, also the most it takes) from when their
-  render started. A purge writes one timestamp key instead of
-  listing the namespace. Every deployment reads it, so a rollback still hides
-  what a newer deployment purged, and a write KV refuses with 429 is retried
-  once. KV failing never fails a request.
+  of a Worker shares one cache. Entries are scoped to the deployment (the
+  `deployment` option, else `VURA_DEPLOYMENT_ID`, else the build id) and live
+  at most `maxTtl` (a week, also the most it takes) from when their render
+  started. A purge writes one timestamp key instead of listing the namespace.
+  Every deployment reads it, so a rollback still hides what a newer
+  deployment purged, and a write KV refuses with 429 is retried once. KV
+  failing never fails a request.
 - `createRedisStore` and `createFilesystemStore` take `deployment` and
   `maxTtl`. Their entries are scoped to the deployment (the `deployment`
   option, else `VURA_DEPLOYMENT_ID`, else `WHAT_BUILD_ID`, which a Node app
@@ -27,13 +49,6 @@ All notable changes to What Framework will be documented in this file.
   deployment, so they hold one member per page. The filesystem store removes
   a deployment's directory once nothing has used it for `maxTtl` plus its
   sweep interval.
-- A persistent store with no deployment id neither caches nor serves a page
-  with no `revalidate`, and logs why once: it cannot tell this deploy's pages
-  from the last one's. A timed page the last deploy rendered is still served
-  until its `revalidate` runs out. After upgrading from 0.16, run
-  `store.clear()` once on a Redis or filesystem store (or delete the
-  filesystem store's `dir/entries`): 0.16's entries have no expiry, and a
-  store with a deployment id never reads or removes them.
 - `buildVuraOutput` options `isrStore: 'kv'`, which asks Vura for a
   per-project, per-environment KV namespace bound as `WHAT_ISR_KV`, and
   `revalidate: [{ name, schedule, paths, tags }]`, which writes manifest
@@ -41,6 +56,13 @@ All notable changes to What Framework will be documented in this file.
   with the project's secret. Both need a Vura release that supports them. The
   bundle defines `process.env.WHAT_BUILD_ID`, and the result returns it as
   `buildId`.
+
+### Changed
+
+- A persistent store with no deployment id neither caches nor serves a page
+  with no `revalidate`, and logs why once: it cannot tell this deploy's pages
+  from the last one's. A timed page the last deploy rendered is still served
+  until its `revalidate` runs out.
 
 ### Fixed
 

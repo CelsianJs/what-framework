@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>effect() · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.16.1</span></a>
+      <div class="nav-links">
+        <a href="../learn/">Learn</a>
+        <a href="./" class="active">Reference</a>
+        <a href="../tutorial/">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Reactivity</div>
+        <ul class="sidebar-links">
+          <li><a href="./signal.html">signal()</a></li>
+          <li><a href="./computed.html">computed()</a></li>
+          <li><a href="./effect.html" class="active">effect()</a></li>
+          <li><a href="./batch.html">batch()</a></li>
+          <li><a href="./untrack.html">untrack()</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Rendering</div>
+        <ul class="sidebar-links">
+          <li><a href="./h.html">h() (Advanced)</a></li>
+          <li><a href="./mount.html">mount()</a></li>
+          <li><a href="./Show.html">&lt;Show&gt;</a></li>
+          <li><a href="./For.html">&lt;For&gt;</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Diagnostics</div>
+        <ul class="sidebar-links">
+          <li><a href="./errors.html">Error codes</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>effect()</h1>
+          <p class="subtitle">Run a side-effect function that automatically re-runs when its signal dependencies change.</p>
+
+<pre><code><span class="keyword">const</span> dispose = <span class="function">effect</span>(fn, opts)</code></pre>
+
+          <h2 id="parameters">Parameters</h2>
+          <table>
+            <thead>
+              <tr><th>Parameter</th><th>Type</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>fn</code></td>
+                <td><code>() =&gt; void | (() =&gt; void)</code></td>
+                <td>The effect function. All signals read inside are tracked. May optionally return a cleanup function.</td>
+              </tr>
+              <tr>
+                <td><code>opts</code></td>
+                <td><code>{ stable?: boolean, phase?: 'user' }</code></td>
+                <td>Optional. <code>phase: 'user'</code> runs the effect in the user phase of a flush, after the render-phase effects (every DOM binding included), so it sees the DOM they wrote. When <code>stable: true</code>, the effect skips re-tracking dependencies on re-run (assumes deps never change after first run). It also runs synchronously and inline on each write outside a <code>batch()</code>, instead of being queued for the microtask flush. Only use it when the dependency set is provably fixed.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h2 id="returns">Returns</h2>
+          <p>A <code>dispose</code> function. Calling it stops the effect and runs any cleanup.</p>
+
+          <table>
+            <thead>
+              <tr><th>Return</th><th>Type</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>dispose</code></td>
+                <td><code>() =&gt; void</code></td>
+                <td>Disposes the effect, unsubscribes from all tracked signals, and runs the cleanup function (if one was returned).</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h2 id="usage">Usage</h2>
+
+          <h3>Basic Usage</h3>
+<pre><code><span class="keyword">import</span> { signal, effect } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">const</span> count = <span class="function">signal</span>(<span class="number">0</span>);
+
+<span class="comment">// Runs immediately, then re-runs when count changes</span>
+<span class="function">effect</span>(() =&gt; {
+  console.log(<span class="string">'Count:'</span>, count());
+});
+
+count.set(<span class="number">5</span>);
+<span class="comment">// Nothing logged yet: the re-run is queued.</span>
+<span class="keyword">await</span> Promise.resolve();
+<span class="comment">// Now logged: "Count: 5"</span></code></pre>
+
+          <h3>With Cleanup</h3>
+<pre><code><span class="keyword">const</span> url = <span class="function">signal</span>(<span class="string">'/api/data'</span>);
+
+<span class="function">effect</span>(() =&gt; {
+  <span class="keyword">const</span> controller = <span class="keyword">new</span> AbortController();
+
+  fetch(url(), { signal: controller.signal })
+    .then(r =&gt; r.json())
+    .then(console.log);
+
+  <span class="comment">// Cleanup: abort the request when effect re-runs or disposes</span>
+  <span class="keyword">return</span> () =&gt; controller.abort();
+});</code></pre>
+
+          <h3>Disposing an Effect</h3>
+          <p>A write only queues the re-run. Flush it with <code>flushSync()</code> when you
+          need the effect applied before the next line, because <code>dispose()</code> on the
+          line after a write cancels the queued run and it never happens at all.</p>
+<pre><code><span class="keyword">import</span> { signal, effect, flushSync } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">const</span> count = <span class="function">signal</span>(<span class="number">0</span>);
+
+<span class="keyword">const</span> dispose = <span class="function">effect</span>(() =&gt; {
+  console.log(count());
+});
+
+count.set(<span class="number">1</span>);
+<span class="function">flushSync</span>();  <span class="comment">// Logs: 1</span>
+
+dispose();
+
+count.set(<span class="number">2</span>);  <span class="comment">// Nothing happens, the effect is disposed</span></code></pre>
+
+          <h3>Event Listener Pattern</h3>
+          <p>An <code>effect()</code> in a component body belongs to the component, which is an
+          owner: the effect is disposed, and its cleanup runs, when the component goes, whether a
+          reactive region, a list row or a route lets it go or the function <code>mount()</code>
+          returns unmounts the tree.</p>
+<pre><code><span class="keyword">import</span> { effect } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">function</span> <span class="function">ResizeWatcher</span>() {
+  <span class="function">effect</span>(() =&gt; {
+    <span class="keyword">const</span> handler = () =&gt; console.log(<span class="string">'resize'</span>);
+    window.addEventListener(<span class="string">'resize'</span>, handler);
+
+    <span class="keyword">return</span> () =&gt; {
+      window.removeEventListener(<span class="string">'resize'</span>, handler);
+    };
+  });
+
+  <span class="keyword">return</span> &lt;div /&gt;;
+}</code></pre>
+
+          <h3>Document Title Sync</h3>
+<pre><code><span class="keyword">const</span> title = <span class="function">signal</span>(<span class="string">'My App'</span>);
+
+<span class="function">effect</span>(() =&gt; {
+  document.title = title();
+});</code></pre>
+
+          <h2 id="scheduling">Scheduling</h2>
+          <p>Effects are scheduled asynchronously via microtask. When a signal changes, its dependent effects are queued and flushed together in a microtask. This means updates are batched naturally when multiple signals change in the same synchronous block.</p>
+<pre><code><span class="keyword">const</span> a = <span class="function">signal</span>(<span class="number">1</span>);
+<span class="keyword">const</span> b = <span class="function">signal</span>(<span class="number">2</span>);
+
+<span class="function">effect</span>(() =&gt; {
+  console.log(a() + b());
+});
+
+<span class="comment">// Both writes happen in one synchronous block, so the effect is</span>
+<span class="comment">// queued once and runs once on the next microtask.</span>
+a.set(<span class="number">10</span>);
+b.set(<span class="number">20</span>);
+<span class="comment">// Output: 3 at creation, then 30 on the next microtask. Never 12.</span></code></pre>
+
+          <h3>The single-dependency fast path</h3>
+          <p>An effect that tracked exactly one signal, and returned no cleanup, is promoted to a
+          fast path after its first re-run. From then on it runs <strong>synchronously and inline</strong>
+          at write time instead of going through the queue. So the most common effect shape behaves
+          asynchronously on the first change and synchronously on every change after that.</p>
+<pre><code><span class="keyword">const</span> s = <span class="function">signal</span>(<span class="number">0</span>);
+<span class="keyword">const</span> logs = [];
+
+<span class="function">effect</span>(() =&gt; { logs.push(s()); });   <span class="comment">// logs: [0]</span>
+
+s.set(<span class="number">1</span>);
+<span class="comment">// still [0] here, the re-run is queued</span>
+<span class="keyword">await</span> Promise.resolve();          <span class="comment">// logs: [0, 1]</span>
+
+s.set(<span class="number">2</span>);
+<span class="comment">// already [0, 1, 2] here, no await needed</span></code></pre>
+          <p>Do not write code that depends on either timing. Use <code>flushSync()</code> when you need
+          effects applied before the next line, and <a href="./batch.html">batch()</a> when you need a
+          consistent view across multiple writes.</p>
+
+          <h2 id="notes">Notes</h2>
+          <ul>
+            <li>Effects run immediately on creation (synchronously), then re-run asynchronously via microtask when dependencies change. The single-dependency fast path above is the exception.</li>
+            <li>Only signals actually read during execution are tracked. Conditional branches that are not taken do not create subscriptions.</li>
+            <li>If an effect reads and writes the same signal, it can cause infinite loops. What stops the loop after 100 flush rounds and drops the effects still queued, so the cycle stops instead of hanging the tab, and development reports <code>ERR_INFINITE_EFFECT</code> with the effect's name. Use <a href="./untrack.html">untrack()</a> to read without subscribing.</li>
+            <li>An <code>effect()</code> created in a component body is disposed with the component: when a reactive region, list row or route lets it go, or when the function <code>mount()</code> returns unmounts the tree. One created during another effect's run is disposed before that effect runs again. One created outside any owner (at module scope, in an event handler, a timer or after an <code>await</code>) lives until you call its <code>dispose</code> function.</li>
+            <li>For derived values, prefer <a href="./computed.html">computed()</a> over setting a signal inside an effect.</li>
+            <li>The cleanup function runs before each re-execution and on final disposal.</li>
+          </ul>
+
+          <div class="page-nav">
+            <a href="./computed.html">
+              <span class="label">Previous</span>
+              <span class="title">computed()</span>
+            </a>
+            <a href="./batch.html" class="next">
+              <span class="label">Next</span>
+              <span class="title">batch()</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
