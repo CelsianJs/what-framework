@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Full-stack Walkthrough · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.16.1</span></a>
+      <div class="nav-links">
+        <a href="./" class="active">Learn</a>
+        <a href="../reference/">Reference</a>
+        <a href="../tutorial/">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Get Started</div>
+        <ul class="sidebar-links">
+          <li><a href="./">Quick Start</a></li>
+          <li><a href="./coming-from-react.html">Coming from React</a></li>
+          <li><a href="./signals.html">Signals</a></li>
+          <li><a href="./components.html">Components</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Core Concepts</div>
+        <ul class="sidebar-links">
+          <li><a href="./effects.html">Effects</a></li>
+          <li><a href="./control-flow.html">Control Flow</a></li>
+          <li><a href="./lifecycle.html">Lifecycle</a></li>
+          <li><a href="./context.html">Context</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Data &amp; State</div>
+        <ul class="sidebar-links">
+          <li><a href="./data-fetching.html">Data Fetching</a></li>
+          <li><a href="./forms.html">Forms</a></li>
+          <li><a href="./stores.html">Stores</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Navigation &amp; Caching</div>
+        <ul class="sidebar-links">
+          <li><a href="./routing.html">Routing</a></li>
+          <li><a href="./caching.html">Caching</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Full-Stack</div>
+        <ul class="sidebar-links">
+          <li><a href="./full-stack.html" class="active">Full-stack Walkthrough</a></li>
+          <li><a href="./data-loading.html">Data Loading</a></li>
+          <li><a href="./actions.html">Server Actions</a></li>
+          <li><a href="./caching-isr.html">Caching &amp; ISR</a></li>
+          <li><a href="./deployment.html">Deployment</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Advanced</div>
+        <ul class="sidebar-links">
+          <li><a href="./islands.html">Islands</a></li>
+          <li><a href="./ssr.html">Server Rendering</a></li>
+          <li><a href="./animation.html">Animation</a></li>
+          <li><a href="./accessibility.html">Accessibility</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>Full-stack Walkthrough</h1>
+          <p class="subtitle">Add a server-rendered notes page with a loader and a form that saves a note.</p>
+
+          <h2 id="scaffold">Create the app</h2>
+          <p>Start with the Full-stack template. It runs directly on Node and uses <code>h()</code> to build pages. The scaffold declares the framework, server and build dependencies in <code>package.json</code>. This example adds no dependencies.</p>
+          <div class="code-header">Terminal</div>
+<pre><code>npm create what@latest my-notes -- --template=fullstack --yes
+cd my-notes
+npm install</code></pre>
+
+          <h2 id="data">Add the notes store and action</h2>
+          <p>Start with a note in memory so the first server response already has data. Notes are shared by visitors to this process and reset when it restarts.</p>
+          <div class="code-header">src/notes.js</div>
+<pre><code>const notes = [{ id: 1, text: 'Hello from the server' }];
+
+export function listNotes() {
+  return notes;
+}
+
+export function addNote(text) {
+  notes.push({ id: notes.length + 1, text });
+}</code></pre>
+
+          <p>The page imports the action declaration. What runs the callback on the server, where it imports <code>src/notes.js</code>. After a valid submission, redirect back to the route so its loader returns the updated notes.</p>
+          <div class="code-header">src/components/note-actions.js</div>
+<pre><code>import { getResponse } from 'what-framework';
+import { action } from 'what-framework/server';
+
+export const saveNote = action(async ({ text }) =&gt; {
+  const note = String(text ?? '').trim();
+  if (note) {
+    const { addNote } = await import('../notes.js');
+    addNote(note);
+  }
+  getResponse().redirect('/notes');
+}, { id: 'saveNote' });</code></pre>
+
+          <h2 id="page">Render the page and form</h2>
+          <p>The loader reads the notes before rendering. Use <code>mode: 'server'</code> so each request runs the loader. Pass its CSRF token to <code>Form</code> to authorize the submission. This example sets <code>enhance: false</code> so the browser submits a normal HTML form and follows the server’s redirect, with or without JavaScript.</p>
+          <div class="code-header">src/pages/notes.js</div>
+<pre><code>import { h, useLoaderData } from 'what-framework';
+import { Form } from 'what-framework/server';
+import { saveNote } from '../components/note-actions.js';
+
+export const page = { mode: 'server' };
+
+export async function loader({ csrfToken }) {
+  const { listNotes } = await import('../notes.js');
+  return { notes: listNotes(), csrfToken };
+}
+
+export default function Notes() {
+  const { notes, csrfToken } = useLoaderData();
+  return h('main', { class: 'container' },
+    h('h1', {}, 'Notes'),
+    h('ul', {}, notes.map(({ id, text }) =&gt; h('li', { key: id }, text))),
+    h(Form, { action: saveNote, csrfToken, enhance: false },
+      h('label', {}, 'Note ', h('input', { name: 'text', required: true })),
+      h('button', { type: 'submit' }, 'Save note'),
+    ),
+  );
+}</code></pre>
+
+          <h2 id="route">Register the route</h2>
+          <p>In <code>src/routes.js</code>, add this import alongside the existing page imports. Importing the page also registers its action on the server.</p>
+          <div class="code-header">src/routes.js (import)</div>
+<pre><code>import Notes, { loader as notesLoader, page as notesPage } from './pages/notes.js';</code></pre>
+          <p>Add this entry inside the existing <code>routes</code> array:</p>
+          <div class="code-header">src/routes.js (route)</div>
+<pre><code>{ path: '/notes', component: Notes, loader: notesLoader, page: notesPage, mode: notesPage.mode },</code></pre>
+          <p>The notes page only needs the server route. The scaffold’s client submit listener handles the blog publish form, which opts in with <code>data-enhance</code>. If an older scaffold uses <code>form[data-action]</code> in <code>src/entry-client.js</code>, narrow it to <code>form[data-action="createPost"]</code> so it leaves the notes form alone.</p>
+
+          <h2 id="run">Try it in the browser</h2>
+          <div class="code-header">Terminal</div>
+<pre><code>npm run dev</code></pre>
+
+          <p>Open <code>http://localhost:3000/notes</code>. The first note is in the page source, so it displays even with JavaScript disabled. Enter a note and select <strong>Save note</strong>. The server saves it, redirects to <code>/notes</code> and renders both notes. Try a second submission with JavaScript disabled to see the same result through a normal form POST.</p>
+          <p>Continue with <a href="./data-loading.html">Data Loading</a> and <a href="./actions.html">Server Actions</a> for loader inputs, validation, and error handling.</p>
+        </div>
+
+        <aside class="toc">
+          <div class="toc-title">On This Page</div>
+          <ul class="toc-links">
+            <li><a href="#scaffold">Create the app</a></li>
+            <li><a href="#data">Add the notes store and action</a></li>
+            <li><a href="#page">Render the page and form</a></li>
+            <li><a href="#route">Register the route</a></li>
+            <li><a href="#run">Try it in the browser</a></li>
+          </ul>
+        </aside>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

@@ -34,8 +34,8 @@
     "tailwindcss": "^4.2.0",
     "usehooks-ts": "^3.1.1",
     "vaul": "^1.1.2",
-    "what-core": "0.16.1",
-    "what-react": "0.16.1"
+    "what-core": "0.17.0",
+    "what-react": "0.17.0"
   },
   "devDependencies": {
     "@babel/core": "^7.23.0",

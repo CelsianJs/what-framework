@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Islands Architecture · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.16.1</span></a>
+      <div class="nav-links">
+        <a href="./" class="active">Learn</a>
+        <a href="../reference/">Reference</a>
+        <a href="../tutorial/">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Get Started</div>
+        <ul class="sidebar-links">
+          <li><a href="./">Quick Start</a></li>
+          <li><a href="./coming-from-react.html">Coming from React</a></li>
+          <li><a href="./signals.html">Signals</a></li>
+          <li><a href="./components.html">Components</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Core Concepts</div>
+        <ul class="sidebar-links">
+          <li><a href="./effects.html">Effects</a></li>
+          <li><a href="./control-flow.html">Control Flow</a></li>
+          <li><a href="./lifecycle.html">Lifecycle</a></li>
+          <li><a href="./context.html">Context</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Data &amp; State</div>
+        <ul class="sidebar-links">
+          <li><a href="./data-fetching.html">Data Fetching</a></li>
+          <li><a href="./forms.html">Forms</a></li>
+          <li><a href="./stores.html">Stores</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Navigation &amp; Caching</div>
+        <ul class="sidebar-links">
+          <li><a href="./routing.html">Routing</a></li>
+          <li><a href="./caching.html">Caching</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Full-Stack</div>
+        <ul class="sidebar-links">
+          <li><a href="./data-loading.html">Data Loading</a></li>
+          <li><a href="./actions.html">Server Actions</a></li>
+          <li><a href="./caching-isr.html">Caching &amp; ISR</a></li>
+          <li><a href="./deployment.html">Deployment</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Advanced</div>
+        <ul class="sidebar-links">
+          <li><a href="./islands.html" class="active">Islands</a></li>
+          <li><a href="./ssr.html">Server Rendering</a></li>
+          <li><a href="./animation.html">Animation</a></li>
+          <li><a href="./accessibility.html">Accessibility</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>Islands Architecture</h1>
+          <p class="subtitle">Ship zero JavaScript by default. Hydrate only what needs interactivity.</p>
+
+          <h2 id="the-concept">The Concept</h2>
+          <p>Most of any web page is static content: headers, text, images, footers. Only small pieces actually need JavaScript for interactivity -- a counter, a search bar, an interactive chart. Islands architecture treats each interactive piece as an independent "island" that hydrates on its own, while the rest of the page stays as pure static HTML.</p>
+          <p>The result: your pages load faster because the browser downloads and executes far less JavaScript. A blog post with a single comment widget only ships JS for that widget, not for the entire page.</p>
+
+          <h3 id="start-from-the-template">Start from the template</h3>
+          <p><code>npm create what@latest my-site -- --template=islands</code> scaffolds a working site: two JSX pages, a shared layout, and one island. <code>npm run build</code> writes each page to <code>dist/</code> as static HTML with the island's markup already in it, and the browser hydrates that markup in place. A page without islands loads no framework code. The pages use the automatic JSX runtime (<code>jsxImportSource: "what-framework"</code>) rather than what-compiler, because every page is rendered on the server.</p>
+
+          <h2 id="hydration-modes">Hydration Modes</h2>
+          <p>What gives you fine-grained control over <em>when</em> each island hydrates. Choose the mode that matches the island's purpose:</p>
+          <p>Every trigger has two spellings. The samples below declare it as the <code>mode</code> prop on the <code>Island</code> marker, which writes it into <code>data-island-mode</code>; that attribute is what <code>hydrateIslands()</code> reads. In a compiled build you can write the same trigger as a <code>client:</code> directive on a JSX component, for example <code>&lt;NavMenu client:load /&gt;</code>. The names line up one for one except for the first-interaction trigger, which the directive spells <code>client:interaction</code> and the marker spells <code>mode: 'action'</code>.</p>
+
+          <h3 id="client-load"><code>client:load</code></h3>
+          <p>Hydrate immediately when the page loads. Use this for islands that must be interactive right away, such as a navigation menu or authentication widget.</p>
+
+<pre><code><span class="function">Island</span>({ name: <span class="string">'NavMenu'</span>, mode: <span class="string">'load'</span> })</code></pre>
+
+          <h3 id="client-idle"><code>client:idle</code></h3>
+          <p>Hydrate when the browser is idle, using <code>requestIdleCallback</code>. This is the default mode. Good for interactive elements that are not needed in the first moments of the page, such as a "like" button or share widget.</p>
+
+<pre><code><span class="function">Island</span>({ name: <span class="string">'LikeButton'</span>, mode: <span class="string">'idle'</span> })</code></pre>
+
+          <h3 id="client-visible"><code>client:visible</code></h3>
+          <p>Hydrate when the island scrolls into the viewport, using <code>IntersectionObserver</code> with a 200px root margin. Ideal for content below the fold: comment sections, related posts, charts that the user might never scroll to.</p>
+
+<pre><code><span class="function">Island</span>({ name: <span class="string">'CommentSection'</span>, mode: <span class="string">'visible'</span> })</code></pre>
+
+          <h3 id="client-interaction"><code>client:interaction</code></h3>
+          <p>Hydrate on the first user interaction -- click, focus, hover, or touch. Nothing is fetched or executed until the user actually reaches for the widget. Perfect for accordions, tabs, or dropdown menus. An island built in the browser (a client navigation, a <code>key</code> that changed) has no server HTML to interact with, so it renders at once.</p>
+
+<pre><code><span class="function">Island</span>({ name: <span class="string">'Accordion'</span>, mode: <span class="string">'action'</span> })</code></pre>
+
+          <h3 id="client-media"><code>client:media</code></h3>
+          <p>Hydrate when a CSS media query matches. Use this for mobile-only or desktop-only interactivity. For example, a hamburger menu that only needs JS on small screens:</p>
+
+<pre><code><span class="keyword">import</span> { Island, island } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="comment">// Server: the marker carries the trigger</span>
+<span class="function">Island</span>({ name: <span class="string">'MobileMenu'</span>, mode: <span class="string">'media'</span> })
+
+<span class="comment">// Client: the registration carries the query</span>
+<span class="function">island</span>(<span class="string">'MobileMenu'</span>, () =&gt; <span class="keyword">import</span>(<span class="string">'./MobileMenu.js'</span>), {
+  media: <span class="string">'(max-width: 768px)'</span>,
+})</code></pre>
+
+          <h2 id="island-component">The Island Component</h2>
+          <p>During server rendering, use the <code>Island</code> component to mark where an island should appear. It renders a host element (default <code>&lt;div&gt;</code>) with <code>data-island</code> attributes that the client uses for hydration. You can customize the host tag with <code>as</code> (validated strictly against safe lowercase HTML container tags; dangerous or non-container tags such as <code>script</code>, <code>style</code>, <code>iframe</code>, <code>object</code>, <code>embed</code>, <code>link</code>, <code>meta</code>, <code>base</code>, <code>title</code>, and <code>textarea</code> are rejected) and style it directly with <code>class</code> / <code>className</code> and <code>style</code> (CSS string or style object). The marker carries the island's <em>name</em>, not a reference to the component, so the server has nothing to render into it and it stays empty until <code>hydrateIslands()</code> loads and mounts the island:</p>
+
+<pre><code><span class="keyword">import</span> { h } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+<span class="keyword">import</span> { Island } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="keyword">function</span> <span class="function">ProductPage</span>({ product }) {
+  <span class="keyword">return</span> <span class="function">h</span>(<span class="string">'div'</span>, <span class="keyword">null</span>,
+    <span class="comment">// Static HTML, no JS shipped</span>
+    <span class="function">h</span>(<span class="string">'h1'</span>, <span class="keyword">null</span>, product.name),
+    <span class="function">h</span>(<span class="string">'p'</span>, <span class="keyword">null</span>, product.description),
+    <span class="function">h</span>(<span class="string">'img'</span>, { src: product.image, alt: product.name }),
+
+    <span class="comment">// Inline host element with custom tag, class, and style</span>
+    <span class="function">Island</span>({
+      name: <span class="string">'AddToCart'</span>,
+      as: <span class="string">'span'</span>,
+      class: <span class="string">'cart-slot'</span>,
+      style: { display: <span class="string">'inline-flex'</span> },
+      mode: <span class="string">'action'</span>,
+      props: { productId: product.id, price: product.price },
+    }),
+
+    <span class="comment">// Island that hydrates when scrolled into view</span>
+    <span class="function">Island</span>({
+      name: <span class="string">'ReviewSection'</span>,
+      as: <span class="string">'section'</span>,
+      className: <span class="string">'reviews-shell'</span>,
+      mode: <span class="string">'visible'</span>,
+      props: { productId: product.id },
+    }),
+  );
+}</code></pre>
+
+          <p>Props passed to the <code>Island</code> component are serialized as JSON in a <code>data-island-props</code> attribute and automatically deserialized when the island hydrates on the client. Children are the only thing that ends up inside the marker on the server, so the two markers above are blank regions for crawlers and for the paint before their triggers fire. You can pass <code>children</code> to fill that gap, but keep in mind that <code>hydrateIslands()</code> hydrates the island <em>over</em> any children it finds rather than replacing them, so they have to match what the island component renders.</p>
+
+          <p>After hydration finishes, <code>data-island="&lt;name&gt;"</code> stays on the host element so <code>[data-island]</code> CSS rules never stop matching or cause layout reflows. What sets <code>data-island-hydrated="true"</code> to mark completion and strips transient payload attributes (<code>data-island-mode</code>, <code>data-island-props</code>, etc.). Calling <code>hydrateIslands()</code> again is idempotent: already-scheduled, hydrated, and <code>[data-island-hydrated]</code> hosts are skipped.</p>
+
+          <div class="callout callout-note">
+            <p class="callout-title">Two different components are called Island</p>
+            <p>The <code>Island</code> imported from <code>what-framework/server</code> is the registry marker documented here: it knows only the island's name, so the server cannot render the component and the marker is empty unless you supply children. The other is <code>_$Island</code> from <code>what-framework/render</code>, which takes the component itself: <code>h(_$Island, { component: AddToCart, name: 'AddToCart', mode: 'action', props: { productId: 1 } })</code>. The component's props go in <code>props</code>, apart from the island's own options, so a prop may be called <code>name</code> or <code>mode</code>; <code>name</code> is the island's <code>data-island</code>, and without it the island takes the component function's name, which a minified build may change. Rendered on the server that one puts the component's real HTML inside the marker, on the client it hydrates in place over that HTML, and it sets <code>data-island-self</code> so <code>hydrateIslands()</code> leaves it alone. what-compiler emits the same component for a <code>client:</code> directive such as <code>&lt;AddToCart client:interaction /&gt;</code>. Reach for it when the island has content worth putting in the HTML; the registry form suits widgets with no meaningful static representation, or components your server build does not have.</p>
+          </div>
+
+          <h2 id="registering-islands">Registering Islands</h2>
+          <p>On the client side, register each island with a name and a dynamic import loader. This tells What which component to load when it is time to hydrate:</p>
+
+<pre><code><span class="keyword">import</span> { island, hydrateIslands } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="comment">// Register islands with lazy loaders</span>
+<span class="function">island</span>(<span class="string">'AddToCart'</span>, () =&gt; <span class="keyword">import</span>(<span class="string">'./components/AddToCart.js'</span>));
+<span class="function">island</span>(<span class="string">'ReviewSection'</span>, () =&gt; <span class="keyword">import</span>(<span class="string">'./components/ReviewSection.js'</span>));
+<span class="function">island</span>(<span class="string">'NavMenu'</span>, () =&gt; <span class="keyword">import</span>(<span class="string">'./components/NavMenu.js'</span>));
+
+<span class="comment">// Find all [data-island] elements and schedule hydration</span>
+<span class="function">hydrateIslands</span>();</code></pre>
+
+          <p>You can also use <code>autoIslands</code> to register and hydrate in one step:</p>
+
+<pre><code><span class="keyword">import</span> { autoIslands } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="function">autoIslands</span>({
+  AddToCart: { loader: () =&gt; <span class="keyword">import</span>(<span class="string">'./components/AddToCart.js'</span>), mode: <span class="string">'action'</span> },
+  ReviewSection: { loader: () =&gt; <span class="keyword">import</span>(<span class="string">'./components/ReviewSection.js'</span>), mode: <span class="string">'visible'</span> },
+  NavMenu: { loader: () =&gt; <span class="keyword">import</span>(<span class="string">'./components/NavMenu.js'</span>), mode: <span class="string">'load'</span> },
+});</code></pre>
+
+          <h2 id="islands-lite">Lightweight Client-Only Islands (islands-lite)</h2>
+          <p>For static sites and content pages whose islands only need direct DOM, canvas, or third-party widget setup without the full reactive hydration runtime, import the self-contained loader from <code>what-framework/islands-lite</code> (or <code>what-server/islands-lite</code>). It has zero imports from <code>what-core</code>, <code>hydrate()</code>, or hydration data, bundling to roughly <strong>1.8 KB gzipped</strong> compared to roughly 27 KB gzipped for full <code>what-server/islands</code> (93% smaller).</p>
+
+          <p>Mark a client-only host on the server with <code>clientOnly</code>, <code>lite</code>, or <code>mode: 'light'</code> on <code>&lt;Island&gt;</code>. That emits <code>data-island-lite="true"</code>, which <code>hydrateIslands()</code> skips automatically so full islands and light islands can coexist on the same page:</p>
+
+<pre><code><span class="keyword">import</span> { Island } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="comment">// Server: mark a host for islands-lite (clientOnly, lite, or mode: 'light')</span>
+<span class="function">Island</span>({
+  name: <span class="string">'Sparkline'</span>,
+  as: <span class="string">'figure'</span>,
+  class: <span class="string">'sparkline-host'</span>,
+  clientOnly: <span class="keyword">true</span>,
+  mode: <span class="string">'visible'</span>,
+  props: { points: [<span class="number">4</span>, <span class="number">8</span>, <span class="number">6</span>, <span class="number">12</span>] },
+});</code></pre>
+
+<pre><code><span class="keyword">import</span> { registerLightIsland, mountLightIslands, onLightMount } <span class="keyword">from</span> <span class="string">'what-framework/islands-lite'</span>;
+
+<span class="comment">// Client: register a setup function or { mount } / { setup } module export</span>
+<span class="function">registerLightIsland</span>(<span class="string">'Sparkline'</span>, () =&gt; (el, props) =&gt; {
+  <span class="function">onLightMount</span>(() =&gt; {
+    el.dataset.count = String(props.points?.length ?? <span class="number">0</span>);
+    <span class="keyword">return</span> () =&gt; { <span class="keyword">delete</span> el.dataset.count; };
+  });
+}, { mode: <span class="string">'visible'</span>, priority: <span class="number">5</span> });
+
+<span class="comment">// Mount light islands across load, idle, visible, action, media, or static modes</span>
+<span class="keyword">const</span> dispose = <span class="function">mountLightIslands</span>({ onlyLite: <span class="keyword">true</span> });
+<span class="function">dispose</span>();</code></pre>
+
+          <p><code>what-framework/islands-lite</code> exports <code>onLightMount</code> so it never collides with <code>what-framework</code>'s core <code>onMount</code>. Importing directly from <code>what-server/islands-lite</code> exposes both <code>onMount</code> and <code>onLightMount</code>. Calling the returned <code>dispose()</code> function cancels pending observers/triggers and runs every registered cleanup.</p>
+
+          <h2 id="eslint-islands">Linting Islands Pages</h2>
+          <p>Pages under <code>src/pages/**</code> in an islands project render once on the server at build time, while interactive components live under <code>src/islands/**</code>. <code>eslint-plugin-what</code> exports a <code>configs.serverOnly</code> preset that disables the client read-once rules (<code>what/no-prop-read-once</code>, <code>what/no-state-read-once</code>, and <code>what/no-cleanup-reads-live</code>) for <code>src/pages/**/*.{js,jsx,ts,tsx}</code> while keeping them active for <code>src/islands/**</code>. Projects scaffolded with <code>npm create what@latest -- --template=islands</code> include this override automatically:</p>
+
+<pre><code><span class="comment">// eslint.config.js</span>
+<span class="keyword">import</span> what <span class="keyword">from</span> <span class="string">'eslint-plugin-what'</span>;
+
+<span class="keyword">export default</span> [
+  what.configs.recommended,
+  what.configs.serverOnly,
+];</code></pre>
+
+          <h2 id="island-stores">Island Stores</h2>
+          <p>When multiple islands need to share state (for example, a cart icon in the header and an "Add to Cart" button in the body), use <code>createIslandStore</code>. These stores are serialized during SSR and hydrated on the client so state survives the server-to-client transition:</p>
+
+<pre><code><span class="keyword">import</span> { h } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+<span class="keyword">import</span> { createIslandStore, useIslandStore } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="comment">// Declare a shared store. Same name = same instance.</span>
+<span class="keyword">const</span> cartStore = <span class="function">createIslandStore</span>(<span class="string">'cart'</span>, {
+  items: [],
+  count: <span class="number">0</span>,
+});
+
+<span class="comment">// Islands read and write the store like a normal object</span>
+<span class="keyword">function</span> <span class="function">AddToCart</span>({ product }) {
+  <span class="keyword">return</span> <span class="function">h</span>(<span class="string">'button'</span>, {
+    onclick: () =&gt; {
+      cartStore.items = [...cartStore.items, product];
+      cartStore.count = cartStore.count + <span class="number">1</span>;
+    },
+  }, <span class="string">'Add to cart'</span>);
+}
+
+<span class="comment">// A second island reads the same store by name</span>
+<span class="keyword">function</span> <span class="function">CartBadge</span>() {
+  <span class="keyword">const</span> cart = <span class="function">useIslandStore</span>(<span class="string">'cart'</span>, { items: [], count: <span class="number">0</span> });
+  <span class="keyword">return</span> <span class="function">h</span>(<span class="string">'span'</span>, {}, () =&gt; <span class="string">`Cart (${cart.count})`</span>);
+}</code></pre>
+
+          <div class="callout callout-warning">
+            <p class="callout-title">Module-scope stores are request-scoped on the server</p>
+            <p>A <code>createIslandStore()</code> call at module scope returns a concrete store in the browser, but on the server it returns a lazy handle. Reading or writing it outside an active render throws <code>ERR_ISLAND_STORE_OUTSIDE_RENDER</code>: <code>Island store "cart" was accessed outside an active server render.</code> That is deliberate: it is what stops one request from observing another request's cart. Touch the store only from inside a component that <code>renderDocument</code> or <code>renderPage</code> is rendering, never at module scope. Only keys present in the initial state become reactive properties, so a key added later is inert.</p>
+          </div>
+
+          <p>You do not have to serialize the stores yourself. <code>renderDocument()</code> takes a snapshot at the end of the render and writes it into the consolidated <code>&lt;script id="__what_data"&gt;</code> payload, and <code>hydrateIslands()</code> reads <code>islandStores</code> back out of that same script before it hydrates anything:</p>
+
+<pre><code><span class="comment">// Server: renderDocument emits the payload for you</span>
+<span class="comment">// &lt;script id="__what_data" type="application/json"&gt;</span>
+<span class="comment">//   {"loaderData":null,"resources":{},"islandStores":{"cart":{"items":[],"count":3}}}</span>
+<span class="comment">// &lt;/script&gt;</span>
+
+<span class="comment">// Client: hydrateIslands() restores the stores first, then the islands</span>
+<span class="function">hydrateIslands</span>();</code></pre>
+
+          <p>If you assemble the document by hand instead of using <code>renderDocument</code>, call <code>serializeIslandStores()</code> during the render and emit it under that same <code>id="__what_data"</code> script as an <code>islandStores</code> key, or call <code>hydrateIslandStores(data)</code> yourself on the client. <code>serializeIslandStores()</code> returns <code>{}</code> when called outside a render, because there is no request whose stores it could snapshot.</p>
+
+          <h2 id="progressive-enhancement">Progressive Enhancement</h2>
+          <p>Not every interactive feature needs a full island. For simple enhancements -- like a form that submits via fetch instead of a page reload -- use the progressive enhancement helpers:</p>
+
+<pre><code><span class="keyword">import</span> { enhance, enhanceForms } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="comment">// Enhance all forms with data-enhance attribute</span>
+<span class="function">enhanceForms</span>();
+
+<span class="comment">// Or target specific elements with a custom handler</span>
+<span class="function">enhance</span>(<span class="string">'.copy-button'</span>, (el) =&gt; {
+  el.addEventListener(<span class="string">'click'</span>, () =&gt; {
+    navigator.clipboard.writeText(el.dataset.text);
+    el.textContent = <span class="string">'Copied!'</span>;
+  });
+});</code></pre>
+
+          <p>Enhanced forms dispatch <code>form:response</code> and <code>form:error</code> custom events so you can react to the result without mounting a full component. A same-origin form carries the page's CSRF token when it has one (the <code>&lt;meta name="what-csrf-token"&gt;</code> tag <code>csrfMetaTag()</code> emits and the deploy adapters emit on uncached renders, a <code>what-csrf-token</code> field, or the <code>what-csrf</code> cookie); without one it posts anyway, as its native submit would, and the action endpoint accepts it when the browser marks the request same-origin (Fetch Metadata, or the Origin header), which is how a form on a cached page posts. A form aimed at another origin is never given the token:</p>
+
+<pre><code><span class="comment">// In your HTML</span>
+<span class="comment">// &lt;meta name="what-csrf-token" content="abc-123..."&gt;</span>
+<span class="comment">// &lt;form data-enhance method="POST" action="/subscribe"&gt;</span>
+<span class="comment">//   &lt;input name="email" type="email" /&gt;</span>
+<span class="comment">//   &lt;button&gt;Subscribe&lt;/button&gt;</span>
+<span class="comment">// &lt;/form&gt;</span>
+
+<span class="comment">// Listen for the response</span>
+document.querySelector(<span class="string">'form'</span>).addEventListener(<span class="string">'form:response'</span>, (e) =&gt; {
+  <span class="comment">// A followed same-origin redirect would navigate away and</span>
+  <span class="comment">// discard this innerHTML. Cancel the event to stay put.</span>
+  e.<span class="function">preventDefault</span>();
+  <span class="keyword">if</span> (e.detail.ok) {
+    e.target.innerHTML = <span class="string">'&lt;p&gt;Subscribed!&lt;/p&gt;'</span>;
+  }
+});</code></pre>
+
+          <p>The <code>form:response</code> detail is <code>{ response, ok, redirected }</code> and the event is cancelable. If the fetch followed a same-origin redirect and you do not cancel, the enhancer navigates the page there so the enhanced submit lands where a plain HTML submit would. The encoding follows the form's own <code>enctype</code>, exactly as a browser submit does, so add <code>enctype="multipart/form-data"</code> when you need to upload file bytes rather than just file names. The token is looked up from the meta tag, then a hidden <code>what-csrf-token</code> or <code>_csrf</code> field, then the <code>what-csrf</code> cookie, and is never attached to a cross-origin request.</p>
+
+          <h2 id="priority-hydration">Priority Hydration</h2>
+          <p>When multiple islands are scheduled to hydrate at the same time, What processes them in priority order. Higher priority islands hydrate first:</p>
+
+<pre><code><span class="comment">// Critical island, hydrates first</span>
+<span class="function">Island</span>({ name: <span class="string">'SearchBar'</span>, mode: <span class="string">'load'</span>, priority: <span class="number">10</span> })
+
+<span class="comment">// Low priority, hydrates after everything else</span>
+<span class="function">Island</span>({ name: <span class="string">'Analytics'</span>, mode: <span class="string">'idle'</span>, priority: <span class="number">0</span> })</code></pre>
+
+          <p>Priority only orders islands against each other <em>inside the hydration queue</em>, and an island joins the queue when its trigger fires, not when it is registered. The mode adds its own weight on the way in: <code>load</code> adds 1000 to the declared priority and <code>action</code> adds 500, so a <code>priority</code> number really orders islands within the same mode.</p>
+          <p><code>boostIslandPriority(name, newPriority)</code> re-sorts entries that are already queued. An island still waiting on <code>requestIdleCallback</code>, an <code>IntersectionObserver</code>, a media query or a first interaction is not queued yet, so boosting it does nothing.</p>
+
+          <h2 id="debugging">Debugging</h2>
+          <p>Call <code>getIslandStatus()</code> at any time to inspect the current state of the island system:</p>
+
+<pre><code><span class="keyword">import</span> { getIslandStatus } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="keyword">const</span> status = <span class="function">getIslandStatus</span>();
+console.log(status);
+<span class="comment">// {</span>
+<span class="comment">//   registered: ['AddToCart', 'ReviewSection', 'NavMenu'],</span>
+<span class="comment">//   hydrated: 1,</span>
+<span class="comment">//   pending: 2,</span>
+<span class="comment">//   queue: [</span>
+<span class="comment">//     { name: 'AddToCart', priority: 500 },   // mode 'action' adds 500</span>
+<span class="comment">//     { name: 'ReviewSection', priority: 0 },</span>
+<span class="comment">//   ],</span>
+<span class="comment">//   stores: ['cart'],</span>
+<span class="comment">// }</span></code></pre>
+
+          <p>Each island also dispatches an <code>island:hydrated</code> custom event when it finishes hydrating, which you can use for performance tracking or analytics.</p>
+
+          <div class="callout callout-note">
+            <p class="callout-title">Islands vs Regular Components</p>
+            <p>Islands are designed for multi-page applications with server-side rendering. Each page is its own HTML document, and islands add interactivity to specific parts. If you are building a single-page application where the whole page is already client-rendered, use regular components instead -- there is no benefit to the islands pattern when all your JavaScript is already loaded.</p>
+          </div>
+
+          <div class="page-nav">
+            <a href="./deployment.html">
+              <span class="label">Previous</span>
+              <span class="title">Deployment</span>
+            </a>
+            <a href="./ssr.html" class="next">
+              <span class="label">Next</span>
+              <span class="title">Server Rendering</span>
+            </a>
+          </div>
+        </div>
+
+        <aside class="toc">
+          <div class="toc-title">On This Page</div>
+          <ul class="toc-links">
+            <li><a href="#the-concept">The Concept</a></li>
+            <li><a href="#hydration-modes">Hydration Modes</a></li>
+            <li><a href="#island-component">The Island Component</a></li>
+            <li><a href="#registering-islands">Registering Islands</a></li>
+            <li><a href="#islands-lite">Lightweight Islands (islands-lite)</a></li>
+            <li><a href="#eslint-islands">Linting Islands Pages</a></li>
+            <li><a href="#island-stores">Island Stores</a></li>
+            <li><a href="#progressive-enhancement">Progressive Enhancement</a></li>
+            <li><a href="#priority-hydration">Priority Hydration</a></li>
+            <li><a href="#debugging">Debugging</a></li>
+          </ul>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          document.querySelectorAll('.toc-links a').forEach(a => {
+            a.classList.toggle('active', a.getAttribute('href') === '#' + entry.target.id);
+          });
+        }
+      });
+    }, { rootMargin: '-100px 0px -66%' });
+    document.querySelectorAll('h2[id], h3[id]').forEach(el => observer.observe(el));
+  </script>
+</body>
+</html>

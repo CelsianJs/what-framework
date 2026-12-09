@@ -9,7 +9,7 @@
     "dev": "node --watch server.js"
   },
   "dependencies": {
-    "what-framework": "0.16.1",
-    "what-server": "0.16.1"
+    "what-framework": "0.17.0",
+    "what-server": "0.17.0"
   }
 }

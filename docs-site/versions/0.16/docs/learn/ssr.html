@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Server Rendering · What Framework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../../theme.js"></script>
+  <script src="../copy-code.js"></script>
+</head>
+<body>
+  <nav>
+    <div class="nav-left">
+      <a href="../" class="logo">What <span class="logo-badge">v0.16.1</span></a>
+      <div class="nav-links">
+        <a href="./" class="active">Learn</a>
+        <a href="../reference/">Reference</a>
+        <a href="../tutorial/">Tutorial</a>
+      </div>
+    </div>
+    <div class="nav-right">
+      <button class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Get Started</div>
+        <ul class="sidebar-links">
+          <li><a href="./">Quick Start</a></li>
+          <li><a href="./coming-from-react.html">Coming from React</a></li>
+          <li><a href="./signals.html">Signals</a></li>
+          <li><a href="./components.html">Components</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Core Concepts</div>
+        <ul class="sidebar-links">
+          <li><a href="./effects.html">Effects</a></li>
+          <li><a href="./control-flow.html">Control Flow</a></li>
+          <li><a href="./lifecycle.html">Lifecycle</a></li>
+          <li><a href="./context.html">Context</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Data &amp; State</div>
+        <ul class="sidebar-links">
+          <li><a href="./data-fetching.html">Data Fetching</a></li>
+          <li><a href="./forms.html">Forms</a></li>
+          <li><a href="./stores.html">Stores</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Navigation &amp; Caching</div>
+        <ul class="sidebar-links">
+          <li><a href="./routing.html">Routing</a></li>
+          <li><a href="./caching.html">Caching</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Full-Stack</div>
+        <ul class="sidebar-links">
+          <li><a href="./data-loading.html">Data Loading</a></li>
+          <li><a href="./actions.html">Server Actions</a></li>
+          <li><a href="./caching-isr.html">Caching &amp; ISR</a></li>
+          <li><a href="./deployment.html">Deployment</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-title">Advanced</div>
+        <ul class="sidebar-links">
+          <li><a href="./islands.html">Islands</a></li>
+          <li><a href="./ssr.html" class="active">Server Rendering</a></li>
+          <li><a href="./animation.html">Animation</a></li>
+          <li><a href="./accessibility.html">Accessibility</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-wrapper">
+        <div class="content-inner">
+          <h1>Server Rendering</h1>
+          <p class="subtitle">Render pages on the server for instant loads and SEO.</p>
+
+          <div class="callout">
+            <p class="callout-title">Server modules can be written with JSX, h() or both</p>
+            <p>what-compiler has a server target: when Vite transforms a module for the server, the What Vite plugin compiles its JSX to string templates that every renderer on this page accepts, so the same components render on the server and in the browser. When the optional native Rust/OXC backend (<code>packages/compiler-native</code>) is available, <code>what-compiler/vite</code> uses it automatically for both DOM and SSR lowering with transparent Babel fallback (opt out with <code>WHAT_COMPILER_JS=1</code> or <code>what({ native: false })</code>). <code>h()</code> trees and components compiled for the server nest inside each other in both directions. Builds that do not use the Vite plugin set <code>generate: "ssr"</code> on the Babel plugin for their server bundle. The examples on this page use <code>h()</code>, which needs no build step at all; it is what the <code>fullstack</code> scaffold uses.</p>
+          </div>
+
+          <h2 id="render-to-string">renderToString</h2>
+          <p>The simplest way to render on the server. Pass a virtual node tree and get back a complete HTML string synchronously. Components are called as functions, event handlers are stripped, and all attributes are properly escaped:</p>
+
+<pre><code><span class="keyword">import</span> { h } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+<span class="keyword">import</span> { renderToString } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="keyword">function</span> <span class="function">Greeting</span>({ name }) {
+  <span class="keyword">return</span> <span class="function">h</span>(<span class="string">'div'</span>, { class: <span class="string">'greeting'</span> },
+    <span class="function">h</span>(<span class="string">'h1'</span>, {}, <span class="string">`Hello, ${name}!`</span>),
+    <span class="function">h</span>(<span class="string">'p'</span>, {}, <span class="string">'Welcome to the site.'</span>),
+  );
+}
+
+<span class="keyword">const</span> html = <span class="function">renderToString</span>(
+  <span class="function">h</span>(Greeting, { name: <span class="string">'Alice'</span> })
+);
+
+console.log(html);
+<span class="comment">// &lt;div class="greeting"&gt;&lt;h1&gt;Hello, Alice!&lt;/h1&gt;&lt;p&gt;Welcome to the site.&lt;/p&gt;&lt;/div&gt;</span></code></pre>
+
+          <p>Use this in your server handler to return fully rendered HTML. It handles text nodes, arrays, nested components, void elements (like <code>&lt;img&gt;</code> and <code>&lt;br&gt;</code>), and properly escapes all attribute values and text content to prevent XSS.</p>
+
+          <p>To make that HTML interactive, the client calls <code>hydrate(vnode, container)</code> from <code>what-framework</code> with a tree that matches what the server rendered.</p>
+
+          <div class="callout callout-warning">
+            <p class="callout-title">The client entry may go through what-compiler; the components it hydrates may not</p>
+            <p><code>hydrate()</code> needs a tree it can still walk, so that it can match each vnode against the server's node and adopt it. what-compiler emits one for the JSX you hand it directly: <code>hydrate(&lt;App /&gt;)</code> lowers to <code>hydrate(_$componentVNode(App, ...))</code>, which describes the component rather than running it, so the walk reaches the server's nodes and reuses them.</p>
+            <p>What that does not change is the component's own body. A component lowered by what-compiler for the client returns a cloned template, which is finished DOM, so <code>hydrate()</code> can only replace the server's markup with it and warn in development: the page is correct and interactive, but the server's nodes are not reused. For reuse today, write the components in a hydrated tree with <code>h()</code>, which is what the <code>fullstack</code> scaffold does, or with the automatic JSX runtime (<code>jsxImportSource: "what-framework"</code>), which compiles JSX down to <code>h()</code> calls.</p>
+          </div>
+
+          <h2 id="render-to-stream">renderToStream</h2>
+          <p>Streaming sends the page shell to the browser as soon as it is rendered, instead of waiting for the slowest data on the page. Everything outside a <code>&lt;Suspense&gt;</code> that is still waiting goes out at once, with the fallback in place; each boundary follows when its data is ready, swapped in by a small inline script, with its data sent ahead of it for hydration. <code>renderToStream</code> returns a stream you consume once: <code>pipe()</code> it into a Node response, return its <code>readable</code> from a Fetch-style handler, or iterate its string chunks:</p>
+
+<pre><code><span class="keyword">import</span> { h } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+<span class="keyword">import</span> { renderToStream } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="comment">// In your server handler (Node.js example)</span>
+app.get(<span class="string">'/'</span>, <span class="keyword">async</span> (req, res) =&gt; {
+  res.setHeader(<span class="string">'Content-Type'</span>, <span class="string">'text/html'</span>);
+
+  <span class="keyword">const</span> stream = <span class="function">renderToStream</span>(
+    <span class="function">h</span>(App, { url: req.url }),
+    { nonce: res.locals.nonce }   <span class="comment">// set on every inline script</span>
+  );
+
+  <span class="keyword">await</span> stream.shellReady;       <span class="comment">// the shell rendered: status and headers are final</span>
+  stream.<span class="function">pipe</span>(res);              <span class="comment">// honours backpressure and ends the response</span>
+});
+
+<span class="comment">// Workers, Deno, Bun, Vercel: a Fetch-style handler</span>
+<span class="keyword">export default</span> {
+  <span class="function">fetch</span>(request) {
+    <span class="keyword">return new</span> Response(<span class="function">renderToStream</span>(<span class="function">h</span>(App)).readable, { headers: { <span class="string">'content-type'</span>: <span class="string">'text/html'</span> } });
+  },
+};</code></pre>
+
+          <p>Async components work too. Inside a <code>&lt;Suspense&gt;</code>, a component that returns a Promise makes that boundary stream later; outside any boundary, the shell waits for it. The browser can paint the page header and the fallbacks while the database query for the content is still running.</p>
+
+          <p>As with <code>renderToString</code>, <code>useEffect</code> bodies never run on the server, and <code>onMount</code> callbacks never run on either path. Keep browser-only work in <code>onMount</code>.</p>
+
+          <p>A stream is not a promise. For the whole page as one settled string (a cache, ISR, a crawler) use <code>renderDocument</code> or <code>renderToStringAsync</code>. With a strict CSP and no nonce, pass <code>noScripts: true</code>: boundaries still arrive as templates, and the client entry calls <code>applyStreamedBoundaries()</code> from <code>what-framework</code> before hydrating. Every error the render contains reaches <code>onError(error, { phase })</code>; production pages carry no error details.</p>
+
+          <h2 id="document-options">Document Shell Options</h2>
+          <p><code>renderDocument()</code> and <code>renderDocumentStream()</code> accept a third <code>DocumentOptions</code> argument to control the outer <code>&lt;html&gt;</code>, <code>&lt;head&gt;</code>, and <code>&lt;body&gt;</code> shell cleanly without hand-editing raw HTML strings:</p>
+          <ul>
+            <li><strong><code>viewport</code></strong> (<code>string | false</code>): sets <code>&lt;meta name="viewport"&gt;</code> content (defaults to <code>'width=device-width, initial-scale=1'</code>), or pass <code>false</code> to omit it. If <code>&lt;Head&gt;</code> or <code>options.head</code> already emits a <code>&lt;meta name="viewport"&gt;</code> tag, What suppresses the default tag automatically so duplicate viewport meta tags are never emitted. <code>generateStaticPage()</code> applies the same deduplication when <code>page.meta</code> includes <code>viewport</code>.</li>
+            <li><strong><code>htmlAttrs</code></strong> and <strong><code>bodyAttrs</code></strong>: attribute maps (<code>Record&lt;string, string | boolean | null | undefined&gt;</code>) applied to <code>&lt;html&gt;</code> and <code>&lt;body&gt;</code> with strict attribute-name validation (rejecting event handlers, unsafe characters, and refused attributes) and HTML escaping. <code>htmlAttrs.lang</code> merges cleanly with <code>lang</code>, and <code>bodyAttrs.class</code> merges cleanly with <code>bodyClass</code> without duplicate attributes.</li>
+          </ul>
+
+<pre><code><span class="keyword">import</span> { renderDocument } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="keyword">const</span> html = <span class="keyword">await</span> <span class="function">renderDocument</span>(pageModule, { params }, {
+  lang: <span class="string">'en'</span>,
+  htmlAttrs: { dir: <span class="string">'ltr'</span>, <span class="string">'data-theme'</span>: <span class="string">'dark'</span> },
+  bodyClass: <span class="string">'app-shell'</span>,
+  bodyAttrs: { class: <span class="string">'has-nav'</span>, <span class="string">'data-surface'</span>: <span class="string">'docs'</span> },
+  viewport: <span class="string">'width=device-width, initial-scale=1, viewport-fit=cover'</span>,
+  clientEntry: <span class="string">'/src/entry-client.js'</span>,
+});</code></pre>
+
+          <h2 id="define-page">definePage</h2>
+          <p>Use <code>definePage</code> to declare how a page should be rendered. The call itself just returns your config with <code>mode</code> defaulting to <code>'static'</code>; the static exporter and the deploy adapter are what read it. Four modes are recognized:</p>
+          <ul>
+            <li><strong><code>static</code></strong> (default) -- Pre-render at build time. The static exporter writes the route to disk, and <code>generateStaticPage</code> drops your own <code>scripts</code> array. Best for content that rarely changes.</li>
+            <li><strong><code>server</code></strong> -- Render on every request. The deploy adapter bypasses the ISR cache for this mode and answers with <code>Cache-Control: private, no-store</code>. Use it for personalized or dynamic pages that depend on cookies, headers, or real-time data.</li>
+            <li><strong><code>client</code></strong> -- Not pre-rendered: the static exporter skips the route. It does not mean the server sends an empty shell, because both the request-time adapter and <code>generateStaticPage</code> still render the component to real HTML. <code>generateStaticPage</code> additionally appends <code>&lt;script type="module" src="/@what/client.js"&gt;</code>, a URL no What runtime serves, so point the page at your own client entry instead.</li>
+            <li><strong><code>hybrid</code></strong> -- Pre-rendered at build time like <code>static</code>, with interactive islands layered on top. The best of both worlds for content-heavy pages with a few interactive widgets.</li>
+          </ul>
+
+<pre><code><span class="comment">// src/pages/blog/[slug].js: static blog post, built once at deploy time</span>
+<span class="keyword">import</span> { definePage } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="keyword">export default</span> <span class="function">definePage</span>({
+  mode: <span class="string">'static'</span>,
+  component: BlogPost,
+  title: <span class="string">'My First Post'</span>,
+  meta: { description: <span class="string">'An introduction to What Framework.'</span> },
+});</code></pre>
+
+<pre><code><span class="comment">// src/pages/dashboard.js: server-rendered, fresh data on each request</span>
+<span class="keyword">import</span> { definePage } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="keyword">export default</span> <span class="function">definePage</span>({
+  mode: <span class="string">'server'</span>,
+  component: Dashboard,
+  title: <span class="string">'Dashboard'</span>,
+});</code></pre>
+
+<pre><code><span class="comment">// src/pages/products/[id].js: hybrid, static page plus a cart island</span>
+<span class="keyword">import</span> { definePage } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="keyword">export default</span> <span class="function">definePage</span>({
+  mode: <span class="string">'hybrid'</span>,
+  component: ProductPage,
+  title: <span class="string">'Widget Pro'</span>,
+  islands: [<span class="string">'AddToCart'</span>, <span class="string">'ReviewSection'</span>],
+});</code></pre>
+
+          <h2 id="server-components">Server Components</h2>
+          <p><code>server()</code> tags a component as server-only. Be precise about what that buys you today: the whole implementation is <code>Component._server = true</code>, and nothing else in What reads that flag. There is no bundler integration, no compiler handling and no client/server split, so the component still ends up in your client bundle and its body still runs if the client renders it:</p>
+
+<pre><code><span class="keyword">import</span> { h } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+<span class="keyword">import</span> { server } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="comment">// Marks intent for your own tooling. It does not remove the</span>
+<span class="comment">// component from the client bundle, so keep secrets out of it.</span>
+<span class="keyword">const</span> UserProfile = <span class="function">server</span>(<span class="keyword">function</span>({ user }) {
+  <span class="keyword">return</span> <span class="function">h</span>(<span class="string">'div'</span>, { class: <span class="string">'profile'</span> },
+    <span class="function">h</span>(<span class="string">'img'</span>, { src: user.avatar, alt: user.name }),
+    <span class="function">h</span>(<span class="string">'h2'</span>, {}, user.name),
+    <span class="function">h</span>(<span class="string">'p'</span>, {}, user.bio),
+  );
+});</code></pre>
+
+          <p>Do not put a database query, an env var or a secret inside a component and rely on <code>server()</code> to keep it off the client. The surfaces that genuinely only ever run on the server are a page module's <code>export const loader</code>, your own API routes, and the body of an <code>action()</code> reached through <code>/__what_action</code>. Fetch there, then pass plain data down as props to components like the one above.</p>
+
+          <h2 id="server-actions">Server Actions</h2>
+          <p>Server actions let you define server-side functions that can be called directly from client code. Define an action on the server, and the client calls it via an automatic RPC mechanism over <code>fetch</code>:</p>
+
+<pre><code><span class="keyword">import</span> { action } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="comment">// Define a server action</span>
+<span class="keyword">const</span> saveUser = <span class="function">action</span>(<span class="keyword">async</span> (data) =&gt; {
+  <span class="keyword">const</span> user = <span class="keyword">await</span> db.users.create(data);
+  <span class="keyword">return</span> { success: <span class="keyword">true</span>, id: user.id };
+}, {
+  id: <span class="string">'saveUser'</span>,
+  onSuccess: (result) =&gt; console.log(<span class="string">'Saved:'</span>, result.id),
+  revalidate: [<span class="string">'/users'</span>],
+});</code></pre>
+
+          <p>Give every action an explicit <code>id</code> unless you build with <code>what-compiler</code>, which supplies a deterministic one. Without either, <code>action()</code> generates a random id per process and warns; the client and server bundles then disagree about the name and every dispatch answers 404.</p>
+          <p><code>revalidate</code> works on both sides. In the served endpoint it purges those paths from the ISR cache (with <code>revalidateTags</code>, the tags). On the client, the call is a transition: after the action answers, <code>invalidatePath(path)</code> refetches the queries and route data read on each path, and <code>invalidates: [key]</code> refetches query keys, inside that transition, so the screen goes from the old data to the new in one commit. The call resolves once those refetches have landed. See <a href="https://github.com/CelsianJs/what-framework/blob/main/docs/DATA.md">DATA.md</a>.</p>
+
+          <h3 id="use-action-state">useActionState</h3>
+          <p>React 19's <code>useActionState</code> runs an action inside a transition and keeps its result. <code>state</code> and <code>isPending</code> are accessors; dispatches queue, each receiving the state the previous one returned, and the new state commits in the same flush as the data the action revalidated:</p>
+
+<pre><code><span class="keyword">import</span> { useActionState } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+<span class="keyword">import</span> { action } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="keyword">const</span> saveUser = <span class="function">action</span>(<span class="keyword">async</span> (data) =&gt; ({ id: <span class="number">1</span>, ...data }), { id: <span class="string">'saveUser'</span>, revalidate: [<span class="string">'/users'</span>] });
+
+<span class="keyword">export function</span> <span class="function">SaveButton</span>() {
+  <span class="keyword">const</span> [saved, save, isPending] = <span class="function">useActionState</span>(<span class="keyword">async</span> (previous, user) =&gt; {
+    <span class="keyword">try</span> {
+      <span class="keyword">return</span> { user: <span class="keyword">await</span> <span class="function">saveUser</span>(user) };
+    } <span class="keyword">catch</span> (error) {
+      <span class="keyword">return</span> { error: error.message };
+    }
+  }, <span class="keyword">null</span>);
+
+  <span class="keyword">return</span> (
+    &lt;div&gt;
+      &lt;button onClick={() =&gt; save({ name: <span class="string">'Alice'</span> })} disabled={() =&gt; isPending()}&gt;
+        {() =&gt; (isPending() ? <span class="string">'Saving...'</span> : <span class="string">'Save User'</span>)}
+      &lt;/button&gt;
+      {() =&gt; (saved()?.error ? &lt;p class="error"&gt;{saved().error}&lt;/p&gt; : <span class="keyword">null</span>)}
+      {() =&gt; (saved()?.user ? &lt;p class="success"&gt;Saved with ID: {saved().user.id}&lt;/p&gt; : <span class="keyword">null</span>)}
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+          <p>An error the action throws (instead of returning) reaches the nearest <code>&lt;ErrorBoundary&gt;</code>, as in React, and drops the dispatches queued behind it. The thunks make each dynamic part update on every path. Compiled, they are optional: what-compiler wraps any JSX expression that makes a zero-argument call in a reactive region. Without the compiler (<code>h()</code>, or the automatic JSX runtime) nothing is wrapped, so a bare read is evaluated once at creation.</p>
+
+          <h3 id="form">&lt;Form&gt; and useFormStatus</h3>
+          <p><code>&lt;Form action&gt;</code> renders a real <code>&lt;form method="post"&gt;</code>, so it submits with JavaScript disabled; on a mounted page it runs the action as a transition instead, and <code>useFormStatus()</code> inside it reads the submission:</p>
+
+<pre><code><span class="keyword">import</span> { useFormStatus } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+<span class="keyword">import</span> { action, Form } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="keyword">const</span> subscribe = <span class="function">action</span>(<span class="keyword">async</span> ({ email }) =&gt; ({ ok: !!email }), { id: <span class="string">'subscribe'</span> });
+
+<span class="keyword">function</span> <span class="function">Submit</span>() {
+  <span class="keyword">const</span> status = <span class="function">useFormStatus</span>();
+  <span class="keyword">return</span> &lt;button disabled={() =&gt; status.pending()}&gt;{() =&gt; (status.pending() ? <span class="string">'Sending...'</span> : <span class="string">'Subscribe'</span>)}&lt;/button&gt;;
+}
+
+<span class="keyword">export function</span> <span class="function">Newsletter</span>() {
+  <span class="keyword">return</span> (
+    &lt;Form action={subscribe} redirect=<span class="string">"/thanks"</span>&gt;
+      &lt;input name=<span class="string">"email"</span> type=<span class="string">"email"</span> /&gt;
+      &lt;Submit /&gt;
+    &lt;/Form&gt;
+  );
+}</code></pre>
+
+          <p>A server action receives the fields as an object; a client function (the dispatch of <code>useActionState</code>) receives the <code>FormData</code>. The form is reset once the action has succeeded: its uncontrolled fields clear, and a controlled one keeps what its <code>value</code> or <code>checked</code> prop holds, as in React 19. Without JavaScript, the action endpoint answers <code>303</code> to <code>redirect</code>.</p>
+
+          <h3 id="use-optimistic">useOptimistic</h3>
+          <p>Show the user an instant result while the server processes the real mutation. If the server call fails, the optimistic update is automatically rolled back:</p>
+
+<pre><code><span class="keyword">import</span> { signal, startTransition, useOptimistic } <span class="keyword">from</span> <span class="string">'what-framework'</span>;
+
+<span class="keyword">function</span> <span class="function">LikeButton</span>({ postId, initialCount }) {
+  <span class="keyword">const</span> likes = <span class="function">signal</span>(initialCount);
+  <span class="comment">// React 19's shape: [optimistic, addOptimistic]; optimistic() is an accessor</span>
+  <span class="keyword">const</span> [shown, addLike] = <span class="function">useOptimistic</span>(likes, (count, delta) =&gt; count + delta);
+
+  <span class="keyword">const</span> like = () =&gt; <span class="function">startTransition</span>(<span class="keyword">async</span> () =&gt; {
+    <span class="function">addLike</span>(<span class="number">1</span>); <span class="comment">// shows +1 at once</span>
+    <span class="keyword">const</span> res = <span class="keyword">await</span> fetch(<span class="string">`/api/posts/${postId}/like`</span>, { method: <span class="string">'POST'</span> });
+    <span class="keyword">const</span> { count } = <span class="keyword">await</span> res.json();
+    <span class="comment">// After an await, a write is a transition of its own</span>
+    <span class="function">startTransition</span>(() =&gt; <span class="function">likes</span>(count));
+  });
+
+  <span class="keyword">return</span> &lt;button onClick={like}&gt;Like ({() =&gt; <span class="function">shown</span>()})&lt;/button&gt;;
+}</code></pre>
+
+          <p><code>addLike(1)</code> shows the optimistic count at once. The overlay lasts as long as the transition it was added in: when the transition commits, it drops in the same flush that shows the server's count, so the number never flickers, and when the action rejects, it drops alone (the count goes back) and the promise <code>startTransition</code> returns rejects. <code>useOptimistic</code> from <code>what-framework/server</code> is the same function. See <a href="https://github.com/CelsianJs/what-framework/blob/main/docs/ASYNC.md">ASYNC.md</a>.</p>
+          <p>The thunk around <code>shown()</code> keeps the label following the optimistic state on every path. Compiled, a bare <code>{shown()}</code> works as well, since the compiler wraps a zero-argument call; with <code>h()</code> or the automatic JSX runtime it is inserted once and the count never moves.</p>
+
+          <h2 id="csrf-protection">CSRF Protection</h2>
+          <p>Server actions include built-in CSRF protection. What provides utilities for token management and a fail-closed default that prevents silent security vulnerabilities:</p>
+
+<pre><code><span class="keyword">import</span> {
+  generateCsrfToken,
+  csrfMetaTag,
+  nodeActionMiddleware,
+} <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="comment">// Server: generate a token per session</span>
+app.use((req, res, next) =&gt; {
+  <span class="keyword">if</span> (!req.session.csrfToken) {
+    req.session.csrfToken = <span class="function">generateCsrfToken</span>();
+  }
+  next();
+});
+
+<span class="comment">// Server: inject the token into your HTML</span>
+<span class="keyword">const</span> html = <span class="string">`
+  &lt;head&gt;
+    ${<span class="function">csrfMetaTag</span>(req.session.csrfToken)}
+  &lt;/head&gt;
+`</span>;
+<span class="comment">// Renders: &lt;meta name="what-csrf-token" content="abc-123..."&gt;</span>
+
+<span class="comment">// Server: mount the /__what_action endpoint</span>
+app.use(<span class="function">nodeActionMiddleware</span>({
+  getCsrfToken: (req) =&gt; req.session.csrfToken,
+}));</code></pre>
+
+          <p>Mount the endpoint with <code>nodeActionMiddleware</code> rather than writing the route by hand. The client wrapper sends the action name in an <code>X-What-Action</code> header and posts only <code>{ args }</code> as the body, while a plain no-JS form sends it as a hidden <code>_action</code> field, so a handwritten route that reads <code>req.body.actionId</code> answers 404 to every request. The middleware handles both shapes, parses the body by content type, caps it at 1 MB and then dispatches through <code>handleActionRequest</code>, which is the low-level dispatcher rather than a route handler. On edge runtimes (Deno, Bun, Cloudflare Workers) use <code>fetchActionHandler({ getCsrfToken })</code> instead, which takes a <code>Request</code> and returns a <code>Response</code>.</p>
+
+          <p>The action endpoint first asks the browser where the request comes from. Every current browser sends <code>Sec-Fetch-Site</code> (or an <code>Origin</code> header) with a POST: a request it marks cross-site, or whose origin is not this host, is refused with 403, and one it marks same-origin passes without a token. That is how a form on a cached or streamed page posts, since its shared HTML can never carry a visitor's token. The token check below applies to requests that carry neither header, and to any request that sends a token anyway. <code>createRequestHandler({ csrf: { trustedOrigins: ['https://app.example'] } })</code> lets other origins of the app post.</p>
+          <p><code>handleActionRequest</code> uses fail-closed semantics: if no CSRF token reaches it, it returns a 500 error explaining the misconfiguration rather than silently accepting the request. Token comparison uses constant-time string matching to prevent timing attacks. The client reads the token from the <code>&lt;meta&gt;</code> tag automatically (falling back to the <code>what-csrf</code> cookie) and sends it with every action request.</p>
+
+          <div class="callout callout-warning">
+            <p class="callout-title">Server Runtime Required</p>
+            <p>Server actions need a server runtime to handle the <code>/__what_action</code> endpoint. They work with Node.js, Deno, Bun, and edge runtimes such as Cloudflare Workers. For purely static sites without a server, use client-side <code>fetch</code> calls to your API instead of server actions.</p>
+          </div>
+
+          <h2 id="static-generation">Static Site Generation</h2>
+          <p>Use <code>generateStaticPage</code> to pre-render pages at build time. It renders your page component through <code>renderToString</code> inside a server render scope, then wraps the output in a full HTML document with the configured title, meta tags, styles, and island scripts. Because the component gets a real component frame, a statically generated page can use <code>useState</code>, <code>useSignal</code>, <code>useMemo</code>, <code>useRef</code> and a root <code>Context.Provider</code>; as on every <code>renderToString</code> path, <code>useEffect</code> bodies are suppressed and <code>onMount</code> never runs. The <code>data</code> object is passed to the component as its props, minus a <code>key</code> field if you have one, which the vnode layer consumes:</p>
+
+<pre><code><span class="keyword">import</span> { generateStaticPage, definePage } <span class="keyword">from</span> <span class="string">'what-framework/server'</span>;
+
+<span class="keyword">const</span> page = <span class="function">definePage</span>({
+  mode: <span class="string">'hybrid'</span>,
+  component: BlogPost,
+  title: <span class="string">'My Post'</span>,
+  meta: { description: <span class="string">'A great article.'</span> },
+  styles: [<span class="string">'/styles/blog.css'</span>],
+  islands: [<span class="string">'CommentSection'</span>],
+});
+
+<span class="keyword">const</span> html = <span class="function">generateStaticPage</span>(page, { slug: <span class="string">'my-post'</span> });
+<span class="comment">// Full HTML document with &lt;!DOCTYPE html&gt;, &lt;head&gt;, island hydration script</span></code></pre>
+
+          <p>The island hydration script, a <code>&lt;script type="module"&gt;</code> that imports and calls <code>hydrateIslands()</code>, is emitted whenever the page declares a non-empty <code>islands</code> array, in any mode. What <code>mode: 'static'</code> changes is your own <code>scripts</code> array, which is dropped. The names inside <code>islands</code> are only used as a has-islands switch; they are never written into the document, so each island still needs its own <code>Island</code> marker in the component and its own <code>island()</code> registration on the client.</p>
+
+          <div class="callout callout-warning">
+            <p class="callout-title">generateStaticPage drops &lt;Head&gt; tags</p>
+            <p><code>generateStaticPage</code> opens a head sink for the render but never serializes it, so a <code>&lt;Head&gt;</code> declared inside the page contributes nothing to the document. The <code>&lt;head&gt;</code> it emits is built only from the <code>title</code> and <code>meta</code> you hand <code>definePage</code>. For per-page head tags, render with <code>renderToStringWithHead</code> and place the returned <code>head</code> string in your own document, or use <code>renderDocument</code>, which serializes the head into the document it returns and emits the hydration payload as well. Both were checked: each one carries the page's title, meta and link tags through. <code>renderPage</code> and <code>renderToStringAsync</code> return the same <code>head</code> string if you are already using one of them.</p>
+            <p>Both ways of writing a tag reach the head: <code>&lt;Head&gt;</code> collects its <code>title</code>, <code>meta</code> and <code>link</code> <em>props</em>, and its <code>&lt;title&gt;</code>, <code>&lt;meta&gt;</code> and <code>&lt;link&gt;</code> <em>children</em>, which share the props' dedup keys (a child beats a prop of the same <code>&lt;Head&gt;</code>). So <code>h(Head, { meta: [{ name: 'description', content: '…' }] })</code> and <code>&lt;Head&gt;&lt;meta name="description" content="…" /&gt;&lt;/Head&gt;</code> land in the same place. Any other child renders where the component sits, in the body.</p>
+          </div>
+
+          <div class="page-nav">
+            <a href="./islands.html">
+              <span class="label">Previous</span>
+              <span class="title">Islands Architecture</span>
+            </a>
+            <a href="./animation.html" class="next">
+              <span class="label">Next</span>
+              <span class="title">Animation</span>
+            </a>
+          </div>
+        </div>
+
+        <aside class="toc">
+          <div class="toc-title">On This Page</div>
+          <ul class="toc-links">
+            <li><a href="#render-to-string">renderToString</a></li>
+            <li><a href="#render-to-stream">renderToStream</a></li>
+            <li><a href="#document-options">Document Shell Options</a></li>
+            <li><a href="#define-page">definePage</a></li>
+            <li><a href="#server-components">Server Components</a></li>
+            <li><a href="#server-actions">Server Actions</a></li>
+            <li><a href="#csrf-protection">CSRF Protection</a></li>
+            <li><a href="#static-generation">Static Site Generation</a></li>
+          </ul>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          document.querySelectorAll('.toc-links a').forEach(a => {
+            a.classList.toggle('active', a.getAttribute('href') === '#' + entry.target.id);
+          });
+        }
+      });
+    }, { rootMargin: '-100px 0px -66%' });
+    document.querySelectorAll('h2[id], h3[id]').forEach(el => observer.observe(el));
+  </script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # What Framework, full agent guide
 
-> Release: v0.16.1 (minor line v0.16, released 2026-12-09). Archived v0.15 feed: https://whatfw.com/v/0.15/llms.txt
+> Release: v0.17.0 (minor line v0.17, released 2026-12-09). Archived v0.16 feed: https://whatfw.com/v/0.16/llms.txt
 > What is a signal-based reactive web framework built for AI agents. Components run once, no re-renders, no virtual DOM. The compiler lowers JSX to fine-grained DOM operations via an optional native Rust/OXC backend with transparent Babel fallback. A live MCP server (26 tools) lets agents inspect a running app, and its `what_fix` tool returns a code, fix, and worked example for any What error code offline. This file inlines the essentials an agent needs to write, debug, and ship correct What code.
 
 ---
@@ -459,7 +459,7 @@ npm install what-react
 
 - Repository: https://github.com/CelsianJs/what-framework
 - Docs site: https://whatfw.com/docs
-- Versioned feeds: [v0.16 (Latest)](https://whatfw.com/llms.txt), [v0.16 alias](https://whatfw.com/v/0.16/llms.txt), [v0.15 (Archived)](https://whatfw.com/v/0.15/llms.txt), [v0.14 (Archived)](https://whatfw.com/v/0.14/llms.txt)
+- Versioned feeds: [v0.17 (Latest)](https://whatfw.com/llms.txt), [v0.17 alias](https://whatfw.com/v/0.17/llms.txt), [v0.16 (Archived)](https://whatfw.com/v/0.16/llms.txt), [v0.15 (Archived)](https://whatfw.com/v/0.15/llms.txt), [v0.14 (Archived)](https://whatfw.com/v/0.14/llms.txt)
 - Agent patterns: https://github.com/CelsianJs/what-framework/blob/main/docs/AGENT-PATTERNS.md
 - MCP DevTools reference: https://github.com/CelsianJs/what-framework/blob/main/docs/MCP-DEVTOOLS.md
 - Compatibility matrix: https://github.com/CelsianJs/what-framework/blob/main/REACT-COMPAT.md
