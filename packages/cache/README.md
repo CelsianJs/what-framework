@@ -113,9 +113,16 @@ The full-stack starter sets it from `PUBLIC_ORIGIN`.
 
 ## Stores
 
-`createMemoryStore({ max })`, `createFilesystemStore({ dir })` and
-`createRedisStore({ client, prefix })` share one async interface (`get`, `set`,
-`delete`, `deleteByTag`, `deleteByPath`, `clear`, `keys`). Build entries with
+`createMemoryStore({ max })`, `createFilesystemStore({ dir })`,
+`createRedisStore({ client, prefix })` and `createKvStore({ namespace, prefix })`
+share one async interface (`get`, `set`, `delete`, `deleteByTag`,
+`deleteByPath`, `clear`, `keys`).
+
+`createKvStore` keeps the cache in a Cloudflare Workers KV namespace, so every
+isolate of a Worker shares it. Pass the binding, or a function that returns it
+(`namespace: () => env.WHAT_ISR_KV`, with `env` from `cloudflare:workers`).
+Entries expire after their stale window, and a key longer than KV's 512-byte
+limit is not cached. KV is eventually consistent, for about a minute. Build entries with
 `makeEntry(out, config, now)`, which fills the time fields and decides
 `private` and the stored `headers` from `out.headers` by the rule above.
 

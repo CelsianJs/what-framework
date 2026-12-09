@@ -946,6 +946,24 @@ runs many: a new isolate starts empty, and a purge reaches only the isolate
 that ran it (the others refresh when their copy goes stale). Pass a shared
 what-isr store for one cache across isolates.
 
+For a shared cache on Vura, build with `isrStore: 'kv'`. Vura then gives the
+project a Workers KV namespace per environment, bound as `WHAT_ISR_KV`, and
+what-isr's KV store reads it:
+
+```js
+// function.js
+import { env } from 'cloudflare:workers';
+import { createVuraHandler } from 'what-framework/server';
+import { createCacheEngine, createKvStore } from 'what-isr';
+import { routes } from './routes.js';
+
+const cache = createCacheEngine({ store: createKvStore({ namespace: () => env.WHAT_ISR_KV }) });
+export default createVuraHandler({ routes, cache });
+```
+
+KV is eventually consistent: a purge reaches every location within about a
+minute. Preview and production deployments get separate namespaces.
+
 A cached page's loader gets `request.__env` and `request.__ctx`, as an
 uncached one does; neither is part of the cache key. A regeneration with no
 visitor request behind it (the scheduler, a webhook created with
@@ -955,7 +973,21 @@ there: on Vura it holds the same variables.
 
 The poll scheduler (`createScheduler`) does not run inside a Worker, which only
 runs while it serves a request. Scheduled revalidation is a call to the
-webhook, from Vura's scheduler or any cron:
+webhook. On Vura, declare it at build time and Vura's scheduler makes the
+call, on production deployments, with the project's secret:
+
+```js
+await buildVuraOutput({
+  entry: 'function.js',
+  revalidate: [{ name: 'home', schedule: '*/10 * * * *', paths: ['/'], tags: ['posts'] }],
+});
+```
+
+Each job needs a name (letters, digits, `_` and `-`, in segments joined by
+`.`), a five-field cron schedule and up to 100 paths and tags. When the
+project has no `WHAT_REVALIDATE_SECRET`, Vura creates a random one for the
+environment before it deploys, so the webhook below is mounted. A secret you
+set yourself is never replaced. Any other cron can make the same call:
 
 ```http
 POST /__what_revalidate
@@ -981,7 +1013,8 @@ Mounted that way, `POST /__what_revalidate` answers 404 while the secret is
 unset, and 401 to a call with a missing or wrong `x-what-revalidate-secret`
 header. A webhook created with an empty or missing secret is still mounted
 and refuses every call with 401. Either way the endpoint is never open to the
-public. Set `WHAT_REVALIDATE_SECRET` in the project's environment on Vura.
+public. Vura sets `WHAT_REVALIDATE_SECRET` for a build with `revalidate`
+jobs. Without them, set it in the project's environment yourself.
 
 ### Cloudflare Workers
 

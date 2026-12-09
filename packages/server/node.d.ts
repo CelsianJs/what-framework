@@ -92,6 +92,30 @@ export interface VuraOutputOptions {
   staticFiles?: VuraStaticFile[];
   /** Function memory, written to the manifest. Default '1gb'. Workers for Platforms does not read it: a Worker has Cloudflare's fixed memory limit. */
   memory?: '1gb' | '4gb' | '6gb' | '8gb' | '12gb';
+  /**
+   * 'kv' asks Vura for a Workers KV namespace for this project and
+   * environment, bound as WHAT_ISR_KV, for what-isr's createKvStore.
+   * Default 'memory': no binding.
+   */
+  isrStore?: 'memory' | 'kv';
+  /** Scheduled revalidation: Vura calls POST /__what_revalidate on each five-field cron schedule. */
+  revalidate?: VuraRevalidateJob[];
+}
+
+export interface VuraRevalidateJob {
+  /** Letters, digits, "_" and "-", in segments joined by ".". */
+  name: string;
+  schedule: string;
+  paths?: string[];
+  tags?: string[];
+}
+
+export interface VuraManifestJob {
+  name: string;
+  call: 'what-revalidate';
+  schedule: string;
+  paths?: string[];
+  tags?: string[];
 }
 
 export interface VuraApiRoute {
@@ -111,6 +135,10 @@ export interface VuraManifest {
   layouts: unknown[];
   /** Always true: the edge serves files in dist/static before the catch-all Function. */
   filesystemFirst: true;
+  /** Present with isrStore: 'kv'. */
+  kvNamespaces?: Array<{ binding: 'WHAT_ISR_KV' }>;
+  /** Present with revalidate. */
+  jobs?: VuraManifestJob[];
   timestamp: string;
 }
 

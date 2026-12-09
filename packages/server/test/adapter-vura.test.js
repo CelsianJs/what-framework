@@ -383,6 +383,51 @@ describe('buildVuraOutput', () => {
   });
 });
 
+describe('buildVuraOutput platform requests: KV store and scheduled revalidation', () => {
+  let root;
+  before(async () => { root = await makeProject(); });
+  after(() => rm(root, { recursive: true, force: true }));
+
+  it('declares nothing extra by default', async () => {
+    const out = await buildVuraOutput({ projectRoot: root, entry: 'function.js' });
+    assert.equal('kvNamespaces' in out.manifest, false);
+    assert.equal('jobs' in out.manifest, false);
+  });
+
+  it('asks for the project KV binding and writes revalidate jobs the contract accepts', async () => {
+    const out = await buildVuraOutput({
+      projectRoot: root,
+      entry: 'function.js',
+      isrStore: 'kv',
+      revalidate: [
+        { name: 'home', schedule: ' */10 * * * * ', paths: ['/', '/blog'] },
+        { name: 'posts.refresh', schedule: '0 * * * *', tags: ['posts'] },
+      ],
+    });
+    assert.deepEqual(out.manifest.kvNamespaces, [{ binding: 'WHAT_ISR_KV' }]);
+    assert.deepEqual(out.manifest.jobs, [
+      { name: 'home', call: 'what-revalidate', schedule: '*/10 * * * *', paths: ['/', '/blog'] },
+      { name: 'posts.refresh', call: 'what-revalidate', schedule: '0 * * * *', tags: ['posts'] },
+    ]);
+    const result = validateManifest(out.manifest);
+    assert.equal(result.success, true, JSON.stringify(result.issues, null, 2));
+    assert.deepEqual(JSON.parse(await readFile(join(root, 'dist', 'manifest.json'), 'utf8')), out.manifest);
+  });
+
+  for (const [label, options, message] of [
+    ['an unknown store', { isrStore: 'redis' }, /isrStore must be "memory" or "kv"/],
+    ['a bad job name', { revalidate: [{ name: 'a/b', schedule: '0 * * * *', paths: ['/'] }] }, /name must use letters/],
+    ['a duplicate job name', { revalidate: [{ name: 'a', schedule: '0 * * * *', paths: ['/'] }, { name: 'a', schedule: '0 * * * *', paths: ['/'] }] }, /two revalidate jobs are named "a"/],
+    ['a bad schedule', { revalidate: [{ name: 'a', schedule: 'hourly', paths: ['/'] }] }, /five-field cron/],
+    ['a path without a slash', { revalidate: [{ name: 'a', schedule: '0 * * * *', paths: ['blog'] }] }, /paths must start with/],
+    ['nothing to revalidate', { revalidate: [{ name: 'a', schedule: '0 * * * *' }] }, /at least one path or tag/],
+  ]) {
+    it(`refuses ${label}`, async () => {
+      await assert.rejects(buildVuraOutput({ projectRoot: root, entry: 'function.js', ...options }), message);
+    });
+  }
+});
+
 describe('buildVuraOutput refuses a Function it cannot deploy, before touching dist/', () => {
   let root;
   before(async () => { root = await makeProject(); });

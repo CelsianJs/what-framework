@@ -82,6 +82,13 @@ export interface CacheStore {
 export function createMemoryStore(options?: { max?: number }): CacheStore;
 export function createFilesystemStore(options: { dir: string; shards?: number }): CacheStore;
 export function createRedisStore(options: { client: unknown; prefix?: string }): CacheStore;
+/**
+ * A Cloudflare Workers KV store, shared by every isolate. Pass the namespace
+ * binding, or a function that returns it, e.g.
+ * `createKvStore({ namespace: () => env.WHAT_ISR_KV })` with `env` from
+ * `cloudflare:workers`. KV is eventually consistent, for about a minute.
+ */
+export function createKvStore(options: { namespace: unknown | (() => unknown); prefix?: string }): CacheStore;
 
 /** Fill an entry's time fields from a render result plus the route config. */
 export function makeEntry(

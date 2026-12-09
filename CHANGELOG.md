@@ -4,6 +4,17 @@ All notable changes to What Framework will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `createKvStore({ namespace, prefix })` in what-isr: an ISR store in a
+  Cloudflare Workers KV namespace, so every isolate of a Worker shares one
+  cache. `namespace` is the binding or a function that returns it.
+- `buildVuraOutput` options `isrStore: 'kv'`, which asks Vura for a
+  per-project, per-environment KV namespace bound as `WHAT_ISR_KV`, and
+  `revalidate: [{ name, schedule, paths, tags }]`, which writes manifest
+  `jobs` for Vura's scheduler to call `POST /__what_revalidate` with the
+  project's secret.
+
 ## [0.16.1] - 2026-12-09
 
 ### Fixed

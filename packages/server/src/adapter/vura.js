@@ -160,6 +160,47 @@ function urlSegments(to, label) {
  * a cheap local check of the fields the platform rejects, not a second copy of
  * @celsian/vura-contract (the test suite runs the real validator).
  */
+/** The Worker binding Vura gives the project's ISR KV namespace. */
+const VURA_ISR_KV_BINDING = 'WHAT_ISR_KV';
+const JOB_NAME = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
+const CRON_FIVE_FIELDS = /^\S+(?:\s+\S+){4}$/;
+
+/**
+ * Manifest `jobs` for scheduled revalidation. Vura's scheduler calls
+ * POST /__what_revalidate on each schedule with { paths, tags } and the
+ * project's WHAT_REVALIDATE_SECRET, which Vura creates when it is unset.
+ */
+function revalidateJobs(revalidate) {
+  if (revalidate === undefined) return [];
+  if (!Array.isArray(revalidate)) throw fail('revalidate must be an array');
+  const seen = new Set();
+  return revalidate.map((job, index) => {
+    const label = `revalidate[${index}]`;
+    if (!job || typeof job !== 'object') throw fail(`${label} must be an object`);
+    const { name, schedule, paths = [], tags = [] } = job;
+    if (typeof name !== 'string' || name.length > 200 || !JOB_NAME.test(name) || /\.(?:ts|tsx|js|jsx)$/.test(name)) {
+      throw fail(`${label}.name must use letters, digits, "_" and "-", in segments joined by "."`);
+    }
+    if (seen.has(name)) throw fail(`two revalidate jobs are named "${name}"`);
+    seen.add(name);
+    if (typeof schedule !== 'string' || !CRON_FIVE_FIELDS.test(schedule.trim())) {
+      throw fail(`${label}.schedule must be a five-field cron expression`);
+    }
+    const isList = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string' && item.length > 0);
+    if (!isList(paths) || !isList(tags)) throw fail(`${label}.paths and .tags must be arrays of non-empty strings`);
+    if (paths.some((p) => !p.startsWith('/'))) throw fail(`${label}.paths must start with "/"`);
+    if (paths.length + tags.length === 0) throw fail(`${label} needs at least one path or tag`);
+    if (paths.length + tags.length > 100) throw fail(`${label} lists more than 100 paths and tags`);
+    return {
+      name,
+      call: 'what-revalidate',
+      schedule: schedule.trim(),
+      ...(paths.length > 0 ? { paths } : {}),
+      ...(tags.length > 0 ? { tags } : {}),
+    };
+  });
+}
+
 function assertManifestShape(manifest) {
   if (manifest.schemaVersion !== SCHEMA_VERSION) throw fail('manifest schemaVersion must be 1');
   for (const route of manifest.api) {
@@ -283,6 +324,15 @@ async function loadEsbuild(projectRoot) {
  *                  Written to the manifest, which declares it. Workers for
  *                  Platforms does not read it: a Worker has Cloudflare's
  *                  fixed memory limit.
+ *   - isrStore     'kv' asks Vura for a Workers KV namespace for this
+ *                  project and environment, bound as WHAT_ISR_KV. Use it with
+ *                  what-isr's createKvStore({ namespace: () => env.WHAT_ISR_KV }),
+ *                  `env` from 'cloudflare:workers', so every isolate shares
+ *                  one cache. Default 'memory': no binding.
+ *   - revalidate   scheduled revalidation, as manifest `jobs`:
+ *                  [{ name, schedule, paths?, tags? }]. Vura's scheduler
+ *                  calls POST /__what_revalidate with the project's
+ *                  WHAT_REVALIDATE_SECRET on each five-field cron schedule.
  *
  * The Function's mode is the build's: its bundle reads \`process.env.NODE_ENV\`
  * as "production", whatever its runtime sets, unless the build itself runs
@@ -294,7 +344,7 @@ async function loadEsbuild(projectRoot) {
  * leave dist/static, a bundle that fails and one over the size limit are
  * refused with the previous dist/ intact.
  *
- * @param {{ projectRoot?: string, outDir?: string, entry: string, staticFiles?: Array<string | { from: string, to: string }>, memory?: string }} options
+ * @param {{ projectRoot?: string, outDir?: string, entry: string, staticFiles?: Array<string | { from: string, to: string }>, memory?: string, isrStore?: 'memory' | 'kv', revalidate?: Array<{ name: string, schedule: string, paths?: string[], tags?: string[] }> }} options
  */
 export async function buildVuraOutput({
   projectRoot = process.cwd(),
@@ -302,6 +352,8 @@ export async function buildVuraOutput({
   entry,
   staticFiles = [],
   memory = '1gb',
+  isrStore = 'memory',
+  revalidate,
 } = /** @type {any} */ ({})) {
   const { mkdir, writeFile, cp, rm, stat } = await import('node:fs/promises');
   const path = await import('node:path');
@@ -324,6 +376,8 @@ export async function buildVuraOutput({
   if (!FUNCTION_MEMORY.includes(memory)) {
     throw fail(`memory must be one of ${FUNCTION_MEMORY.join(', ')} (got "${memory}")`);
   }
+  if (isrStore !== 'memory' && isrStore !== 'kv') throw fail(`isrStore must be "memory" or "kv" (got "${isrStore}")`);
+  const jobs = revalidateJobs(revalidate);
 
   if (!Array.isArray(staticFiles)) throw fail('staticFiles must be an array');
   const staticRoot = join(outAbs, 'static');
@@ -420,6 +474,8 @@ export async function buildVuraOutput({
     // edge sends /src/entry-client.js and the CSS to the Function, which 404s
     // them, and the app loses its client JS and styles.
     filesystemFirst: true,
+    ...(isrStore === 'kv' ? { kvNamespaces: [{ binding: VURA_ISR_KV_BINDING }] } : {}),
+    ...(jobs.length > 0 ? { jobs } : {}),
     timestamp: new Date().toISOString(),
   };
   assertManifestShape(manifest);
