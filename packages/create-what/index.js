@@ -1165,12 +1165,13 @@ with an error naming the value. Behind a TLS proxy, have it send
 
 - \`dist/static/\`: \`public/\`, the client files listed in \`client-files.js\` and
   the framework modules, served by the CDN at the same URL paths.
-- \`dist/functions/_/index.js\`: \`function.js\` bundled by esbuild into one file. It
-  is a single scale-to-zero Function that renders pages, runs server actions
-  and answers the revalidate webhook, using the same \`createHandler()\` as
-  \`server.js\`. It has no \`node_modules\`, so the build first writes the page's
-  import map to \`import-map.json\` and its module preloads to
-  \`module-preloads.json\` (both gitignored) for it to bundle.
+- \`dist/functions/_/index.js\`: \`function.js\` bundled by esbuild into one file. Vura
+  runs it as one Cloudflare Worker (scale to zero, Node APIs through
+  \`nodejs_compat\`) that renders pages, runs server actions and answers the
+  revalidate webhook, using the same \`createHandler()\` as \`server.js\`. It has
+  no \`node_modules\`, so the build first writes the page's import map to
+  \`import-map.json\` and its module preloads to \`module-preloads.json\` (both
+  gitignored) for it to bundle.
 - \`dist/manifest.json\`: one catch-all serverless route, so the deploy fits the
   free tier (static files plus one Function, no dedicated server).
 
@@ -1179,10 +1180,12 @@ modules (\`dist/*.min.js\`, no development code), and the Function runs in
 production whatever its host sets \`NODE_ENV\` to. Build with
 \`NODE_ENV=development npm run build\` for a development deploy.
 
-The ISR cache is in memory, per Function instance: a cold start begins with an
-empty cache, and \`revalidatePath\` purges only the instance that ran the action.
-Swap \`createMemoryStore()\` in \`server.js\` for a shared store if you need one
-cache across instances.
+The ISR cache is in memory, per Worker isolate: a new isolate begins with an
+empty cache, and \`revalidatePath\` or the webhook purges only the isolate that
+ran it (the others refresh when their copy goes stale). A stale page is served
+at once and regenerated after the response, under the Worker's
+\`ctx.waitUntil\`. Swap \`createMemoryStore()\` in \`server.js\` for a shared store
+if you need one cache across isolates.
 
 The Function reads the same environment as \`npm start\`: set \`PUBLIC_ORIGIN\` in
 its environment to the deploy's public origin (\`https://\` and the domain it is
@@ -1192,8 +1195,11 @@ origin given without its scheme stops the Function with an error naming the
 value. Set \`WHAT_REVALIDATE_SECRET\` there too to enable the webhook.
 
 The poll scheduler in \`server.js\` does not run in the Function, which only runs
-while it serves a request. For scheduled revalidation, have an external cron
-call \`POST /__what_revalidate\` with \`WHAT_REVALIDATE_SECRET\` set.
+while it serves a request. Scheduled revalidation is a call to the webhook,
+from Vura's scheduler or any cron: \`POST /__what_revalidate\` with the header
+\`x-what-revalidate-secret: <WHAT_REVALIDATE_SECRET>\` and a JSON body such as
+\`{"paths": ["/"]}\` or \`{"tags": ["posts"]}\`. Without the secret set, that path
+answers 404; with a wrong or missing header, 401.
 
 ## Structure
 
@@ -2116,14 +2122,15 @@ export function clientPackages({ dev = false, production = false } = {}) {
 
   // The Vura Function: the same handler server.js runs, nothing re-wired.
   writeFileSync(resolve(root, 'function.js'), `// The Vura Function. \`npm run build\` bundles this file into
-// dist/functions/_/index.js: one scale-to-zero Function that renders every
-// page (SSR + ISR), runs server actions and answers the revalidate webhook.
-// Static files never reach it; the CDN serves dist/static first.
+// dist/functions/_/index.js, which Vura runs as one Cloudflare Worker: it
+// renders every page (SSR + ISR), runs server actions and answers the
+// revalidate webhook. Static files never reach it; the CDN serves dist/static
+// first.
 //
 // It reuses server.js's createHandler(), so it behaves exactly like
-// \`npm start\`. createVuraHandler adds the Function module shape and makes the
-// app see the public URL (https://your-app.vura.app/...) rather than the
-// platform's internal one.
+// \`npm start\`. createVuraHandler adds the Worker module shape (and the
+// Worker's ctx.waitUntil, which finishes a stale page's regeneration) and
+// makes the app see the public URL (https://your-app.vura.app/...).
 
 import { createVuraHandler } from 'what-framework/server';
 import { createHandler } from './server.js';
@@ -2143,7 +2150,8 @@ export default createVuraHandler(createHandler({ importMap, preloads }));
 //   import-map.json            the page's import map and the URLs it
 //   module-preloads.json       preloads, which function.js bundles (the
 //                              Function has no node_modules)
-//   dist/functions/_/index.js  function.js bundled into one file (esbuild)
+//   dist/functions/_/index.js  function.js bundled into one Worker module
+//                              (esbuild)
 //   dist/manifest.json         one catch-all serverless route, nothing else
 // \`npm start\` does not need this step; it is only for deploying.
 

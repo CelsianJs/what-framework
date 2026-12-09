@@ -65,13 +65,15 @@ with What**, use the `what-server` deploy adapters — Node (`createServer`),
 static export (`exportStatic`), Vercel (`createVercelHandler` +
 `buildVercelOutput`, Build Output API v3), Cloudflare Workers
 (`createCloudflareHandler`, ES module worker), and Vura (`createVuraHandler` +
-`buildVuraOutput`: static files plus one serverless Function). All five wrap the
+`buildVuraOutput`: static files plus one serverless Function, which Vura runs
+as one Cloudflare Worker on Workers for Platforms). All five wrap the
 same Web-Fetch core, with CSRF protection on by default. Step-by-step instructions:
 [`packages/server/README.md` → "Deploying"](packages/server/README.md#deploying).
 Node, static, Vercel and Cloudflare are verified by
 `packages/server/test/deploy-readiness.test.js`, Vura by
-`packages/server/test/adapter-vura.test.js`. The create-what full-stack template
-runs `buildVuraOutput` from `npm run build`.
+`packages/server/test/adapter-vura.test.js` and, in workerd (the Workers
+runtime), `packages/server/test/adapter-vura-workerd.test.js`. The create-what
+full-stack template runs `buildVuraOutput` from `npm run build`.
 
 ---
 

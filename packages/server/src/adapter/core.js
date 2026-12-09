@@ -531,6 +531,15 @@ export function createRequestHandler(options = {}) {
       // request, which is how the vary control shipped never executing.
       routeMatch.varyHeaders = headersToObject(request.headers);
       routeMatch.signal = request.signal;
+      // A Workers runtime (createCloudflareHandler, createVuraHandler) stops a
+      // request's work when its response is sent. The engine hands a stale
+      // page's background regeneration to the request's waitUntil, so the
+      // refresh finishes and the next visitor reads the new page.
+      const workerCtx = /** @type {Request & { __ctx?: { waitUntil?: unknown } }} */ (request).__ctx;
+      if (workerCtx && typeof workerCtx.waitUntil === 'function') {
+        const waitUntil = /** @type {(promise: Promise<unknown>) => void} */ (workerCtx.waitUntil);
+        routeMatch.waitUntil = (/** @type {Promise<unknown>} */ promise) => waitUntil.call(workerCtx, promise);
+      }
       // The entry is keyed on the origin the visitor asked for: a TLS proxy
       // in front reports its scheme (request-url.js requestScheme).
       const scheme = requestScheme(request.headers, url.protocol.slice(0, -1));

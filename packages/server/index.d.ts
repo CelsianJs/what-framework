@@ -574,6 +574,8 @@ export interface RouteMatchContext {
   varyHeaders?: Record<string, string>;
   /** On the cache path: the request's signal, which the cache engine watches while the request waits. */
   signal?: AbortSignal;
+  /** On the cache path under a Workers adapter: the request's `ctx.waitUntil`, which keeps a background regeneration running after the response is sent. */
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 /** What the cache engine hands a render it may share between visitors. */

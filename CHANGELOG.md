@@ -2,6 +2,35 @@
 
 All notable changes to What Framework will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- On Cloudflare Workers (`createCloudflareHandler`) and on Vura
+  (`createVuraHandler`), a stale ISR page now regenerates. The engine served
+  the stale page and started the refresh in the background, and the Worker
+  ended that work when the response was sent ("This promise was created by a
+  request that has since ended"), so the page never refreshed and a later
+  request for it could answer 500. The core handler now hands the Worker's
+  `ctx.waitUntil` to the engine (`routeMatch.waitUntil`, which what-isr calls
+  with the background refresh).
+
+### Changed
+
+- `buildVuraOutput` bundles the Function as a Cloudflare Worker, which is
+  how Vura runs it (Workers for Platforms, `nodejs_compat`). Dependencies
+  resolve their `workerd` and `worker` export conditions before `node`,
+  `cloudflare:*` imports stay external, Node builtins are imported as
+  `node:` modules (a CommonJS `require()` of one included) instead of through a
+  `createRequire(import.meta.url)` banner, and a bundle over the 10 MiB gzipped
+  Workers for Platforms limit fails the build with the previous `dist/` intact.
+  `createVuraHandler` is the Cloudflare adapter's Worker entry with the public
+  URL rebuilt first, so it receives `ctx` (`request.__ctx`). A request that
+  reached it over https stays https whatever `x-forwarded-proto` says.
+- The Vura docs say how revalidation is triggered there: a scheduler or cron
+  calls `POST /__what_revalidate` with `x-what-revalidate-secret`. The webhook
+  answers 404 when the app has no secret and 401 without the right header.
+
 ## [0.16.0] - 2026-12-08
 
 ### Added

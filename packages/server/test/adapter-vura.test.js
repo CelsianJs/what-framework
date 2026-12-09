@@ -7,10 +7,13 @@
 //     dist/functions/_/index.js (module name derived from the url pattern the
 //     way the platform derives it) next to a {"type":"module"} package.json
 //   - the bundle is self-contained: it runs from a directory with no
-//     node_modules anywhere above it
+//     node_modules anywhere above it (adapter-vura-workerd.test.js runs it in
+//     workerd, the Workers runtime Vura uploads it to)
 //   - dist/static/** holds the browser files at their URL paths
 //   - the handler sees the PUBLIC origin (x-forwarded-host/proto), not the
 //     platform's internal URL, and request bodies survive the rebuild
+//   - the Function is the Cloudflare adapter's Worker entry: env and ctx reach
+//     the app, and ctx.waitUntil reaches the ISR engine
 
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -149,6 +152,51 @@ describe('createVuraHandler', () => {
     const passed = Object.freeze({ DATABASE_URL: 'postgres://x' });
     await fn.fetch(new Request('http://internal/', { headers: { 'x-forwarded-host': 'demo.vura.app' } }), passed);
     assert.equal(env, passed);
+  });
+
+  it('exposes the Worker ctx as request.__ctx (Cloudflare adapter parity)', async () => {
+    let seen = null;
+    const fn = createVuraHandler((request) => { seen = request.__ctx; return new Response('ok'); });
+    const ctx = { waitUntil() {}, passThroughOnException() {} };
+    await fn.fetch(new Request('http://internal/', { headers: { 'x-forwarded-host': 'demo.vura.app' } }), {}, ctx);
+    assert.equal(seen, ctx);
+  });
+
+  it('hands ctx.waitUntil to the ISR engine through createRequestHandler', async () => {
+    let handed = null;
+    const cache = {
+      async handle(routeMatch) {
+        handed = routeMatch.waitUntil;
+        routeMatch.waitUntil(Promise.resolve());
+        return { html: '<p>cached</p>', status: 200, headers: {}, cacheStatus: 'STALE' };
+      },
+    };
+    const fn = createVuraHandler({ routes: [{ path: '/', component: () => h('p', {}, 'x'), page: { mode: 'static' } }], cache });
+    const calls = [];
+    const ctx = { waitUntil(promise) { calls.push({ self: this, promise }); } };
+    await fn.fetch(new Request('http://internal/', { headers: { 'x-forwarded-host': 'demo.vura.app' } }), {}, ctx);
+    assert.equal(typeof handed, 'function');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].self, ctx, 'called on ctx, as a Workers ExecutionContext requires');
+  });
+
+  it('keeps an https request https whatever x-forwarded-proto says', async () => {
+    // On Workers for Platforms the edge hands over the visitor's https URL and
+    // does not set x-forwarded-proto: a value there came from the client.
+    let seen = null;
+    const fn = createVuraHandler((request) => { seen = request; return new Response('ok'); });
+    await fn.fetch(new Request('https://demo.vura.app/p?q=1', {
+      headers: { 'x-forwarded-host': 'demo.vura.app', 'x-forwarded-proto': 'http' },
+    }), {});
+    assert.equal(seen.url, 'https://demo.vura.app/p?q=1');
+  });
+
+  it('passes the request itself through when its URL is already the public one', async () => {
+    let seen = null;
+    const fn = createVuraHandler((request) => { seen = request; return new Response('ok'); });
+    const original = new Request('https://demo.vura.app/p', { headers: { 'x-forwarded-host': 'demo.vura.app' } });
+    await fn.fetch(original, {});
+    assert.equal(seen, original);
   });
 });
 
@@ -289,6 +337,31 @@ describe('buildVuraOutput', () => {
     } finally {
       await rm(other, { recursive: true, force: true });
     }
+  });
+});
+
+describe('buildVuraOutput refuses a Function it cannot deploy, before touching dist/', () => {
+  let root;
+  before(async () => { root = await makeProject(); });
+  after(() => rm(root, { recursive: true, force: true }));
+
+  async function refuses(source, message) {
+    await mkdir(join(root, 'dist'), { recursive: true });
+    await writeFile(join(root, 'dist', 'sentinel'), 'keep');
+    await writeFile(join(root, 'bad.js'), source);
+    await assert.rejects(buildVuraOutput({ projectRoot: root, entry: 'bad.js' }), message);
+    assert.equal(await readFile(join(root, 'dist', 'sentinel'), 'utf8'), 'keep', 'the previous dist/ is intact');
+  }
+
+  it('a bundle that does not build', async () => {
+    await refuses("import { nope } from './missing.js';\nexport default { fetch: () => new Response(nope) };\n", /missing\.js/);
+  });
+
+  it('a bundle over the 10 MiB gzipped Workers for Platforms limit', async () => {
+    // Random bytes do not compress: 11 MiB of them, base64, gzips to over 10.
+    const { randomBytes } = await import('node:crypto');
+    const blob = randomBytes(11 * 1024 * 1024).toString('base64');
+    await refuses(`const blob = ${JSON.stringify(blob)};\nexport default { fetch: () => new Response(String(blob.length)) };\n`, /MiB gzipped, over the 10 MiB Workers for Platforms script limit/);
   });
 });
 

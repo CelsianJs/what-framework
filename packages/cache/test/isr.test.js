@@ -55,6 +55,44 @@ describe('ISR engine', () => {
     assert.match(r2.html, /render#2/);
   });
 
+  it('hands a stale entry\'s background regeneration to routeMatch.waitUntil', async () => {
+    // A Workers runtime stops a request's work when its response is sent; the
+    // adapter passes ctx.waitUntil so the refresh outlives the response.
+    const h = harness({ revalidate: 60, swr: 600, renderDelay: 10 });
+    const handed = [];
+    const route = { ...h.route, waitUntil: (promise) => handed.push(promise) };
+    await h.engine.handle(route);
+    assert.equal(handed.length, 0, 'a miss renders in the request, nothing to hand over');
+    h.advance(120);
+    const r = await h.engine.handle(route);
+    assert.equal(r.cacheStatus, 'STALE');
+    assert.equal(handed.length, 1);
+    assert.equal(h.renders(), 2, 'the regeneration started');
+    await handed[0];
+    const fresh = await h.engine.handle(route);
+    assert.equal(fresh.cacheStatus, 'HIT', 'the promise settles once the new entry is stored');
+    assert.match(fresh.html, /render#2/);
+  });
+
+  it('a failed background regeneration settles the waitUntil promise, it never rejects', async () => {
+    let fail = false;
+    const store = createMemoryStore();
+    const errors = [];
+    const engine = createCacheEngine({
+      store,
+      render: async () => { if (fail) throw new Error('db down'); return { html: '<p>ok</p>' }; },
+      logger: { error: (...args) => errors.push(args.join(' ')), warn() {} },
+      now: (() => { let t = 0; return () => (t += 61_000); })(),
+    });
+    const handed = [];
+    const route = { path: '/f', query: {}, config: { mode: 'static', revalidate: 60, swr: 600 }, waitUntil: (p) => handed.push(p) };
+    await engine.handle(route);
+    fail = true;
+    assert.equal((await engine.handle(route)).cacheStatus, 'STALE');
+    await handed[0];
+    assert.match(errors.join('\n'), /background regenerate failed/);
+  });
+
   it('dedupes concurrent regenerations (one render for N concurrent cold hits)', async () => {
     const h = harness({ renderDelay: 30 });
     const results = await Promise.all(Array.from({ length: 25 }, () => h.engine.handle(h.route)));

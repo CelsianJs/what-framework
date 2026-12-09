@@ -4,6 +4,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { h } from 'what-core';
+import { createMemoryStore, createCacheEngine } from 'what-isr';
 import { createCloudflareHandler } from '../src/adapter/cloudflare.js';
 import { createVercelHandler, buildVercelOutput } from '../src/adapter/vercel.js';
 
@@ -15,6 +16,31 @@ describe('Cloudflare adapter', () => {
     const res = await worker.fetch(new Request('http://x/'), {}, { waitUntil() {} });
     assert.equal(res.status, 200);
     assert.match(await res.text(), /<main data-hk="0">edge<\/main>/);
+  });
+
+  it('hands ctx.waitUntil, bound to ctx, to a stale page\'s background regeneration', async () => {
+    let t = 0;
+    let renders = 0;
+    const isrRoutes = [{
+      path: '/isr',
+      component: ({ loaderData }) => h('p', {}, loaderData.n),
+      loader: () => ({ n: `render ${++renders}` }),
+      page: { mode: 'static', revalidate: 60, swr: 600 },
+    }];
+    const cache = createCacheEngine({ store: createMemoryStore(), now: () => t });
+    const worker = createCloudflareHandler({ routes: isrRoutes, cache });
+    const handed = [];
+    // Like a Workers ExecutionContext: waitUntil needs `this`.
+    const ctx = { waitUntil(promise) { if (this !== ctx) throw new TypeError('Illegal invocation'); handed.push(promise); } };
+    await worker.fetch(new Request('http://x/isr'), {}, ctx);
+    t += 120_000;
+    const stale = await worker.fetch(new Request('http://x/isr'), {}, ctx);
+    assert.equal(stale.headers.get('x-what-cache'), 'STALE');
+    assert.equal(handed.length, 1);
+    await handed[0];
+    const fresh = await worker.fetch(new Request('http://x/isr'), {}, ctx);
+    assert.equal(fresh.headers.get('x-what-cache'), 'HIT');
+    assert.match(await fresh.text(), /render 2/);
   });
 });
 
