@@ -176,8 +176,8 @@
     "compatibility"
   ],
   "peerDependencies": {
-    "what-core": "^0.17.0",
-    "@babel/core": "^7.23.0"
+    "@babel/core": "^7.29.17",
+    "what-core": "^0.17.0"
   },
   "author": "ZVN DEV (https://zvndev.com)",
   "license": "MIT",
