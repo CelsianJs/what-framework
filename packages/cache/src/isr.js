@@ -201,7 +201,9 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
       }
       k.origins.delete(oldest);
     }
-    k.match = { ...routeMatch, request: undefined, signal: undefined, varyHeaders: undefined };
+    // Nothing tied to the request that rendered it: a later regeneration
+    // with no request must not hand work to that request's ended context.
+    k.match = { ...routeMatch, request: undefined, signal: undefined, varyHeaders: undefined, waitUntil: undefined };
   }
 
   // The origins a regeneration with no request renders for `routeMatch`:
