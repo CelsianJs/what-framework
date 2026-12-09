@@ -60,7 +60,8 @@ File-routed SSR with server loaders, server actions, client hydration, and
 origin-first ISR (stale-while-revalidate + on-demand revalidation + poll
 regeneration). Development is buildless: the server serves the client entry and
 the framework as native ES modules, so it needs no bundler or CDN. `npm run build` is only for deploying to Vura: it writes the client
-files to `dist/static` and bundles one scale-to-zero Function with esbuild.
+files to `dist/static` and bundles one scale-to-zero Function with esbuild,
+which Vura runs as a Cloudflare Worker.
 
 In production, set `WHAT_REVALIDATE_SECRET` to enable the on-demand
 revalidation webhook. Without it the app still serves, logs one warning, and
@@ -146,9 +147,11 @@ my-app/
 
 `npm run dev` and `npm start` run `server.js` with no build step. `npm run build`
 writes Vura deploy output to `dist/`: the client files for the CDN plus one
-scale-to-zero Function bundled with esbuild. The poll scheduler in `server.js`
-does not run in the Vura Function; use an external cron that calls
-`POST /__what_revalidate` if a page needs scheduled revalidation.
+scale-to-zero Function bundled with esbuild, which Vura runs as a Cloudflare
+Worker. The poll scheduler in `server.js` does not run in the Vura Function;
+scheduled revalidation is a `POST /__what_revalidate` with the
+`x-what-revalidate-secret` header set to `WHAT_REVALIDATE_SECRET`, from Vura's
+scheduler or any cron.
 
 ### Static site + islands (`--template=islands`)
 

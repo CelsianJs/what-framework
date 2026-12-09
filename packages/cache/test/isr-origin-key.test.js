@@ -31,3 +31,22 @@ test('each host gets its own entry; the same host is a hit', async () => {
   assert.equal(renders, 2);
   assert.match(third.body ?? third.html, /app\.test/);
 });
+
+test('a regeneration with no request does not reuse an ended request\'s waitUntil', async () => {
+  const seen = [];
+  const render = async (match) => {
+    seen.push(match.waitUntil);
+    return { html: '<p>ok</p>', status: 200 };
+  };
+  const engine = createCacheEngine({ store: createMemoryStore(), render });
+  const endedRequestWaitUntil = () => {};
+  await engine.handle({
+    path: '/p', query: {}, params: {}, config: { mode: 'static', revalidate: 60 },
+    request: new Request('http://app.test/p'), waitUntil: endedRequestWaitUntil,
+  }, render);
+  seen.length = 0;
+  await engine.revalidatePath('/p', { regenerate: true });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(seen.length > 0, 'the path was regenerated from the remembered route');
+  assert.ok(seen.every((w) => w !== endedRequestWaitUntil));
+});

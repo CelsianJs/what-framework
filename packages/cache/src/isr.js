@@ -201,7 +201,9 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
       }
       k.origins.delete(oldest);
     }
-    k.match = { ...routeMatch, request: undefined, signal: undefined, varyHeaders: undefined };
+    // Nothing tied to the request that rendered it: a later regeneration
+    // with no request must not hand work to that request's ended context.
+    k.match = { ...routeMatch, request: undefined, signal: undefined, varyHeaders: undefined, waitUntil: undefined };
   }
 
   // The origins a regeneration with no request renders for `routeMatch`:
@@ -361,8 +363,11 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
 
     if (entry && isServableStale(entry, t)) {
       // Serve stale immediately; refresh in the background (deduped, non-blocking).
-      regenerate(key, refresh, refresh === routeMatch ? renderOverride : undefined, { background: true })
+      const refreshing = regenerate(key, refresh, refresh === routeMatch ? renderOverride : undefined, { background: true })
         .catch((e) => logger.error?.('[what-isr] background regenerate failed:', e));
+      // A Workers runtime ends a request's work when its response is sent:
+      // the adapter's waitUntil keeps the refresh running past it.
+      if (typeof routeMatch.waitUntil === 'function') routeMatch.waitUntil(refreshing);
       return serve(entry, 'STALE', routeMatch);
     }
     key = ownKey;

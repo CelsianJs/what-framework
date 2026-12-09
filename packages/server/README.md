@@ -861,8 +861,9 @@ cache engine. Calling `buildVercelOutput()` without `files` writes
 
 ### Vura
 
-A Vura deploy is static files plus ONE scale-to-zero Function. The Function
-entry exports the handler:
+A Vura deploy is static files plus ONE scale-to-zero Function, which Vura runs
+as one Cloudflare Worker in its Workers for Platforms namespace (`nodejs_compat`
+on). The Function entry exports the handler:
 
 ```js
 // function.js
@@ -874,11 +875,14 @@ export default createVuraHandler({ routes });
 `createVuraHandler` also accepts an existing Web-Fetch handler, so an app that
 already builds one (the create-what full-stack `server.js` exports
 `createHandler()`) reuses it: `export default createVuraHandler(createHandler())`.
-It returns the Function module shape Vura loads, `{ fetch(request, env) }`, and
-rebuilds `request.url` from the edge's `x-forwarded-host` and
-`x-forwarded-proto` headers, so absolute URLs, Secure cookies and origin checks
-see the public origin rather than the platform's internal one. `env` is exposed
-to loaders as `request.__env`, as on Cloudflare.
+It returns the Cloudflare adapter's Worker entry, `{ fetch(request, env, ctx) }`
+(the same one `createCloudflareHandler` returns), and rebuilds `request.url`
+from the edge's `x-forwarded-host` and `x-forwarded-proto` headers, so absolute
+URLs, Secure cookies and origin checks see the public origin. A request that
+reached the Worker over `https` stays `https`. `env` holds the project's
+environment variables (also on `process.env`, through `nodejs_compat`) and is
+exposed to loaders as `request.__env`; `ctx` is the Worker's ExecutionContext,
+exposed as `request.__ctx`.
 
 The build script writes Vura's output directory:
 
@@ -899,31 +903,85 @@ await buildVuraOutput({
 It deletes and rewrites `dist/` with:
 
 - `dist/static/**`: the listed files at their URL paths, served by the CDN.
-- `dist/functions/_/index.js`: `entry` bundled by esbuild into one ESM file
-  with every dependency inlined (only Node builtins stay external), because the
-  Function runs with no `node_modules`. esbuild is resolved from the project, so
-  add it as a devDependency (`npm i -D esbuild`); `buildVuraOutput` throws a
-  clear error without it.
+- `dist/functions/_/index.js`: `entry` bundled by esbuild into one ESM Worker
+  module with every dependency inlined, because the Worker has no
+  `node_modules`. The build adds the `workerd` and `worker` export conditions
+  to esbuild's own (`node`, `module`, `import` or `require`, `default`), and
+  esbuild takes the first key in a package's own `exports` order that is one
+  of them. A package that lists `workerd` before `node` gets its Worker build;
+  one that lists `node` first still gets its Node build, which runs on
+  `nodejs_compat`. Node builtins stay external as `node:` imports for
+  `nodejs_compat` to provide, and so do `cloudflare:*` modules. A CommonJS
+  `require()` of a builtin by its literal name becomes an import, and a
+  computed `require(name)` goes through a `createRequire(import.meta.url)`
+  banner, as before. esbuild is resolved from the
+  project, so add it as a devDependency (`npm i -D esbuild`); `buildVuraOutput`
+  throws a clear error without it.
 - `dist/manifest.json`: a Vura manifest v1 with one catch-all serverless route
-  (`/*`, all HTTP methods, compute class `function`, 1 GB by default, set with
-  `memory`). Its `requiredFeatures` are `["api", "function-compute"]`, so the
-  deploy needs no dedicated compute. It also sets `"filesystemFirst": true`,
-  which tells the edge to serve a file from `dist/static` before routing to the
-  catch-all Function. Without it the client JS and CSS would reach the
-  Function and 404.
+  (`/*`, all HTTP methods, compute class `function`). Its `requiredFeatures`
+  are `["api", "function-compute"]`, so the deploy needs no dedicated compute.
+  It also sets `"filesystemFirst": true`, which tells the edge to serve a file
+  from `dist/static` before routing to the catch-all Function. Without it the
+  client JS and CSS would reach the Function and 404.
 
 The CDN answers requests for files in `dist/static`; every other request
 (pages, `POST /__what_action`, `POST /__what_revalidate`) reaches the Function.
 Options are `projectRoot` (default `process.cwd()`), `outDir` (default `dist`,
-must be inside the project), `entry`, `staticFiles` and `memory`. Paths with
+must be inside the project), `entry`, `staticFiles` and `memory` (`1gb` by
+default). `memory` is written to the manifest, which declares it, but Workers
+for Platforms does not read it: a Worker has Cloudflare's fixed memory limit.
+Paths with
 `..` segments, absolute sources, and targets that would leave `dist/static` are
-refused before anything is written. Missing sources are skipped and returned in
-`skipped`. ISR uses the origin cache engine inside the Function, so an
-in-memory store is per instance; pass a shared what-isr store for one cache
-across instances. The poll scheduler (`createScheduler`) does not run inside a
-Function, which only runs while it serves a request. To revalidate on a
-schedule, have an external cron call `POST /__what_revalidate` (set
-`WHAT_REVALIDATE_SECRET` so the webhook is mounted).
+refused before anything is written, and so is a Function that does not bundle
+or is over 10 MiB gzipped, the Workers for Platforms script limit. Missing
+sources are skipped and returned in `skipped`.
+
+#### ISR and revalidation on Vura
+
+ISR uses the origin cache engine inside the Worker. A stale page is served at
+once and regenerated after the response is sent: the core handler hands the
+Worker's `ctx.waitUntil` to the engine, so the refresh is not cut off when the
+response goes out. An in-memory store lives in one Worker isolate, and Vura
+runs many: a new isolate starts empty, and a purge reaches only the isolate
+that ran it (the others refresh when their copy goes stale). Pass a shared
+what-isr store for one cache across isolates.
+
+A cached page's loader gets `request.__env` and `request.__ctx`, as an
+uncached one does; neither is part of the cache key. A regeneration with no
+visitor request behind it (the scheduler, a webhook created with
+`regenerate: true`, or a refresh of the path's default entry) renders from a
+request the engine makes, which has no `request.__env`. Read `process.env`
+there: on Vura it holds the same variables.
+
+The poll scheduler (`createScheduler`) does not run inside a Worker, which only
+runs while it serves a request. Scheduled revalidation is a call to the
+webhook, from Vura's scheduler or any cron:
+
+```http
+POST /__what_revalidate
+x-what-revalidate-secret: <WHAT_REVALIDATE_SECRET>
+content-type: application/json
+
+{ "paths": ["/"], "tags": ["posts"] }
+```
+
+Mount the webhook only when the app has a secret, as the create-what
+full-stack `server.js` does:
+
+```js
+const secret = process.env.WHAT_REVALIDATE_SECRET;
+const handle = createRequestHandler({
+  routes,
+  cache,
+  ...(secret ? { revalidateWebhook: createRevalidateWebhook(cache, { secret }) } : {}),
+});
+```
+
+Mounted that way, `POST /__what_revalidate` answers 404 while the secret is
+unset, and 401 to a call with a missing or wrong `x-what-revalidate-secret`
+header. A webhook created with an empty or missing secret is still mounted
+and refuses every call with 401. Either way the endpoint is never open to the
+public. Set `WHAT_REVALIDATE_SECRET` in the project's environment on Vura.
 
 ### Cloudflare Workers
 
@@ -951,11 +1009,12 @@ code before its first `await` still sees its request.
 `wrangler dev` to verify locally, `wrangler deploy` to ship. The handler is a
 standard ES module worker (`{ fetch(request, env, ctx) }`); `env`/`ctx` are
 exposed to loaders/renderers as `request.__env` / `request.__ctx` for KV/D1
-bindings and `ctx.waitUntil`. For ISR across isolates, pass a KV/redis-backed
-`what-isr` store as `cache` (in-memory caches don't survive isolate recycling).
-Manual verification step (workerd is not a repo dependency): run
-`wrangler dev worker.js` and load `/` — module shape and request handling are
-covered by automated tests.
+bindings and `ctx.waitUntil`. The core handler hands `ctx.waitUntil` to the ISR
+engine, so a stale page's background regeneration finishes after the response
+is sent. For ISR across isolates, pass a KV/redis-backed `what-isr` store as
+`cache` (in-memory caches don't survive isolate recycling). The Worker entry
+runs in workerd in the test suite through the Vura adapter, which is built on
+it (`test/adapter-vura-workerd.test.js`).
 
 ## Sub-path Exports
 

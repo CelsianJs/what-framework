@@ -62,15 +62,18 @@ export interface VercelOutputOptions {
 /** Write a Vercel Build Output API v3 directory. */
 export function buildVercelOutput(options?: VercelOutputOptions): Promise<{ outDir: string; written: string[] }>;
 
-/** A Vura Function module: what `export default` of the Function entry must be. */
+/** A Vura Function module: what `export default` of the Function entry must be. A Cloudflare Worker's module shape. */
 export interface VuraFunction {
-  fetch(request: Request, env?: Readonly<Record<string, string | undefined>>): Promise<Response>;
+  fetch(request: Request, env?: unknown, ctx?: unknown): Promise<Response>;
 }
 
 /**
- * Vura Function entry. Takes createRequestHandler options or an existing
- * Web-Fetch handler, and rebuilds request.url from x-forwarded-host/proto so
- * the app sees the public origin.
+ * Vura Function entry: the Cloudflare adapter's Worker entry. Takes
+ * createRequestHandler options or an existing Web-Fetch handler, and rebuilds
+ * request.url from x-forwarded-host/proto so the app sees the public origin.
+ * `env` and `ctx` reach the app as `request.__env` and `request.__ctx`; the
+ * ISR engine finishes a stale page's background regeneration under
+ * `ctx.waitUntil`.
  */
 export function createVuraHandler(
   optionsOrHandler?: RequestHandlerOptions | ((request: Request) => Response | Promise<Response>),
@@ -87,7 +90,7 @@ export interface VuraOutputOptions {
   /** The Function module, bundled into functions/_/index.js. */
   entry: string;
   staticFiles?: VuraStaticFile[];
-  /** Function memory. Default '1gb'. */
+  /** Function memory, written to the manifest. Default '1gb'. Workers for Platforms does not read it: a Worker has Cloudflare's fixed memory limit. */
   memory?: '1gb' | '4gb' | '6gb' | '8gb' | '12gb';
 }
 
@@ -121,7 +124,7 @@ export interface VuraOutputResult {
   skipped: string[];
 }
 
-/** Write a Vura deploy directory: manifest.json, static/**, functions/_/index.js. Needs esbuild in the project. */
+/** Write a Vura deploy directory: manifest.json, static/**, and functions/_/index.js bundled as one Cloudflare Worker (nodejs_compat). Needs esbuild in the project. */
 export function buildVuraOutput(options: VuraOutputOptions): Promise<VuraOutputResult>;
 
 export interface ExportStaticOptions {

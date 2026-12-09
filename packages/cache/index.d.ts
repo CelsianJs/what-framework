@@ -176,6 +176,12 @@ export interface RouteMatch {
   varyHeaders?: Record<string, string>;
   /** This request's signal: when it aborts, the request stops waiting for a regeneration. */
   signal?: AbortSignal;
+  /**
+   * Keeps work running after the response is sent, on a runtime that stops it
+   * otherwise (a Cloudflare Worker's `ctx.waitUntil`). The engine hands it a
+   * stale entry's background regeneration.
+   */
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 export interface RenderResult {

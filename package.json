@@ -95,7 +95,8 @@
     "globals": "^17.13.0",
     "jsdom": "^29.1.1",
     "playwright": "^1.64.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "workerd": "1.20261124.1"
   },
   "dependencies": {
     "@chenglou/pretext": "^1.0.0"

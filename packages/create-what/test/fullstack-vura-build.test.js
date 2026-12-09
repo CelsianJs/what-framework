@@ -2,7 +2,8 @@
 // plus ONE scale-to-zero Function. This scaffolds the app (node_modules
 // symlinked at the workspace packages, no npm install, no network), runs the
 // build script, then runs the produced Function from a copy of dist/ with no
-// node_modules anywhere above it, which is how the Vura runtime runs it.
+// node_modules anywhere above it: in Node, and in workerd as the one
+// Cloudflare Worker Vura runs it as.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -12,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { validateManifest } from '@celsian/vura-contract';
+import { startWorkerd } from '../../../test-utils/workerd.js';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
 const createWhat = resolve(repoRoot, 'packages/create-what/index.js');
@@ -206,6 +208,41 @@ test('fullstack scaffold `npm run build` writes Vura output that runs with no no
       assert.equal(got.missing, 404);
       assert.equal(got.webhook, 404, 'no secret -> no webhook');
       assert.match(run.stderr + run.stdout, /WHAT_REVALIDATE_SECRET/, 'the Function warns about the missing secret');
+
+      // As Vura runs it: one Worker on Workers for Platforms (nodejs_compat,
+      // env as bindings). The same answers, plus the webhook with a secret.
+      const secret = 'scaffold-revalidate-secret';
+      const worker = await startWorkerd(join(isolated, 'dist', 'functions', '_'), {
+        plain: { env: {} },
+        withSecret: { env: { WHAT_REVALIDATE_SECRET: secret, PUBLIC_ORIGIN: 'https://demo.vura.app' } },
+      });
+      try {
+        const edge = { 'x-forwarded-host': 'demo.vura.app', 'x-forwarded-proto': 'https' };
+        const at = (service, path, init = {}) => fetch(worker.url(service) + path, { ...init, headers: { ...edge, ...init.headers } });
+        const home = await at('plain', '/');
+        const html = await home.text();
+        assert.equal(home.status, 200, `${html}\n${worker.logs()}`);
+        assert.ok(html.includes('/blog/hello-world'), 'the Worker lists the posts');
+        assert.deepEqual(JSON.parse(html.match(/<script type="importmap">(.*?)<\/script>/)[1]), { imports, scopes });
+        assert.match(home.headers.get('set-cookie') || '', /what-csrf=[^;]+;.*Secure/);
+        assert.equal((await at('plain', '/blog/hello-world')).status, 200);
+        assert.equal((await at('plain', '/blog/nope')).status, 404);
+        const revalidate = (service, headers = {}) => at(service, '/__what_revalidate', {
+          method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{"paths":["/"]}',
+        });
+        assert.equal((await revalidate('plain', { 'x-what-revalidate-secret': secret })).status, 404, 'no secret -> no webhook');
+        assert.equal((await at('withSecret', '/')).headers.get('x-what-cache'), 'MISS');
+        assert.equal((await at('withSecret', '/')).headers.get('x-what-cache'), 'HIT');
+        assert.equal((await revalidate('withSecret')).status, 401, 'the secret is required');
+        const purged = await revalidate('withSecret', { 'x-what-revalidate-secret': secret });
+        assert.equal(purged.status, 200);
+        assert.deepEqual((await purged.json()).paths, ['/']);
+        assert.equal((await at('withSecret', '/')).headers.get('x-what-cache'), 'MISS', 'the purge reached the cache');
+        assert.match(worker.logs(), /WHAT_REVALIDATE_SECRET is not set/, 'the Worker without one warns');
+        assert.doesNotMatch(worker.logs(), /uncaught exception|Uncaught/i, worker.logs());
+      } finally {
+        await worker.stop();
+      }
     } finally {
       await rm(isolated, { recursive: true, force: true });
     }

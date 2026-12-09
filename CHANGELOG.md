@@ -2,6 +2,48 @@
 
 All notable changes to What Framework will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- On Cloudflare Workers (`createCloudflareHandler`) and on Vura
+  (`createVuraHandler`), a stale ISR page now regenerates. The engine served
+  the stale page and started the refresh in the background, and the Worker
+  ended that work when the response was sent ("This promise was created by a
+  request that has since ended"), so the page never refreshed and a later
+  request for it could answer 500. The core handler now hands the Worker's
+  `ctx.waitUntil` to the engine (`routeMatch.waitUntil`, which what-isr calls
+  with the background refresh).
+- A cached (ISR) page's loader now sees `request.__env` and `request.__ctx`
+  on Cloudflare Workers and Vura. The cache engine and the handler rebuilt
+  the request without them, so a loader that read its bindings from
+  `request.__env` got `undefined` once the page was cached. They are carried
+  over and stay out of the cache key.
+
+### Changed
+
+- `buildVuraOutput` bundles the Function as a Cloudflare Worker, which is
+  how Vura runs it (Workers for Platforms, `nodejs_compat`). The bundle adds
+  the `workerd` and `worker` export conditions to esbuild's defaults and keeps
+  esbuild's `module` condition, which custom conditions would otherwise drop.
+  esbuild takes the first matching key in a package's own `exports` order, so
+  a package that lists `workerd` before `node` gets its Worker build and one
+  that lists `node` first keeps its Node build. `cloudflare:*` imports stay
+  external, and a CommonJS `require()` of a Node builtin by literal name is
+  bundled as a `node:` import. The `createRequire(import.meta.url)` banner
+  stays for a computed `require(name)`. A bundle over the 10 MiB gzipped
+  Workers for Platforms limit fails the build with the previous `dist/`
+  intact. `createVuraHandler` is the Cloudflare adapter's Worker entry with
+  the public URL rebuilt first, so it receives `ctx` (`request.__ctx`). A
+  request that reached it over https stays https: a client's
+  `x-forwarded-proto` is replaced with `https`, so loaders, ISR keys and the
+  action origin check all see https.
+- The Vura docs say how revalidation is triggered there: a scheduler or cron
+  calls `POST /__what_revalidate` with `x-what-revalidate-secret`. Mounted
+  only when the secret is set, as the create-what scaffold does, the path
+  answers 404 without a secret and 401 without the right header. A webhook
+  created with an empty secret answers 401 to every call.
+
 ## [0.16.0] - 2026-12-08
 
 ### Added

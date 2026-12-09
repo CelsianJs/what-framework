@@ -4,13 +4,16 @@
 // adapter uses, so pages (SSR + ISR), server actions, CSRF and the revalidate
 // webhook behave exactly as they do under `node server.js`.
 //
-// createVuraHandler wraps the handler in the Function module shape the Vura
-// runtime loads (`export default { fetch(request, env) }`). buildVuraOutput
-// writes the deploy directory: dist/static/**, the bundled Function at
+// Vura runs that Function as one Cloudflare Worker in its Workers for
+// Platforms namespace (nodejs_compat on). createVuraHandler is the Cloudflare
+// adapter's Worker entry (`export default { fetch(request, env, ctx) }`) with
+// the public URL rebuilt first. buildVuraOutput writes the deploy directory:
+// dist/static/**, the Function bundled for Workers at
 // dist/functions/_/index.js, and dist/manifest.json (Vura manifest v1, the
 // shape @celsian/vura-contract validates).
 
 import { createRequestHandler } from './core.js';
+import { workerEntry } from './cloudflare.js';
 import { isHost } from '../request-url.js';
 
 // Vura manifest v1 constants. They mirror @celsian/vura-contract, which is a
@@ -20,17 +23,28 @@ const SCHEMA_VERSION = 1;
 const FUNCTION_PATTERN = '/*';
 const FUNCTION_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
 const FUNCTION_MEMORY = ['1gb', '4gb', '6gb', '8gb', '12gb'];
-
+// Workers for Platforms refuses a script over 10 MiB gzipped (the platform's
+// WFP_SCRIPT_MAX_COMPRESSED_BYTES). Checked here so the build fails, not the
+// deploy.
+const WORKER_MAX_GZIP_BYTES = 10 * 1024 * 1024;
 
 function firstValue(header) {
   return header ? header.split(',')[0].trim() : '';
 }
 
 /**
- * The URL the visitor actually requested. The Function sees an internal URL
- * (http://<internal-host>/path); the Vura edge sets x-forwarded-host to the
- * public hostname and x-forwarded-proto to https. Rebuilding the URL from them
- * means absolute URLs, Secure cookies and origin checks see the public origin.
+ * The URL the visitor actually requested. On Workers for Platforms the Worker
+ * gets the visitor's own https URL, and the edge sets x-forwarded-host to its
+ * hostname. Behind a proxy that hands over an internal URL
+ * (http://<internal-host>/path), x-forwarded-host and x-forwarded-proto name
+ * the public one. Rebuilding the URL from them means absolute URLs, Secure
+ * cookies and origin checks see the public origin.
+ *
+ * A request that reached the Worker over https stays https. The WfP edge does
+ * not set x-forwarded-proto, so a value there came from the client. The
+ * request handler reads that header again (requestScheme: the ISR cache key,
+ * the action origin check), so the rebuilt request carries
+ * `x-forwarded-proto: https` too, not only an https URL.
  *
  * Trust note: this believes x-forwarded-host because on Vura the edge sets it.
  * Do not put this handler behind a proxy that forwards a client-supplied
@@ -40,20 +54,31 @@ function firstValue(header) {
  * @returns {Request}
  */
 function toPublicRequest(request) {
+  const internal = new URL(request.url);
+  const overHttps = internal.protocol === 'https:';
+  const forwardedProto = request.headers.get('x-forwarded-proto');
   const host = firstValue(request.headers.get('x-forwarded-host'));
   // Anything but a host (userinfo, a path, whitespace: request-url.js) means
-  // the edge did not set it, so the request keeps its own URL.
-  if (!isHost(host)) return request;
-  const proto = (firstValue(request.headers.get('x-forwarded-proto')) || 'https').toLowerCase();
-  if (proto !== 'https' && proto !== 'http') return request;
+  // the edge did not set it, so the request keeps its own host.
+  const publicHost = isHost(host) ? host : null;
 
-  const internal = new URL(request.url);
-  const publicUrl = `${proto}://${host}${internal.pathname}${internal.search}`;
+  let proto = 'https';
+  if (!overHttps) {
+    if (!publicHost) return request;
+    proto = (firstValue(forwardedProto) || 'https').toLowerCase();
+    if (proto !== 'https' && proto !== 'http') return request;
+  }
+  const publicUrl = publicHost ? `${proto}://${publicHost}${internal.pathname}${internal.search}` : request.url;
+  const protoAgrees = forwardedProto === null || forwardedProto === proto;
+  if (publicUrl === request.url && protoAgrees) return request;
+
+  const headers = new Headers(request.headers);
+  if (!protoAgrees) headers.set('x-forwarded-proto', proto);
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD' && request.body !== null;
   /** @type {RequestInit & { duplex?: 'half' }} */
   const init = {
     method: request.method,
-    headers: request.headers,
+    headers,
     redirect: request.redirect,
     signal: request.signal,
   };
@@ -73,25 +98,23 @@ function toPublicRequest(request) {
  * builds its handler (the create-what full-stack server.js does) reuses it
  * as-is instead of wiring SSR and ISR a second time.
  *
- * `env` is the runtime's frozen copy of process.env. It is exposed to loaders
- * and renderers as `request.__env`, the same place the Cloudflare adapter puts
- * its bindings.
+ * The result is the Cloudflare adapter's Worker entry (createCloudflareHandler)
+ * with the public URL rebuilt first. `env` holds the project's environment
+ * variables (Vura uploads them as secret text bindings; nodejs_compat also
+ * puts them on process.env) and `ctx` is the Worker's ExecutionContext. Both
+ * reach the app as `request.__env` and `request.__ctx`, and the core handler
+ * hands `ctx.waitUntil` to the ISR engine, so a stale page's background
+ * regeneration finishes after the response is sent.
  *
  * @param {object | ((request: Request) => Response | Promise<Response>)} [optionsOrHandler]
- * @returns {{ fetch(request: Request, env?: Record<string, string | undefined>): Promise<Response> }}
+ * @returns {{ fetch(request: Request, env?: unknown, ctx?: unknown): Promise<Response> }}
  */
 export function createVuraHandler(optionsOrHandler = {}) {
+  /** @type {(request: Request) => Response | Promise<Response>} */
   const handle = typeof optionsOrHandler === 'function'
-    ? optionsOrHandler
+    ? /** @type {(request: Request) => Response | Promise<Response>} */ (optionsOrHandler)
     : createRequestHandler(optionsOrHandler);
-  return {
-    async fetch(request, env) {
-      const publicRequest = toPublicRequest(request);
-      // Adapter-private field, same convention as cloudflare.js.
-      if (env) /** @type {Request & { __env?: Record<string, string | undefined> }} */ (publicRequest).__env = env;
-      return handle(publicRequest);
-    },
-  };
+  return workerEntry(handle, toPublicRequest);
 }
 
 /** The Function's module directory name, derived the way the platform derives it. */
@@ -151,6 +174,42 @@ function assertManifestShape(manifest) {
   }
 }
 
+/**
+ * A CommonJS dependency's `require('node:crypto')` (or `require('crypto')`)
+ * becomes an ESM import of the builtin, which nodejs_compat provides, so it
+ * no longer goes through `require` at run time. A require() of a name the
+ * bundler cannot see (`require(name)`) still does: the bundle's banner gives
+ * it node:module's createRequire (see buildVuraOutput). A bare builtin import
+ * gets its `node:` prefix, the form every Workers compatibility date
+ * resolves.
+ *
+ * @param {readonly string[]} builtinModules
+ */
+function workerBuiltins(builtinModules) {
+  // A name Node lists with its prefix (node:test, node:sqlite) is a builtin
+  // only with it: a bare `test` is the npm package of that name.
+  const alternation = (names) => names.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const prefixOnly = builtinModules.filter((m) => m.startsWith('node:')).map((m) => m.slice(5));
+  const either = builtinModules.filter((m) => !m.startsWith('node:'));
+  const filter = new RegExp(`^(?:node:(?:${alternation(prefixOnly)})|(?:node:)?(?:${alternation(either)}))$`);
+  const namespace = 'what-vura-builtin';
+  return {
+    name: 'what-vura-worker-builtins',
+    /** @param {any} build */
+    setup(build) {
+      build.onResolve({ filter }, (/** @type {any} */ args) => {
+        const path = args.path.startsWith('node:') ? args.path : `node:${args.path}`;
+        if (args.kind === 'require-call') return { path, namespace };
+        return { path, external: true };
+      });
+      build.onLoad({ filter: /.*/, namespace }, (/** @type {any} */ args) => ({
+        contents: `import builtin from ${JSON.stringify(args.path)};\nmodule.exports = builtin;\n`,
+        loader: 'js',
+      }));
+    },
+  };
+}
+
 async function loadEsbuild(projectRoot) {
   const { createRequire } = await import('node:module');
   const { join } = await import('node:path');
@@ -174,7 +233,7 @@ async function loadEsbuild(projectRoot) {
  *     manifest.json              Vura manifest v1 (schemaVersion 1)
  *     static/**                  served by the CDN at the same URL path
  *     functions/package.json     {"type":"module"}
- *     functions/_/index.js       `entry` bundled with esbuild (one file, ESM)
+ *     functions/_/index.js       `entry` bundled for Workers (one file, ESM)
  *
  * The manifest declares one catch-all serverless route ('/*', all seven HTTP
  * methods, compute class 'function'), so its requiredFeatures are exactly
@@ -183,33 +242,57 @@ async function loadEsbuild(projectRoot) {
  * in dist/static before the catch-all route; everything else (pages,
  * POST /__what_action, POST /__what_revalidate) reaches the Function.
  *
- * A Function only runs while it serves a request, so the what-isr poll
- * scheduler (createScheduler) never runs inside it. Revalidate on a schedule
- * with an external cron that calls POST /__what_revalidate instead.
+ * Vura uploads functions/_/index.js as one Cloudflare Worker into its Workers
+ * for Platforms namespace, with nodejs_compat on and no node_modules, so the
+ * bundle inlines every dependency:
+ *   - a package's exports resolve to the first key, in the package's own
+ *     order, that matches `workerd`, `worker`, `node`, `module`, `import` or
+ *     `default`. A package that lists `workerd` before `node` gets its
+ *     Workers build; one that lists `node` first gets its Node build, which
+ *     runs on nodejs_compat. What's own packages resolve as they did
+ *     before;
+ *   - Node builtins stay external for nodejs_compat to provide, always as
+ *     `node:` imports. A CommonJS `require()` of one by name becomes an
+ *     import, and a computed `require(name)` uses node:module's createRequire
+ *     (a one-line banner; workerd gives `import.meta.url`);
+ *   - `cloudflare:*` modules (cloudflare:workers, cloudflare:sockets) stay
+ *     external for the Workers runtime;
+ *   - a bundle over 10 MiB gzipped, the Workers for Platforms script limit,
+ *     fails the build before dist/ is touched.
+ * esbuild is resolved from `projectRoot` (add it as a devDependency); it is
+ * never a runtime dependency.
  *
- * The Function runs on Node 22 with no node_modules, so the bundle inlines
- * every dependency. Only Node builtins stay external. esbuild is resolved from
- * `projectRoot` (add it as a devDependency); it is never a runtime dependency.
+ * A Worker only runs while it serves a request, so the what-isr poll
+ * scheduler (createScheduler) never runs inside it, and an in-memory ISR
+ * store lives in one isolate. Revalidate with POST /__what_revalidate, which
+ * a scheduler or cron calls with the app's secret (see the adapter docs), and
+ * use a shared store for a cache every isolate reads.
  *
  * Options:
  *   - projectRoot  default process.cwd(). Every other path is relative to it.
  *   - outDir       default 'dist'. Must be inside projectRoot; it is deleted
  *                  and rewritten on every build.
  *   - entry        required. The Function module: its default export is
- *                  `{ fetch(request, env) }`, typically createVuraHandler(...).
+ *                  `{ fetch(request, env, ctx) }`, typically
+ *                  createVuraHandler(...).
  *   - staticFiles  files and directories to publish. A string 'src/pages'
  *                  is served at '/src/pages'; `{ from: 'public', to: '/' }`
  *                  maps a source to another URL path. Missing sources are
  *                  skipped and listed in the result's `skipped`.
  *   - memory       Function memory: '1gb' (default), '4gb', '6gb', '8gb', '12gb'.
+ *                  Written to the manifest, which declares it. Workers for
+ *                  Platforms does not read it: a Worker has Cloudflare's
+ *                  fixed memory limit.
  *
  * The Function's mode is the build's: its bundle reads \`process.env.NODE_ENV\`
  * as "production", whatever its runtime sets, unless the build itself runs
  * with NODE_ENV=development. A deploy built for production never runs as a
  * development server because its host left NODE_ENV unset.
  *
- * Paths are checked before anything is deleted or written: `..` segments,
- * absolute sources, and targets that would leave dist/static are refused.
+ * Paths are checked and the Function is bundled (in memory) before anything
+ * is deleted or written: `..` segments, absolute sources, targets that would
+ * leave dist/static, a bundle that fails and one over the size limit are
+ * refused with the previous dist/ intact.
  *
  * @param {{ projectRoot?: string, outDir?: string, entry: string, staticFiles?: Array<string | { from: string, to: string }>, memory?: string }} options
  */
@@ -255,6 +338,42 @@ export async function buildVuraOutput({
   });
 
   const esbuild = await loadEsbuild(root);
+  const { builtinModules } = await import('node:module');
+  const { gzipSync } = await import('node:zlib');
+
+  // --- Bundle the Function (in memory) ---------------------------------------
+  const moduleName = moduleNameFor(FUNCTION_PATTERN);
+  const functionsDir = join(outAbs, 'functions');
+  const functionFile = join(functionsDir, moduleName, 'index.js');
+  const bundle = await esbuild.build({
+    absWorkingDir: root,
+    entryPoints: [entryAbs],
+    outfile: functionFile,
+    write: false,
+    bundle: true,
+    format: 'esm',
+    // `node` keeps the Node export condition (what-server's entry, and any
+    // dependency without a Workers build) and Node's builtins external.
+    // esbuild takes the first key in a package's own exports order that
+    // matches any active condition, so the list's order does not rank them.
+    // `module` is esbuild's default, which setting `conditions` would drop.
+    platform: 'node',
+    conditions: ['workerd', 'worker', 'module'],
+    mainFields: ['module', 'main'],
+    // Workers run a current V8. es2024 lowers nothing node22 did not.
+    target: 'es2024',
+    external: ['cloudflare:*'],
+    plugins: [workerBuiltins(builtinModules)],
+    // A require() of a computed name (`require(name)`), which the plugin
+    // cannot turn into an import, needs a real `require` in an ESM bundle.
+    banner: { js: "import { createRequire as __whatCreateRequire } from 'node:module'; const require = __whatCreateRequire(import.meta.url);" },
+    logLevel: 'warning',
+    define: { 'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV === 'development' ? 'development' : 'production') },
+  });
+  const gzipBytes = bundle.outputFiles.reduce((sum, file) => sum + gzipSync(file.contents).byteLength, 0);
+  if (gzipBytes > WORKER_MAX_GZIP_BYTES) {
+    throw fail(`the Function bundle is ${(gzipBytes / 1024 / 1024).toFixed(2)} MiB gzipped, over the 10 MiB Workers for Platforms script limit. Trim server dependencies or move large data out of the bundle.`);
+  }
 
   // --- Write ------------------------------------------------------------------
   await rm(outAbs, { recursive: true, force: true });
@@ -273,25 +392,12 @@ export async function buildVuraOutput({
     copied.push({ from, to });
   }
 
-  const moduleName = moduleNameFor(FUNCTION_PATTERN);
-  const functionsDir = join(outAbs, 'functions');
-  const functionFile = join(functionsDir, moduleName, 'index.js');
   await mkdir(join(functionsDir, moduleName), { recursive: true });
   await writeFile(join(functionsDir, 'package.json'), JSON.stringify({ type: 'module' }, null, 2) + '\n');
-  await esbuild.build({
-    absWorkingDir: root,
-    entryPoints: [entryAbs],
-    outfile: functionFile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node22',
-    logLevel: 'warning',
-    define: { 'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV === 'development' ? 'development' : 'production') },
-    // CommonJS dependencies that call require() on a builtin need a real
-    // require in an ESM bundle.
-    banner: { js: "import { createRequire as __whatCreateRequire } from 'node:module'; const require = __whatCreateRequire(import.meta.url);" },
-  });
+  for (const file of bundle.outputFiles) {
+    await mkdir(path.dirname(file.path), { recursive: true });
+    await writeFile(file.path, file.contents);
+  }
 
   const route = {
     filePath: relative(root, entryAbs).split(sep).join('/'),
