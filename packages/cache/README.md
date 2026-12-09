@@ -139,18 +139,25 @@ entries per deployment: the store's `deployment` option, else
   own entries again.
 - A purge writes a mark: the time the tag, path or whole cache was purged, on
   the engine's clock. A read drops an entry whose render started at or before
-  it. Marks are shared by every deployment and every server or process, so a
-  rollback never serves a page a newer deployment purged, and a render that
-  another server started before a purge is not served after it.
+  the newest mark. Marks are shared by every deployment and every server or
+  process, so a rollback does not serve a page a newer deployment purged, and
+  a render that another server started before a purge is not served after it.
+- A mark lives a week and an hour, whatever the store's `maxTtl`, so it
+  outlives every entry it hides in any deployment. On Redis, each purge adds
+  its time to the mark, so two purges at once never move it back. Run Redis
+  with `noeviction` or `volatile-ttl`. Another eviction policy can evict a
+  mark before the entries it hides, and a rollback would then serve them.
+  Under `volatile-ttl`, those entries are evicted first.
 - The Redis store's tag and path indexes are per deployment, with one member
   per page, and expire with its entries. A purge deletes this deployment's
   entries, in batches, and returns their keys; another deployment's entries
   it hides stay until they expire. The filesystem store deletes every
   deployment's.
-- An entry lives at most `maxTtl` seconds (default a week), counted from when
-  its render started, so an old deployment's entries leave on their own. The
-  filesystem store removes a deployment's directory once nothing has used it
-  for `maxTtl`.
+- An entry lives at most `maxTtl` seconds (default and at most a week),
+  counted from when its render started, so an old deployment's entries leave
+  on their own. The filesystem store removes a deployment's directory once
+  nothing has used it for `maxTtl` plus its sweep interval (an hour, or a
+  quarter of `maxTtl` when that is shorter).
 - `buildVuraOutput` defines `WHAT_BUILD_ID` in the bundle, and Vura sets
   `VURA_DEPLOYMENT_ID`. On Node, set `WHAT_BUILD_ID` to a value that changes
   every deploy (the git commit), or pass `deployment`.
@@ -159,9 +166,9 @@ entries per deployment: the store's `deployment` option, else
   that once. It still caches a timed page, so one the last deploy rendered is
   served until its `revalidate` (plus `swr`) runs out, and it may link to
   hashed assets the new build removed.
-- Upgrading a Redis store from v0.16: run `store.clear()` once. v0.16's
-  unscoped keys have no expiry, and a store with a deployment id never reads
-  or removes them.
+- Upgrading from v0.16: run `store.clear()` once on a Redis or filesystem
+  store, or delete the filesystem store's `dir/entries`. v0.16's entries have
+  no expiry, and a store with a deployment id never reads or removes them.
 
 ```js
 const store = createRedisStore({ client, namespace: 'shop', deployment: process.env.GIT_SHA });
@@ -174,7 +181,8 @@ isolate of a Worker shares it. Pass the binding, or a function that returns it
 (`namespace: () => env.WHAT_ISR_KV`, with `env` from `cloudflare:workers`).
 
 - A purge (`deleteByTag`, `deleteByPath`, `clear`) writes one key: the time of
-  the purge, on the engine's clock. A read drops an entry whose render started
+  the purge, on the engine's clock. Two purges of one tag within a moment
+  keep the last write, which may be the earlier time. A read drops an entry whose render started
   at or before it. A purge never lists the namespace, and it returns no keys
   (see Invalidation for what `regenerate: true` does then).
 - KV takes one write a second to a key. When it refuses a purge's write with

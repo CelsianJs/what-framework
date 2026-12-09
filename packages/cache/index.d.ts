@@ -89,7 +89,7 @@ export interface CacheStore {
 interface DeploymentScopedStoreOptions {
   /** Scopes the entries. Default VURA_DEPLOYMENT_ID, else WHAT_BUILD_ID. With none, a page with no `revalidate` is not cached. */
   deployment?: string | (() => string);
-  /** The longest an entry lives, in seconds, from when its render started. Default a week. */
+  /** The longest an entry lives, in seconds, from when its render started. Default and at most a week. */
   maxTtl?: number;
   logger?: { warn?: (...args: unknown[]) => void; error?: (...args: unknown[]) => void };
 }
@@ -115,7 +115,7 @@ export function createKvStore(options: {
   prefix?: string;
   /** Scopes the entries (not the purge marks). Default VURA_DEPLOYMENT_ID, else the build id buildVuraOutput defines. */
   deployment?: string | (() => string);
-  /** The longest an entry lives, in seconds, from when its render started. Default a week; at least 60. */
+  /** The longest an entry lives, in seconds, from when its render started. Default and at most a week; at least 60. */
   maxTtl?: number;
   /** How long a purge waits to write its mark again after KV answers 429. Default 1000. */
   retryDelayMs?: number;

@@ -9,18 +9,23 @@
 // counted from when its render started, so an old deployment's entries leave
 // Redis on their own.
 //
-// A purge writes one key, as the KV store does: when the tag, path or whole
-// cache was purged. A read drops an entry whose render started at or before
-// it. Marks are shared by every deployment and every server, so a rollback
-// never serves a page a newer deployment purged, and a render another server
-// started before a purge is never served after it. The tag and path indexes
-// are per deployment, and expire with its entries: a purge deletes this
-// deployment's entries and returns their keys. Another deployment's entries
-// it hides stay until they expire.
+// A purge marks the tag, path or whole cache with its time, as the KV store
+// does. A read drops an entry whose render started at or before the newest
+// mark. Marks are shared by every deployment and every server, so a rollback
+// does not serve a page a newer deployment purged, and a render another
+// server started before a purge is not served after it. A mark is a set of
+// purge times, so two purges at once never move it back, and it lives a week
+// and an hour whatever the store's `maxTtl`: longer than any entry it hides.
+// Run Redis with `noeviction` or `volatile-ttl`: another policy can evict a
+// mark before the entries it hides (under `volatile-ttl` they go first).
+//
+// The tag and path indexes are per deployment, and expire with its entries:
+// a purge deletes this deployment's entries and returns their keys. Another
+// deployment's entries it hides stay until they expire.
 
 import { redactVary } from '../key.js';
 import { reviveEntry } from './store-interface.js';
-import { DEFAULT_MAX_TTL_SECONDS, MARK_MARGIN_SECONDS, currentDeployment, deploymentOf, durableGuard, hiddenBy, remainingTtl, unservable } from './deployment.js';
+import { DEFAULT_MAX_TTL_SECONDS, MARK_TTL_SECONDS, checkMaxTtl, currentDeployment, deploymentOf, durableGuard, hiddenBy, remainingTtl, unservable } from './deployment.js';
 
 // A purge deletes its entries this many at a time, sent together.
 const DELETE_BATCH = 200;
@@ -30,7 +35,7 @@ const DELETE_BATCH = 200;
  * @param {any} [options.client] ioredis / node-redis shaped client
  * @param {string} [options.namespace] start of every key name (default 'what')
  * @param {string | (() => string)} [options.deployment] scopes the entries; default VURA_DEPLOYMENT_ID, else WHAT_BUILD_ID
- * @param {number} [options.maxTtl] the longest an entry lives, in seconds (default a week)
+ * @param {number} [options.maxTtl] the longest an entry lives, in seconds (default and at most a week)
  * @param {{ warn?: Function }} [options.logger]
  */
 export function createRedisStore({
@@ -46,9 +51,7 @@ export function createRedisStore({
       code: 'ERR_ISR_MISSING_CLIENT',
     });
   }
-  if (!Number.isFinite(maxTtl) || maxTtl < 1) {
-    throw new TypeError('[what-isr] createRedisStore: maxTtl must be at least 1 second');
-  }
+  checkMaxTtl('createRedisStore', maxTtl, 1);
 
   const deploymentId = deploymentOf(deployment);
   const mayKeep = durableGuard('createRedisStore', deploymentId, logger);
@@ -109,30 +112,35 @@ export function createRedisStore({
   // The time the entry's tags, path or the whole cache were last purged.
   async function purgedAt(entry) {
     const names = [purgedAll(), ...(entry.path ? [purgedPath(entry.path)] : []), ...(entry.tags || []).map(purgedTag)];
-    const marks = await Promise.all(names.map((name) => client.get(name)));
-    return Math.max(0, ...marks.map((mark) => Number(mark) || 0));
+    const marks = await Promise.all(names.map((name) => client.smembers(name)));
+    return Math.max(0, ...marks.flatMap((times) => (times || []).map((time) => Number(time) || 0)));
   }
 
-  // A purge's mark is the purge's time, on the engine's clock. A mark only
-  // moves forward: a purge that reaches Redis after a later one keeps the
-  // later time.
+  // A purge adds its time, on the engine's clock, to the mark's set, then
+  // drops the times below the newest it reads. Nothing drops the newest time
+  // in the set, so a mark never moves back, even when two servers purge at
+  // once and the earlier time reaches Redis last.
   async function mark(name, at) {
     const time = Number.isFinite(at) ? Number(at) : Date.now();
-    if (Number(await client.get(name)) >= time) return;
-    await client.set(name, String(time));
-    if (typeof client.expire === 'function') await client.expire(name, maxTtl + MARK_MARGIN_SECONDS);
+    await client.sadd(name, String(time));
+    if (typeof client.expire === 'function') await client.expire(name, MARK_TTL_SECONDS);
+    const times = ((await client.smembers(name)) || []).map(String);
+    const newest = Math.max(...times.map(Number));
+    const older = times.filter((t) => Number(t) < newest);
+    await Promise.all(older.map((t) => client.srem(name, t)));
   }
 
-  // Deletes this deployment's entries the index names, and removes only the
-  // members it read: one another server adds meanwhile stays indexed. The
-  // deletes go out a batch at a time, so a large index takes one round trip
-  // per batch, not one per entry.
+  // Deletes this deployment's entries the index names, a batch at a time,
+  // each batch's commands sent together: a large index takes a round trip
+  // per batch, not per entry. It removes only the members it read, before
+  // their entries: a server that stores one again meanwhile either keeps it
+  // indexed or has it deleted.
   async function deleteBySet(setKey) {
     const members = ((await client.smembers(setKey)) || []).map(String);
     for (let i = 0; i < members.length; i += DELETE_BATCH) {
       const batch = members.slice(i, i + DELETE_BATCH);
-      await Promise.all(batch.map((rk) => client.del(ck(rk))));
       await Promise.all(batch.map((rk) => client.srem(setKey, rk)));
+      await Promise.all(batch.map((rk) => client.del(ck(rk))));
     }
     return members;
   }
@@ -172,10 +180,14 @@ export function createRedisStore({
       await mark(purgedPath(path), at);
       return deleteBySet(pk(path));
     },
-    // Every deployment's entries, the indexes and the marks; then a mark
-    // that hides what a render under way stores after it.
+    // Every deployment's entries and indexes; then a mark that hides what a
+    // render under way stores after it. Marks stay until they expire: one
+    // another server writes meanwhile is not lost.
     async clear(at) {
-      for (const k of await scanKeys(`${namespace}:*`)) await client.del(k);
+      const marks = `${namespace}:purged:`;
+      for (const k of await scanKeys(`${namespace}:*`)) {
+        if (!String(k).startsWith(marks)) await client.del(k);
+      }
       await mark(purgedAll(), at);
     },
     // This deployment's keys.

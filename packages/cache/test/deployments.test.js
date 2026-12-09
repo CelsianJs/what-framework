@@ -172,8 +172,8 @@ describe('Redis store across deployments', () => {
     assert.equal(await one.get('/a'), null);
     assert.equal(await two.get('/a'), null);
     // Deployment one's entry stays until it expires; the mark hides it.
-    assert.deepEqual([...client.kv.keys()].sort(), ['what:one:cache:/a', 'what:purged:tag:t']);
-    assert.equal(client.kv.get('what:purged:tag:t'), String(t + 1));
+    assert.deepEqual([...client.kv.keys()], ['what:one:cache:/a']);
+    assert.deepEqual([...client.sets.get('what:purged:tag:t')], [String(t + 1)]);
   });
 
   it('still purges an entry v0.16 indexed under its bare key', async () => {
@@ -325,7 +325,12 @@ describe('a purge on another server, during a render', () => {
   }
   const page = () => ({ path: '/post', query: {}, config: { mode: 'static' }, request: new Request('https://shop.example/post') });
 
-  for (const [name, make] of [['redis', shared.redis], ['filesystem', () => shared.filesystem('other-server')]]) {
+  for (const [name, make, purge] of [
+    ['redis, tag', shared.redis, (e) => e.revalidateTag('post-1')],
+    ['redis, path', shared.redis, (e) => e.revalidatePath('/post')],
+    ['filesystem, tag', () => shared.filesystem('other-server'), (e) => e.revalidateTag('post-1')],
+    ['filesystem, path', () => shared.filesystem('other-server-path'), (e) => e.revalidatePath('/post')],
+  ]) {
     it(`${name}: the render it overlapped is not served after it`, async () => {
       const storeIn = make();
       const clock = { t: Date.now() };
@@ -334,7 +339,7 @@ describe('a purge on another server, during a render', () => {
       const pending = a.engine.handle(page());
       await a.startedP;
       clock.t += 5;
-      await b.engine.revalidateTag('post-1');
+      await purge(b.engine);
       clock.t += 5;
       a.release();
       assert.equal((await pending).html, 'old');
@@ -344,17 +349,26 @@ describe('a purge on another server, during a render', () => {
     });
   }
 
-  it('filesystem: a mark older than maxTtl is removed', async () => {
+  it('filesystem: a mark lives a week and an hour, whatever the store\'s maxTtl', async () => {
     const root = join(dir, 'old-marks');
     const store = createFilesystemStore({ dir: root, deployment: 'd', maxTtl: 60, logger: quiet });
-    await store.deleteByTag('gone', Date.now());
-    await store.deleteByTag('kept', Date.now());
-    const file = (tag) => join(root, 'purged', 'tag', createHash('sha256').update(tag).digest('hex'));
-    const old = new Date(Date.now() - (60 + 3600 + 60) * 1000);
-    await utimes(file('gone'), old, old);
+    for (const tag of ['gone', 'margin', 'recent']) await store.deleteByTag(tag, Date.now());
+    const markOf = async (tag) => {
+      const d = join(root, 'purged', 'tag', createHash('sha256').update(tag).digest('hex'));
+      return join(d, (await readdir(d))[0]);
+    };
+    const age = async (tag, seconds) => {
+      const t = new Date(Date.now() - seconds * 1000);
+      await utimes(await markOf(tag), t, t);
+    };
+    const week = 7 * 24 * 3600;
+    await age('gone', week + 3600 + 60);
+    await age('margin', week + 1800);
+    await age('recent', 2 * 3600);
     await createFilesystemStore({ dir: root, deployment: 'd', maxTtl: 60, logger: quiet }).set('/k', { html: 'x', expiresAt: Infinity });
-    await assert.rejects(access(file('gone')));
-    await access(file('kept'));
+    await assert.rejects(readdir(join(root, 'purged', 'tag', createHash('sha256').update('gone').digest('hex'))));
+    await access(await markOf('margin'));
+    await access(await markOf('recent'));
   });
 });
 

@@ -9,25 +9,31 @@ All notable changes to What Framework will be documented in this file.
 - `createKvStore({ namespace, prefix, deployment, maxTtl, retryDelayMs })` in
   what-isr: an ISR store in a Cloudflare Workers KV namespace, so every isolate
   of a Worker shares one cache. Entries are scoped to the deployment
-  (`VURA_DEPLOYMENT_ID`, else the build id) and live at most `maxTtl` (a week)
-  from when their render started. A purge writes one timestamp key instead of
+  (the `deployment` option, else `VURA_DEPLOYMENT_ID`, else the build id) and
+  live at most `maxTtl` (a week, also the most it takes) from when their
+  render started. A purge writes one timestamp key instead of
   listing the namespace. Every deployment reads it, so a rollback still hides
   what a newer deployment purged, and a write KV refuses with 429 is retried
   once. KV failing never fails a request.
 - `createRedisStore` and `createFilesystemStore` take `deployment` and
-  `maxTtl`. Their entries are scoped to the deployment (`VURA_DEPLOYMENT_ID`,
-  else `WHAT_BUILD_ID`, which a Node app can set to its git commit), so a new
-  deploy starts with an empty cache. An entry lives at most `maxTtl` (a week).
-  A purge writes a mark, as on KV, that every deployment and every server
-  reads, and the Redis indexes are per deployment, so they hold one member per
-  page. The filesystem store removes a deployment's directory once nothing has
-  used it for `maxTtl`.
+  `maxTtl`. Their entries are scoped to the deployment (the `deployment`
+  option, else `VURA_DEPLOYMENT_ID`, else `WHAT_BUILD_ID`, which a Node app
+  can set to its git commit), so a new deploy starts with an empty cache. An
+  entry lives at most `maxTtl` (a week, also the most it takes). A purge
+  writes a mark, as on KV, that every deployment and every server reads. A
+  mark lives a week and an hour, longer than any entry it hides, and never
+  moves back. Run Redis with `noeviction` or `volatile-ttl`, so a mark is not
+  evicted before the entries it hides. The Redis indexes are per deployment,
+  so they hold one member per page. The filesystem store removes a
+  deployment's directory once nothing has used it for `maxTtl` plus its
+  sweep interval.
 - A persistent store with no deployment id neither caches nor serves a page
   with no `revalidate`, and logs why once: it cannot tell this deploy's pages
   from the last one's. A timed page the last deploy rendered is still served
-  until its `revalidate` runs out. After upgrading a Redis store from 0.16,
-  run `store.clear()` once: 0.16's keys have no expiry, and a store with a
-  deployment id never reads or removes them.
+  until its `revalidate` runs out. After upgrading from 0.16, run
+  `store.clear()` once on a Redis or filesystem store (or delete the
+  filesystem store's `dir/entries`): 0.16's entries have no expiry, and a
+  store with a deployment id never reads or removes them.
 - `buildVuraOutput` options `isrStore: 'kv'`, which asks Vura for a
   per-project, per-environment KV namespace bound as `WHAT_ISR_KV`, and
   `revalidate: [{ name, schedule, paths, tags }]`, which writes manifest
@@ -47,11 +53,16 @@ All notable changes to What Framework will be documented in this file.
   filesystem stores compare that time with their purge marks, and the engine
   does not store a render one of its own purges overlapped. A request after
   one of the engine's purges no longer joins a render that started before it.
-- With no `origin` set, neither `revalidatePath(path, { regenerate: true })`
-  nor a scheduler's `engine.regenerate(route)` renders a page for
-  `http://localhost`, and a request never reads such a default entry. It purges the path's default
-  entry, logs why, and on KV regenerates the origins visitors were served.
-  `revalidateTag` with `regenerate` on KV purges only, and logs that.
+- With no `origin` set, nothing renders a page for `http://localhost`.
+  `revalidatePath(path, { regenerate: true })` purges the path's default entry
+  without rendering it, logs why, and on KV regenerates the origins visitors
+  were served. A scheduler's `engine.regenerate(route)` skips the default
+  entry and logs that once per path. A request never reads a default entry an
+  older version rendered there. `revalidateTag` with `regenerate` on KV purges
+  only, and logs that.
+- `revalidatePath('/about')` now purges a page first rendered from `/about/`.
+  The entry's path was stored as the request had it, so neither the store's
+  index nor its purge mark matched.
 - A page with `revalidate: 0` and no `swr` is no longer written to the store
   on every request: no request could be served it.
 - A cache store that fails to read or write no longer fails the request. The

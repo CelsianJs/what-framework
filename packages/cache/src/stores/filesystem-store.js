@@ -13,20 +13,23 @@
 // over `maxTtl` is removed (sweep), so an old deployment's entries leave the
 // disk on their own.
 //
-// A purge writes one file under `purged/`, as the KV store writes one key:
-// when the tag, path or whole cache was purged. A read drops an entry whose
-// render started at or before it. Marks are shared by every deployment and
-// every process, so a rollback never serves a page a newer deployment
-// purged, and a render another process started before a purge is never
-// served after it. A purge also deletes the entries of every deployment, and
-// returns the keys it deleted in this deployment.
+// A purge marks the tag, path or whole cache with its time, as the KV store
+// does: one empty file under `purged/`, named by the time. A read drops an
+// entry whose render started at or before the newest. Marks are shared by
+// every deployment and every process, so a rollback does not serve a page a
+// newer deployment purged, and a render another process started before a
+// purge is not served after it. Each purge writes its own file, so two
+// purges at once never move a mark back. A mark lives a week and an hour
+// whatever the store's `maxTtl`: longer than any entry it hides. A purge
+// also deletes the entries of every deployment, and returns the keys it
+// deleted in this deployment.
 
-import { mkdir, writeFile, readFile, rename, rm, readdir, stat } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, rename, rm, rmdir, readdir, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { hashKey, redactVary } from '../key.js';
 import { reviveEntry } from './store-interface.js';
-import { DEFAULT_MAX_TTL_SECONDS, MARK_MARGIN_SECONDS, currentDeployment, deploymentOf, durableGuard, hiddenBy, unservable } from './deployment.js';
+import { DEFAULT_MAX_TTL_SECONDS, MARK_TTL_SECONDS, checkMaxTtl, currentDeployment, deploymentOf, durableGuard, hiddenBy, unservable } from './deployment.js';
 
 function safeName(s) {
   return createHash('sha256').update(String(s)).digest('hex');
@@ -50,18 +53,17 @@ export function createFilesystemStore({
   maxTtl = DEFAULT_MAX_TTL_SECONDS,
   logger = console,
 } = /** @type {any} */ ({})) {
-  if (!Number.isFinite(maxTtl) || maxTtl < 1) {
-    throw new TypeError('[what-isr] createFilesystemStore: maxTtl must be at least 1 second');
-  }
+  checkMaxTtl('createFilesystemStore', maxTtl, 1);
   const deploymentId = deploymentOf(deployment);
   const mayKeep = durableGuard('createFilesystemStore', deploymentId, logger);
   const sweepEvery = Math.min(SWEEP_EVERY_MS, (maxTtl * 1000) / 4);
   const deploymentsDir = join(dir, 'deployments');
   // Purge marks: not scoped to the deployment (a mark is a time, and hides
   // the older entries of every deployment).
+  // Each mark is a directory of empty files named by purge times.
   const marksDir = join(dir, 'purged');
-  const markFile = (kind, name) => join(marksDir, kind, safeName(name));
-  const allMarkFile = () => join(marksDir, 'all');
+  const markDir = (kind, name) => join(marksDir, kind, safeName(name));
+  const allMarkDir = () => join(marksDir, 'all');
   // The directory a deployment's entries and indexes live in.
   const rootOf = (id) => (id ? join(deploymentsDir, safeName(id)) : dir);
   const own = () => rootOf(deploymentId());
@@ -147,23 +149,41 @@ export function createFilesystemStore({
 
   // The time the entry's tags, path or the whole cache were last purged.
   async function purgedAt(entry) {
-    const files = [allMarkFile(), ...(entry.path ? [markFile('path', entry.path)] : []), ...(entry.tags || []).map((t) => markFile('tag', t))];
-    const marks = await Promise.all(files.map(readJson));
-    return Math.max(0, ...marks.map((m) => Number(m) || 0));
+    const dirs = [allMarkDir(), ...(entry.path ? [markDir('path', entry.path)] : []), ...(entry.tags || []).map((t) => markDir('tag', t))];
+    const marks = await Promise.all(dirs.map(async (d) => Math.max(0, ...(await markTimes(d)).map(Number))));
+    return Math.max(0, ...marks);
   }
 
-  // A purge's mark is the purge's time, on the engine's clock. A mark only
-  // moves forward: a purge that writes after a later one keeps the later time.
-  async function writeMark(file, at) {
+  // The purge times a mark holds, as file names.
+  async function markTimes(markPath) {
+    try {
+      return (await readdir(markPath)).filter((f) => /^\d+$/.test(f));
+    } catch {
+      return [];
+    }
+  }
+
+  // A purge's time, on the engine's clock, as a new file. The sweep removes
+  // the older times and, after MARK_TTL_SECONDS, the newest.
+  async function writeMark(markPath, at) {
     const time = Number.isFinite(at) ? Number(at) : Date.now();
-    if (Number(await readJson(file)) >= time) return;
-    await atomicWrite(file, String(time));
+    const file = join(markPath, String(Math.max(0, Math.floor(time))));
+    for (let attempt = 0; ; attempt++) {
+      await mkdir(markPath, { recursive: true });
+      try {
+        await writeFile(file, '');
+        return;
+      } catch (e) {
+        // The sweep removed the empty directory between the two calls.
+        if (attempt > 0 || /** @type {any} */ (e).code !== 'ENOENT') throw e;
+      }
+    }
   }
 
   // The mark first: once it is written, no process serves what the purge
   // hides.
   async function purge(kind, name, at) {
-    await writeMark(markFile(kind === 'tags' ? 'tag' : 'path', name), at);
+    await writeMark(markDir(kind === 'tags' ? 'tag' : 'path', name), at);
     await sweep();
     const mine = own();
     let deleted = [];
@@ -186,11 +206,12 @@ export function createFilesystemStore({
 
   // Marks this deployment's directory as in use, and removes what has
   // expired: every other deployment's directory nothing has marked (or
-  // written to) for maxTtl plus sweepEvery, and every purge mark older than
-  // maxTtl. A store marks its directory at most every sweepEvery while it
-  // writes, and each entry lives at most maxTtl from its render, so nothing
-  // live is in a directory that old, and no live entry is old enough for
-  // such a mark to hide.
+  // written to) for maxTtl plus sweepEvery, and every purge time a newer one
+  // replaces or that is older than MARK_TTL_SECONDS. A store marks its
+  // directory at most every sweepEvery while it writes, and each entry lives
+  // at most maxTtl (a week at most) from its render, so nothing live is in a
+  // directory that old, and no live entry is old enough for such a mark to
+  // hide.
   let sweptAt = -Infinity;
   async function sweep() {
     const at = Date.now();
@@ -215,16 +236,25 @@ export function createFilesystemStore({
   }
 
   async function removeOldMarks(at) {
-    const files = [allMarkFile()];
+    const dirs = [allMarkDir()];
     for (const kind of ['tag', 'path']) {
       try {
-        for (const f of await readdir(join(marksDir, kind))) files.push(join(marksDir, kind, f));
+        for (const d of await readdir(join(marksDir, kind))) dirs.push(join(marksDir, kind, d));
       } catch { /* none yet */ }
     }
-    for (const file of files) {
+    for (const markPath of dirs) {
+      const times = await markTimes(markPath);
+      if (!times.length) continue;
+      const newest = times.reduce((a, b) => (Number(b) > Number(a) ? b : a));
+      // Only times this listing saw, below its newest: a time another
+      // process adds meanwhile is never removed.
+      for (const t of times) if (t !== newest) await rm(join(markPath, t), { force: true });
       let written;
-      try { written = (await stat(file)).mtimeMs; } catch { continue; }
-      if (at - written > (maxTtl + MARK_MARGIN_SECONDS) * 1000) await rm(file, { force: true });
+      try { written = (await stat(join(markPath, newest))).mtimeMs; } catch { continue; }
+      if (at - written > MARK_TTL_SECONDS * 1000) {
+        await rm(join(markPath, newest), { force: true });
+        await rmdir(markPath).catch(() => {});
+      }
     }
   }
 
@@ -298,12 +328,17 @@ export function createFilesystemStore({
     async deleteByPath(path, at) {
       return purge('paths', path, at);
     },
-    // Every deployment's entries, and the marks; then a mark that hides what
-    // a render under way stores after it.
+    // Every deployment's entries; then a mark that hides what a render under
+    // way stores after it. Marks stay until they expire: one another process
+    // writes meanwhile is not lost.
     async clear(at) {
-      await rm(dir, { recursive: true, force: true });
+      let names = [];
+      try { names = await readdir(dir); } catch { /* nothing yet */ }
+      for (const name of names) {
+        if (name !== 'purged') await rm(join(dir, name), { recursive: true, force: true });
+      }
       sweptAt = -Infinity;
-      await writeMark(allMarkFile(), at);
+      await writeMark(allMarkDir(), at);
     },
     // This deployment's keys.
     async keys() {

@@ -10,11 +10,31 @@
 // with no expiry. Timed pages are still cached: one the last deploy rendered
 // is served until its `revalidate` (and `swr`) runs out.
 
-/** The longest a persistent store keeps an entry: a week. */
-export const DEFAULT_MAX_TTL_SECONDS = 7 * 24 * 60 * 60;
+/** The longest a persistent store may keep an entry, and the default: a week. */
+export const MAX_TTL_SECONDS = 7 * 24 * 60 * 60;
+export const DEFAULT_MAX_TTL_SECONDS = MAX_TTL_SECONDS;
 
-/** A purge mark outlives `maxTtl` by this much, for clocks that differ. */
+/** A purge mark outlives the longest entry by this much, for clocks that differ. */
 export const MARK_MARGIN_SECONDS = 60 * 60;
+
+/**
+ * How long a purge mark lives, whatever the purging store's `maxTtl`: longer
+ * than any entry it can hide, in any deployment. Each entry lives at most
+ * MAX_TTL_SECONDS from when its render started, which is before the purge.
+ */
+export const MARK_TTL_SECONDS = MAX_TTL_SECONDS + MARK_MARGIN_SECONDS;
+
+/**
+ * Checks a store's `maxTtl`: at least `min` seconds, at most a week.
+ * @param {string} store the store's factory, for the message
+ * @param {number} maxTtl
+ * @param {number} min
+ */
+export function checkMaxTtl(store, maxTtl, min) {
+  if (!Number.isFinite(maxTtl) || maxTtl < min || maxTtl > MAX_TTL_SECONDS) {
+    throw new TypeError(`[what-isr] ${store}: maxTtl must be at least ${min === 1 ? '1 second' : `${min} seconds`} and at most a week (${MAX_TTL_SECONDS} seconds)`);
+  }
+}
 
 /**
  * The deployment the cache belongs to, when a store's `deployment` option
@@ -72,13 +92,13 @@ export function unservable(entry, deployment) {
 }
 
 /**
- * True when a purge mark at `mark` hides `entry`: its render started at or
- * before the purge.
+ * True when a purge mark at `mark` (0: none) hides `entry`: its render
+ * started at or before the purge, or it has no render time.
  * @param {any} entry
  * @param {number} mark
  */
 export function hiddenBy(entry, mark) {
-  return Number(entry.renderedAt) <= mark;
+  return mark > 0 && !(Number(entry.renderedAt) > mark);
 }
 
 /**

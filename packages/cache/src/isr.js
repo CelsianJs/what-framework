@@ -283,7 +283,9 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
     const startedAt = Math.max(now(), lastPurgeAt + 1);
     const out = await doRender(canonicalMatch(routeMatch), { signal });
     const config = routeMatch.config || {};
-    const entry = makeEntry({ ...out, path: routeMatch.path }, config, startedAt);
+    // The path as revalidatePath names it: a page first rendered from
+    // `/about/` is indexed and marked under `/about`, which purges it.
+    const entry = makeEntry({ ...out, path: normalizePath(routeMatch.path) }, config, startedAt);
     const at = now();
     // Only public 200 renders are cached. Storing a non-200 (soft-404, error
     // page) would serve it as a HIT until expiry (bad for correctness and
@@ -323,6 +325,9 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
     const names = [...(entry.tags || []).map((tag) => `tag:${tag}`), ...(entry.path ? [`path:${normalizePath(entry.path)}`] : [])];
     return names.some((name) => (purges.get(name) ?? 0) > before);
   }
+  function pathPurgedSince(path, before) {
+    return (purges.get(`path:${normalizePath(path)}`) ?? 0) > before;
+  }
 
   // Wait for a regeneration on behalf of the request whose signal is
   // `signal`. Leaving early rejects at once; the last waiter leaving aborts
@@ -360,18 +365,26 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
   // The result for one request: `{ entry, headers }`, where `headers` is the
   // render's full list when the render was this request's own, and null when
   // the request receives a shared public result.
-  async function regenerate(key, routeMatch, renderOverride, { background = false } = {}) {
+  async function regenerate(key, routeMatch, renderOverride, { background = false, again = false } = {}) {
     const signal = background ? null : routeMatch.signal || null;
     const existing = inFlight.get(key);
     // A render that started before one of this engine's purges may read what
-    // the purge removed: a request after the purge does not join it, but
-    // starts a render that later requests join.
-    if (existing && existing.purgesBefore === purgeCount) {
+    // the purge removed. A request after a purge of its path does not join
+    // it, but starts a render that later requests join. A purge of a tag is
+    // known to touch the render only when it ends: a request after one
+    // renders again if it did.
+    const afterPurge = existing !== undefined && existing.purgesBefore !== purgeCount;
+    if (existing && !(afterPurge && pathPurgedSince(routeMatch.path, existing.purgesBefore))) {
       // Whether a result can be shared is known only after rendering. A
       // follower reuses a public 200, and renders anything else with its own
       // request and override. These rerenders do not own the shared slot.
       const result = await wait(existing, signal);
-      if (isShareable(result.entry)) return { entry: result.entry, headers: null };
+      if (isShareable(result.entry)) {
+        if (afterPurge && !again && purgedSince(result.entry, existing.purgesBefore)) {
+          return regenerate(key, routeMatch, renderOverride, { background, again: true });
+        }
+        return { entry: result.entry, headers: null };
+      }
       return renderEntry(key, routeMatch, renderOverride, signal || undefined);
     }
     const controller = new AbortController();

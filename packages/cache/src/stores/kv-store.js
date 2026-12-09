@@ -16,17 +16,20 @@
 //
 // A purge writes one key: when the tag, path or whole cache was purged. A read
 // drops an entry whose render started at or before that time. Purge marks are
-// shared by every deployment, so a rolled-back deployment never serves a page
-// a newer one purged. KV has no sets, and listing keys is slow and eventually
-// consistent, so a purge never lists. KV itself is eventually consistent:
-// another location can serve a purged page for up to about a minute.
+// shared by every deployment, so a rolled-back deployment does not serve a
+// page a newer one purged. A mark lives a week and an hour, whatever this
+// store's `maxTtl`: longer than any entry it hides. KV has no sets, and
+// listing keys is slow and eventually consistent, so a purge never lists. KV
+// keeps the last write to a key, so two purges of one tag within a moment
+// can leave the earlier time. KV itself is eventually consistent: another
+// location can serve a purged page for up to about a minute.
 //
 // KV failing never fails a request. A read that fails is a miss, a write that
 // fails is logged, and with no binding the store logs once and caches nothing.
 
 import { redactVary } from '../key.js';
 import { reviveEntry } from './store-interface.js';
-import { DEFAULT_MAX_TTL_SECONDS, currentDeployment, deploymentOf, durableGuard, hiddenBy, remainingTtl, unservable } from './deployment.js';
+import { DEFAULT_MAX_TTL_SECONDS, MARK_TTL_SECONDS, checkMaxTtl, currentDeployment, deploymentOf, durableGuard, hiddenBy, remainingTtl, unservable } from './deployment.js';
 
 /** KV refuses an expirationTtl under 60 seconds. */
 const MIN_TTL_SECONDS = 60;
@@ -34,12 +37,6 @@ const MIN_TTL_SECONDS = 60;
 const MAX_KEY_BYTES = 512;
 /** KV refuses a value over 25 MiB. */
 const MAX_VALUE_BYTES = 25 * 1024 * 1024;
-/**
- * A purge mark outlives maxTtl by this much: an entry whose render started
- * before the purge expires within maxTtl of that start, or 60 seconds after
- * it is written (KV's shortest expiry), whichever is later.
- */
-const MARK_MARGIN_SECONDS = 60 * 60;
 /** The most names the store logs as too long, once each. */
 const MAX_LOGGED_NAMES = 100;
 const encoder = new TextEncoder();
@@ -56,7 +53,7 @@ function isTooManyWrites(error) {
  * @param {any} options.namespace KV namespace binding, or a function returning it
  * @param {string} [options.prefix] start of every key name
  * @param {string | (() => string)} [options.deployment] scopes the entries; default VURA_DEPLOYMENT_ID, else the build id
- * @param {number} [options.maxTtl] the longest an entry lives, in seconds (default a week)
+ * @param {number} [options.maxTtl] the longest an entry lives, in seconds (default and at most a week)
  * @param {number} [options.retryDelayMs] how long a purge waits to write its mark again after KV answers 429 (default 1000)
  * @param {{ warn?: Function, error?: Function }} [options.logger]
  */
@@ -71,9 +68,7 @@ export function createKvStore({
   if (!namespace) {
     throw new TypeError('[what-isr] createKvStore requires { namespace }: the KV binding, or a function that returns it');
   }
-  if (!Number.isFinite(maxTtl) || maxTtl < MIN_TTL_SECONDS) {
-    throw new TypeError(`[what-isr] createKvStore: maxTtl must be at least ${MIN_TTL_SECONDS} seconds`);
-  }
+  checkMaxTtl('createKvStore', maxTtl, MIN_TTL_SECONDS);
 
   let warnedMissing = false;
   /** The binding, or null after logging once that there is none. */
@@ -120,7 +115,9 @@ export function createKvStore({
     // No entry names a mark too long for KV: set() caches none.
     if (!ns || !fits(name)) return;
     const time = Number.isFinite(at) ? Number(at) : Date.now();
-    const options = { expirationTtl: maxTtl + MARK_MARGIN_SECONDS };
+    // Whatever this store's maxTtl, a mark outlives every entry it can hide,
+    // in any deployment (deployment.js).
+    const options = { expirationTtl: MARK_TTL_SECONDS };
     const started = Date.now();
     try {
       await ns.put(name, String(time), options);
