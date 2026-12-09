@@ -18,9 +18,10 @@
 // entry whose render started at or before the newest. Marks are shared by
 // every deployment and every process, so a rollback does not serve a page a
 // newer deployment purged, and a render another process started before a
-// purge is not served after it. Each purge writes its own file, so two
-// purges at once never move a mark back. A mark lives a week and an hour
-// whatever the store's `maxTtl`: longer than any entry it hides. A purge
+// purge is not served after it. Each purge writes its own file, then
+// removes the older times it lists, so two purges at once never move a mark
+// back, and a mark holds one time once they end. A mark lives a week and an
+// hour whatever the store's `maxTtl`: longer than any entry it hides. A purge
 // also deletes the entries of every deployment, and returns the keys it
 // deleted in this deployment.
 
@@ -29,7 +30,7 @@ import { join, dirname } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { hashKey, redactVary } from '../key.js';
 import { reviveEntry } from './store-interface.js';
-import { DEFAULT_MAX_TTL_SECONDS, MARK_TTL_SECONDS, checkMaxTtl, currentDeployment, deploymentOf, durableGuard, hiddenBy, unservable } from './deployment.js';
+import { DEFAULT_MAX_TTL_SECONDS, MARK_TTL_SECONDS, checkMaxTtl, currentDeployment, deploymentOf, durableGuard, hiddenBy, newestTime, unservable } from './deployment.js';
 
 function safeName(s) {
   return createHash('sha256').update(String(s)).digest('hex');
@@ -150,8 +151,8 @@ export function createFilesystemStore({
   // The time the entry's tags, path or the whole cache were last purged.
   async function purgedAt(entry) {
     const dirs = [allMarkDir(), ...(entry.path ? [markDir('path', entry.path)] : []), ...(entry.tags || []).map((t) => markDir('tag', t))];
-    const marks = await Promise.all(dirs.map(async (d) => Math.max(0, ...(await markTimes(d)).map(Number))));
-    return Math.max(0, ...marks);
+    const marks = await Promise.all(dirs.map(async (d) => newestTime(await markTimes(d))));
+    return newestTime(marks);
   }
 
   // The purge times a mark holds, as file names.
@@ -163,21 +164,35 @@ export function createFilesystemStore({
     }
   }
 
-  // A purge's time, on the engine's clock, as a new file. The sweep removes
-  // the older times and, after MARK_TTL_SECONDS, the newest.
+  // Removes the times in a mark below the newest this listing saw, and
+  // returns the newest (undefined: none). A time another process adds
+  // meanwhile is never removed, so nothing removes a mark's newest time.
+  async function dropOlderTimes(markPath) {
+    const times = await markTimes(markPath);
+    let newest;
+    for (const t of times) if (newest === undefined || Number(t) > Number(newest)) newest = t;
+    for (const t of times) if (t !== newest) await rm(join(markPath, t), { force: true });
+    return newest;
+  }
+
+  // A purge's time, on the engine's clock, as a new file, rounded up so the
+  // mark is never before the purge. Then the older times go, as in the
+  // Redis store: a mark holds one time once the purges writing it end. The
+  // sweep removes the newest after MARK_TTL_SECONDS.
   async function writeMark(markPath, at) {
     const time = Number.isFinite(at) ? Number(at) : Date.now();
-    const file = join(markPath, String(Math.max(0, Math.floor(time))));
+    const file = join(markPath, String(Math.max(0, Math.ceil(time))));
     for (let attempt = 0; ; attempt++) {
       await mkdir(markPath, { recursive: true });
       try {
         await writeFile(file, '');
-        return;
+        break;
       } catch (e) {
         // The sweep removed the empty directory between the two calls.
         if (attempt > 0 || /** @type {any} */ (e).code !== 'ENOENT') throw e;
       }
     }
+    await dropOlderTimes(markPath);
   }
 
   // The mark first: once it is written, no process serves what the purge
@@ -243,12 +258,8 @@ export function createFilesystemStore({
       } catch { /* none yet */ }
     }
     for (const markPath of dirs) {
-      const times = await markTimes(markPath);
-      if (!times.length) continue;
-      const newest = times.reduce((a, b) => (Number(b) > Number(a) ? b : a));
-      // Only times this listing saw, below its newest: a time another
-      // process adds meanwhile is never removed.
-      for (const t of times) if (t !== newest) await rm(join(markPath, t), { force: true });
+      const newest = await dropOlderTimes(markPath);
+      if (newest === undefined) continue;
       let written;
       try { written = (await stat(join(markPath, newest))).mtimeMs; } catch { continue; }
       if (at - written > MARK_TTL_SECONDS * 1000) {

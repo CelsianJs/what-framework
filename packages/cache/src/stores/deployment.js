@@ -102,6 +102,20 @@ export function hiddenBy(entry, mark) {
 }
 
 /**
+ * The newest of some purge times (0: none). A loop, not `Math.max(...)`,
+ * which throws past the engine's argument limit.
+ * @param {Iterable<unknown>} times
+ */
+export function newestTime(times) {
+  let newest = 0;
+  for (const time of times) {
+    const n = Number(time);
+    if (n > newest) newest = n;
+  }
+  return newest;
+}
+
+/**
  * A store's check that it may keep `entry`: false, logged once per store,
  * for a durable entry when the store knows no deployment.
  * @param {string} store the store's factory, for the message

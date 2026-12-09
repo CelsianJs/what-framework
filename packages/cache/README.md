@@ -143,11 +143,13 @@ entries per deployment: the store's `deployment` option, else
   process, so a rollback does not serve a page a newer deployment purged, and
   a render that another server started before a purge is not served after it.
 - A mark lives a week and an hour, whatever the store's `maxTtl`, so it
-  outlives every entry it hides in any deployment. On Redis, each purge adds
-  its time to the mark, so two purges at once never move it back. Run Redis
-  with `noeviction` or `volatile-ttl`. Another eviction policy can evict a
-  mark before the entries it hides, and a rollback would then serve them.
-  Under `volatile-ttl`, those entries are evicted first.
+  outlives every entry it hides in any deployment. Each purge adds its time
+  to the mark, then drops the older times it sees, so two purges at once
+  never move it back.
+- Run Redis with `noeviction`. Under any other eviction policy, Redis can
+  evict a mark before the entries it hides, and a rollback would then serve
+  them. `volatile-ttl` only tends to evict those entries first: it samples
+  keys, so it does not guarantee the order.
 - The Redis store's tag and path indexes are per deployment, with one member
   per page, and expire with its entries. A purge deletes this deployment's
   entries, in batches, and returns their keys; another deployment's entries
@@ -182,9 +184,10 @@ isolate of a Worker shares it. Pass the binding, or a function that returns it
 
 - A purge (`deleteByTag`, `deleteByPath`, `clear`) writes one key: the time of
   the purge, on the engine's clock. Two purges of one tag within a moment
-  keep the last write, which may be the earlier time. A read drops an entry whose render started
-  at or before it. A purge never lists the namespace, and it returns no keys
-  (see Invalidation for what `regenerate: true` does then).
+  keep the last write, which may be the earlier time. A read drops an entry
+  whose render started at or before it. A purge never lists the namespace,
+  and it returns no keys (see Invalidation for what `regenerate: true` does
+  then).
 - KV takes one write a second to a key. When it refuses a purge's write with
   429, the store writes it once more after `retryDelayMs` (default 1000).
 - KV failing never fails a request. A failed read renders the page, a failed

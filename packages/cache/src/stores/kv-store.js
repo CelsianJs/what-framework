@@ -29,7 +29,7 @@
 
 import { redactVary } from '../key.js';
 import { reviveEntry } from './store-interface.js';
-import { DEFAULT_MAX_TTL_SECONDS, MARK_TTL_SECONDS, checkMaxTtl, currentDeployment, deploymentOf, durableGuard, hiddenBy, remainingTtl, unservable } from './deployment.js';
+import { DEFAULT_MAX_TTL_SECONDS, MARK_TTL_SECONDS, checkMaxTtl, currentDeployment, deploymentOf, durableGuard, hiddenBy, newestTime, remainingTtl, unservable } from './deployment.js';
 
 /** KV refuses an expirationTtl under 60 seconds. */
 const MIN_TTL_SECONDS = 60;
@@ -136,7 +136,7 @@ export function createKvStore({
       ...(entry.tags || []).map(purgedTag),
     ].filter(fits);
     const marks = await Promise.all(names.map((name) => ns.get(name)));
-    return Math.max(0, ...marks.map((mark) => Number(mark) || 0));
+    return newestTime(marks);
   }
 
   async function listKeys(ns, listPrefix) {

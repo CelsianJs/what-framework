@@ -6,6 +6,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { createCacheEngine } from '../src/isr.js';
 import { createMemoryStore } from '../src/stores/memory-store.js';
@@ -13,6 +14,7 @@ import { createKvStore } from '../src/stores/kv-store.js';
 import { createRedisStore } from '../src/stores/redis-store.js';
 import { createFilesystemStore } from '../src/stores/filesystem-store.js';
 import { cacheKey } from '../src/key.js';
+import { newestTime } from '../src/stores/deployment.js';
 
 const WEEK = 7 * 24 * 3600;
 const MARK_TTL = WEEK + 3600;
@@ -67,6 +69,7 @@ const stores = {
   filesystem: () => { const at = join(dir, `fs-${++fsCount}`); return (id = 'd', options = {}) => createFilesystemStore({ dir: at, deployment: id, logger: quiet, ...options }); },
 };
 const persistent = Object.entries(stores).filter(([name]) => name !== 'memory');
+const tagMark = (root, tag) => join(root, 'purged', 'tag', createHash('sha256').update(tag).digest('hex'));
 
 function counting(store) {
   let renders = 0;
@@ -104,7 +107,7 @@ describe('a mark outlives every entry it can hide', () => {
     await short.deleteByTag('price', t + 1);
     await short.deleteByPath('/price', t + 1);
     await short.clear(t + 1);
-    for (const name of ['what:purged:tag:price', 'what:purged:path:/price', 'what:purged:all']) {
+    for (const name of ['what:@purged:tag:price', 'what:@purged:path:/price', 'what:@purged:all']) {
       assert.equal(client.expires.get(name), MARK_TTL, name);
     }
     assert.ok(client.expires.get('what:a:cache:/price') < MARK_TTL);
@@ -139,7 +142,7 @@ describe('a mark never moves back', () => {
     // A render that started between the two purges, stored afterwards.
     await a.set('/post', { html: 'between', path: '/post', tags: ['post'], renderedAt: t + 3, expiresAt: Infinity });
     assert.equal(await b.get('/post'), null);
-    assert.deepEqual([...client.sets.get('what:purged:tag:post')], [String(t + 5)]);
+    assert.deepEqual([...client.sets.get('what:@purged:tag:post')], [String(t + 5)]);
   });
 
   it('redis: a purge with an earlier time, later, keeps the later mark', async () => {
@@ -152,6 +155,40 @@ describe('a mark never moves back', () => {
     assert.equal(await s.get('/p'), null);
   });
 
+  it('redis: a read takes the newest of the times a mark holds', async () => {
+    const client = fakeRedis();
+    const s = createRedisStore({ client, deployment: 'd', logger: quiet });
+    const t = Date.now();
+    // Two purges' times, before either drops the other.
+    client.sets.set('what:@purged:tag:post', new Set([String(t + 5), String(t)]));
+    await s.set('/post', { html: 'between', path: '/post', tags: ['post'], renderedAt: t + 3, expiresAt: Infinity });
+    assert.equal(await s.get('/post'), null);
+    client.sets.set('what:@purged:tag:post', new Set([String(t), String(t + 5)]));
+    assert.equal(await s.get('/post'), null, 'whatever the order');
+    await s.set('/post', { html: 'after', path: '/post', tags: ['post'], renderedAt: t + 6, expiresAt: Infinity });
+    assert.equal((await s.get('/post')).html, 'after');
+  });
+
+  it('filesystem: a purge with an earlier time, later, keeps the later mark', async () => {
+    const root = join(dir, 'monotonic-sequential');
+    const s = createFilesystemStore({ dir: root, deployment: 'd', logger: quiet });
+    const t = Date.now();
+    await s.deleteByTag('post', t + 5);
+    await s.deleteByTag('post', t);
+    assert.deepEqual(await readdir(tagMark(root, 'post')), [String(t + 5)]);
+    await s.set('/post', { html: 'between', path: '/post', tags: ['post'], renderedAt: t + 3, expiresAt: Infinity });
+    assert.equal(await s.get('/post'), null);
+  });
+
+  it('filesystem: a purge between two milliseconds hides a render started in the first', async () => {
+    const root = join(dir, 'monotonic-fraction');
+    const s = createFilesystemStore({ dir: root, deployment: 'd', logger: quiet });
+    const t = Date.now();
+    await s.deleteByTag('post', t + 0.5);
+    await s.set('/post', { html: 'before', path: '/post', tags: ['post'], renderedAt: t + 0.3, expiresAt: Infinity });
+    assert.equal(await s.get('/post'), null);
+  });
+
   it('filesystem: two processes purging at once, and a sweep after', async () => {
     const root = join(dir, 'monotonic');
     const a = createFilesystemStore({ dir: root, deployment: 'd', logger: quiet });
@@ -161,11 +198,31 @@ describe('a mark never moves back', () => {
       await Promise.all([b.deleteByTag(`post-${i}`, t + 5), a.deleteByTag(`post-${i}`, t)]);
       await a.set(`/post-${i}`, { html: 'between', path: `/post-${i}`, tags: [`post-${i}`], renderedAt: t + 3, expiresAt: Infinity });
       assert.equal(await b.get(`/post-${i}`), null, `round ${i}`);
+      assert.deepEqual(await readdir(tagMark(root, `post-${i}`)), [String(t + 5)], `round ${i}: one time`);
     }
     // A sweep keeps the newest time.
     await createFilesystemStore({ dir: root, deployment: 'd', logger: quiet }).set('/k', { html: 'x', expiresAt: Infinity });
     await a.set('/post-0', { html: 'between', path: '/post-0', tags: ['post-0'], renderedAt: t + 3, expiresAt: Infinity });
     assert.equal(await b.get('/post-0'), null);
+  });
+});
+
+describe('a mark stays small', () => {
+  it('filesystem: a mark holds one time after many purges', async () => {
+    const root = join(dir, 'pile-up');
+    const s = createFilesystemStore({ dir: root, deployment: 'd', logger: quiet });
+    const t = Date.now();
+    for (let i = 0; i < 50; i++) await s.deleteByTag('post', t + i);
+    assert.deepEqual(await readdir(tagMark(root, 'post')), [String(t + 49)]);
+    await s.set('/post', { html: 'x', path: '/post', tags: ['post'], renderedAt: t + 48, expiresAt: Infinity });
+    assert.equal(await s.get('/post'), null);
+  });
+
+  it('the newest of more times than a call takes as arguments', () => {
+    const times = Array.from({ length: 300_000 }, (_, i) => String(i + 1));
+    assert.equal(newestTime(times), 300_000);
+    assert.equal(newestTime([]), 0);
+    assert.equal(newestTime([null, 'x', '7', 3]), 7);
   });
 });
 
@@ -207,9 +264,23 @@ describe('what writes a mark, and when', () => {
     await s.set('/a', { html: 'x', path: '/a', tags: ['t'], renderedAt: Date.now(), expiresAt: Infinity });
     const marked = [];
     const del = client.del;
-    client.del = async (k) => { marked.push(client.sets.has('what:purged:tag:t')); return del(k); };
+    client.del = async (k) => { marked.push(client.sets.has('what:@purged:tag:t')); return del(k); };
     await s.deleteByTag('t', Date.now());
     assert.deepEqual(marked, [true]);
+  });
+
+  it('redis: a deployment named `purged` has no key named like a mark', async () => {
+    const client = fakeRedis();
+    const purged = createRedisStore({ client, deployment: 'purged', logger: quiet });
+    const other = createRedisStore({ client, deployment: 'other', logger: quiet });
+    const t = Date.now();
+    await purged.set('/a', { html: 'a', path: '/a', tags: ['t'], renderedAt: t, expiresAt: Infinity });
+    assert.deepEqual(await purged.deleteByTag('t', t + 1), ['/a']);
+    await other.set('/b', { html: 'b', path: '/b', tags: ['t'], renderedAt: t, expiresAt: Infinity });
+    assert.equal(await other.get('/b'), null, 'the purge\'s mark survives deleting its index');
+    await purged.set('/c', { html: 'c', path: '/c', renderedAt: t + 10, expiresAt: Infinity });
+    await purged.clear(t + 5);
+    assert.equal(await purged.get('/c'), null, 'clear() deletes its entries');
   });
 
   it('redis and filesystem: clear() keeps the marks other purges wrote', async () => {
@@ -217,7 +288,7 @@ describe('what writes a mark, and when', () => {
     const r = createRedisStore({ client, deployment: 'd', logger: quiet });
     await r.deleteByTag('t', Date.now());
     await r.clear(Date.now() - 60_000);
-    assert.ok(client.sets.has('what:purged:tag:t'));
+    assert.ok(client.sets.has('what:@purged:tag:t'));
 
     const root = join(dir, 'clear-keeps');
     const f = createFilesystemStore({ dir: root, deployment: 'd', logger: quiet });
@@ -260,7 +331,7 @@ describe('a Redis purge and a server storing the page again', () => {
   });
 });
 
-describe('a render under way, and a purge that does not touch it', () => {
+describe('a render under way, and a purge after it starts', () => {
   function held() {
     let release;
     let started;
@@ -298,6 +369,52 @@ describe('a render under way, and a purge that does not touch it', () => {
       assert.equal(h.renders(), 1);
     });
   }
+
+  it('a purge of its path: a request after it renders at once', async () => {
+    const h = held();
+    const first = h.engine.handle(request());
+    await h.startedP;
+    await h.engine.revalidatePath('/post');
+    const later = h.engine.handle(request());
+    await ticks();
+    assert.equal(h.renders(), 2, 'before the first render ends');
+    h.release();
+    assert.equal((await first).html, 'old');
+    assert.equal((await later).html, 'new');
+  });
+
+  // The engine remembers the last MAX_PURGES (1,024) names it purged.
+  const forget = async (engine) => { for (let i = 0; i < 1100; i++) await engine.revalidateTag(`other-${i}`); };
+
+  it('a purge of its tag, then more purges than the engine remembers', async () => {
+    const h = held();
+    const first = h.engine.handle(request());
+    await h.startedP;
+    await h.engine.revalidateTag('post-1');
+    const later = h.engine.handle(request());
+    await ticks();
+    await forget(h.engine);
+    h.release();
+    assert.equal((await first).html, 'old');
+    assert.equal((await later).html, 'new');
+    const next = await h.engine.handle(request());
+    assert.equal(next.html, 'new', 'the render the purge raced is not stored');
+  });
+
+  it('a purge of its path, then more purges than the engine remembers, then a request', async () => {
+    const h = held();
+    const first = h.engine.handle(request());
+    await h.startedP;
+    await h.engine.revalidatePath('/post');
+    await forget(h.engine);
+    const later = h.engine.handle(request());
+    await ticks();
+    assert.equal(h.renders(), 2, 'it does not join the render the purge raced');
+    h.release();
+    assert.equal((await first).html, 'old');
+    assert.equal((await later).html, 'new');
+    assert.equal((await h.engine.handle(request())).html, 'new');
+  });
 
   it('a purge of its tag: a request after it renders again once the render ends', async () => {
     const h = held();

@@ -16,8 +16,9 @@
 // server started before a purge is not served after it. A mark is a set of
 // purge times, so two purges at once never move it back, and it lives a week
 // and an hour whatever the store's `maxTtl`: longer than any entry it hides.
-// Run Redis with `noeviction` or `volatile-ttl`: another policy can evict a
-// mark before the entries it hides (under `volatile-ttl` they go first).
+// Run Redis with `noeviction`: under any other policy Redis can evict a mark
+// before the entries it hides. `volatile-ttl` only tends to evict the
+// entries first, since it samples keys rather than ordering them all.
 //
 // The tag and path indexes are per deployment, and expire with its entries:
 // a purge deletes this deployment's entries and returns their keys. Another
@@ -25,7 +26,7 @@
 
 import { redactVary } from '../key.js';
 import { reviveEntry } from './store-interface.js';
-import { DEFAULT_MAX_TTL_SECONDS, MARK_TTL_SECONDS, checkMaxTtl, currentDeployment, deploymentOf, durableGuard, hiddenBy, remainingTtl, unservable } from './deployment.js';
+import { DEFAULT_MAX_TTL_SECONDS, MARK_TTL_SECONDS, checkMaxTtl, currentDeployment, deploymentOf, durableGuard, hiddenBy, newestTime, remainingTtl, unservable } from './deployment.js';
 
 // A purge deletes its entries this many at a time, sent together.
 const DELETE_BATCH = 200;
@@ -63,10 +64,13 @@ export function createRedisStore({
   const tk = (tag) => `${scopeOf(deploymentId())}:tag:${tag}`;
   const pk = (path) => `${scopeOf(deploymentId())}:path:${path}`;
   // Purge marks are not scoped to the deployment: a mark is a time, and hides
-  // the older entries of every deployment.
-  const purgedTag = (tag) => `${namespace}:purged:tag:${tag}`;
-  const purgedPath = (path) => `${namespace}:purged:path:${path}`;
-  const purgedAll = () => `${namespace}:purged:all`;
+  // the older entries of every deployment. A deployment's scope is
+  // URI-encoded, so it never starts with `@`: no deployment's key is named
+  // like a mark, even one named `purged`.
+  const marks = `${namespace}:@purged:`;
+  const purgedTag = (tag) => `${marks}tag:${tag}`;
+  const purgedPath = (path) => `${marks}path:${path}`;
+  const purgedAll = () => `${marks}all`;
 
   // SCAN, never KEYS: KEYS is O(N) and blocks single-threaded Redis for the
   // whole keyspace scan.
@@ -112,8 +116,8 @@ export function createRedisStore({
   // The time the entry's tags, path or the whole cache were last purged.
   async function purgedAt(entry) {
     const names = [purgedAll(), ...(entry.path ? [purgedPath(entry.path)] : []), ...(entry.tags || []).map(purgedTag)];
-    const marks = await Promise.all(names.map((name) => client.smembers(name)));
-    return Math.max(0, ...marks.flatMap((times) => (times || []).map((time) => Number(time) || 0)));
+    const sets = await Promise.all(names.map((name) => client.smembers(name)));
+    return newestTime(sets.map((times) => newestTime(times || [])));
   }
 
   // A purge adds its time, on the engine's clock, to the mark's set, then
@@ -125,7 +129,7 @@ export function createRedisStore({
     await client.sadd(name, String(time));
     if (typeof client.expire === 'function') await client.expire(name, MARK_TTL_SECONDS);
     const times = ((await client.smembers(name)) || []).map(String);
-    const newest = Math.max(...times.map(Number));
+    const newest = newestTime(times);
     const older = times.filter((t) => Number(t) < newest);
     await Promise.all(older.map((t) => client.srem(name, t)));
   }
@@ -184,7 +188,6 @@ export function createRedisStore({
     // render under way stores after it. Marks stay until they expire: one
     // another server writes meanwhile is not lost.
     async clear(at) {
-      const marks = `${namespace}:purged:`;
       for (const k of await scanKeys(`${namespace}:*`)) {
         if (!String(k).startsWith(marks)) await client.del(k);
       }

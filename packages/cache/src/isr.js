@@ -309,23 +309,34 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
 
   // The purges this engine made, by tag and path, each with its number in
   // order: a render that started before one does not store its entry. Only
-  // the most recent are kept; a render outlasting MAX_PURGES purges is rare.
+  // the most recent MAX_PURGES names are kept. `forgotThrough` is the number
+  // of the newest purge dropped from the record: one that started before it
+  // may have missed a purge the record no longer holds, so it counts as
+  // purged.
   /** @type {Map<string, number>} */
   const purges = new Map();
   let purgeCount = 0;
+  let forgotThrough = 0;
   let lastPurgeAt = -Infinity;
   function recordPurge(name, at) {
     purgeCount++;
     lastPurgeAt = Math.max(lastPurgeAt, at);
     purges.delete(name);
     purges.set(name, purgeCount);
-    if (purges.size > MAX_PURGES) purges.delete(/** @type {string} */ (purges.keys().next().value));
+    if (purges.size > MAX_PURGES) {
+      // The oldest, in the order of their numbers.
+      const [oldest, number] = /** @type {[string, number]} */ (purges.entries().next().value);
+      purges.delete(oldest);
+      forgotThrough = number;
+    }
   }
   function purgedSince(entry, before) {
+    if (before < forgotThrough) return true;
     const names = [...(entry.tags || []).map((tag) => `tag:${tag}`), ...(entry.path ? [`path:${normalizePath(entry.path)}`] : [])];
     return names.some((name) => (purges.get(name) ?? 0) > before);
   }
   function pathPurgedSince(path, before) {
+    if (before < forgotThrough) return true;
     return (purges.get(`path:${normalizePath(path)}`) ?? 0) > before;
   }
 
@@ -372,7 +383,8 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
     // the purge removed. A request after a purge of its path does not join
     // it, but starts a render that later requests join. A purge of a tag is
     // known to touch the render only when it ends: a request after one
-    // renders again if it did.
+    // renders again if it did. A purge the engine has forgotten counts as a
+    // purge of both.
     const afterPurge = existing !== undefined && existing.purgesBefore !== purgeCount;
     if (existing && !(afterPurge && pathPurgedSince(routeMatch.path, existing.purgesBefore))) {
       // Whether a result can be shared is known only after rendering. A

@@ -22,10 +22,10 @@ All notable changes to What Framework will be documented in this file.
   entry lives at most `maxTtl` (a week, also the most it takes). A purge
   writes a mark, as on KV, that every deployment and every server reads. A
   mark lives a week and an hour, longer than any entry it hides, and never
-  moves back. Run Redis with `noeviction` or `volatile-ttl`, so a mark is not
-  evicted before the entries it hides. The Redis indexes are per deployment,
-  so they hold one member per page. The filesystem store removes a
-  deployment's directory once nothing has used it for `maxTtl` plus its
+  moves back. Run Redis with `noeviction`: under any other policy, Redis can
+  evict a mark before the entries it hides. The Redis indexes are per
+  deployment, so they hold one member per page. The filesystem store removes
+  a deployment's directory once nothing has used it for `maxTtl` plus its
   sweep interval.
 - A persistent store with no deployment id neither caches nor serves a page
   with no `revalidate`, and logs why once: it cannot tell this deploy's pages
@@ -51,8 +51,12 @@ All notable changes to What Framework will be documented in this file.
 - An ISR entry is stamped with the time its render started. A render that a
   purge overlapped is no longer served after the purge: the KV, Redis and
   filesystem stores compare that time with their purge marks, and the engine
-  does not store a render one of its own purges overlapped. A request after
-  one of the engine's purges no longer joins a render that started before it.
+  does not store a render one of its own purges overlapped. After the engine
+  purges a path, a request for it no longer joins a render that started
+  before the purge. After a tag purge, a request still joins, and renders
+  again once if the render it joined carried the tag. The engine remembers
+  its last 1,024 purged tags and paths, and counts a purge it has forgotten
+  as one of both.
 - With no `origin` set, nothing renders a page for `http://localhost`.
   `revalidatePath(path, { regenerate: true })` purges the path's default entry
   without rendering it, logs why, and on KV regenerates the origins visitors

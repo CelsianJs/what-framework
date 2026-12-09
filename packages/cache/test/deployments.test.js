@@ -173,7 +173,7 @@ describe('Redis store across deployments', () => {
     assert.equal(await two.get('/a'), null);
     // Deployment one's entry stays until it expires; the mark hides it.
     assert.deepEqual([...client.kv.keys()], ['what:one:cache:/a']);
-    assert.deepEqual([...client.sets.get('what:purged:tag:t')], [String(t + 1)]);
+    assert.deepEqual([...client.sets.get('what:@purged:tag:t')], [String(t + 1)]);
   });
 
   it('still purges an entry v0.16 indexed under its bare key', async () => {
