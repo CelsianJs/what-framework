@@ -1,6 +1,6 @@
 # What Framework, full agent guide
 
-> Release: v0.16.0 (minor line v0.16, released 2026-12-08). Archived v0.15 feed: https://whatfw.com/v/0.15/llms.txt
+> Release: v0.16.1 (minor line v0.16, released 2026-12-09). Archived v0.15 feed: https://whatfw.com/v/0.15/llms.txt
 > What is a signal-based reactive web framework built for AI agents. Components run once, no re-renders, no virtual DOM. The compiler lowers JSX to fine-grained DOM operations via an optional native Rust/OXC backend with transparent Babel fallback. A live MCP server (26 tools) lets agents inspect a running app, and its `what_fix` tool returns a code, fix, and worked example for any What error code offline. This file inlines the essentials an agent needs to write, debug, and ship correct What code.
 
 ---

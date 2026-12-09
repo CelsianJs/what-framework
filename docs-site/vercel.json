@@ -15,12 +15,12 @@
       "permanent": false
     },
     {
-      "source": "/v/0.16.0",
+      "source": "/v/0.16.1",
       "destination": "/docs/",
       "permanent": false
     },
     {
-      "source": "/v/0.16.0/:path*",
+      "source": "/v/0.16.1/:path*",
       "destination": "/docs/:path*",
       "permanent": false
     },

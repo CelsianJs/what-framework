@@ -4,6 +4,8 @@ All notable changes to What Framework will be documented in this file.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-09
+
 ### Fixed
 
 - On Cloudflare Workers (`createCloudflareHandler`) and on Vura

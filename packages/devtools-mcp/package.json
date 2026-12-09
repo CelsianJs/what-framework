@@ -1,6 +1,6 @@
 {
   "name": "what-devtools-mcp",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "MCP server bridging AI agents to live What Framework app state via WebSocket",
   "type": "module",
   "main": "src/index.js",
@@ -34,11 +34,11 @@
     "@modelcontextprotocol/sdk": "^1.32.0",
     "ws": "^8.23.0",
     "zod": "^4.5.4",
-    "what-core": "^0.16.0"
+    "what-core": "^0.16.1"
   },
   "peerDependencies": {
-    "what-devtools": "^0.16.0",
-    "what-compiler": "^0.16.0",
+    "what-devtools": "^0.16.1",
+    "what-compiler": "^0.16.1",
     "@babel/core": "^7.0.0"
   },
   "keywords": [
