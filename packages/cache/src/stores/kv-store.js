@@ -26,7 +26,7 @@
 
 import { redactVary } from '../key.js';
 import { reviveEntry } from './store-interface.js';
-import { DEFAULT_MAX_TTL_SECONDS, currentDeployment, deploymentOf, durableGuard, remainingTtl } from './deployment.js';
+import { DEFAULT_MAX_TTL_SECONDS, currentDeployment, deploymentOf, durableGuard, hiddenBy, remainingTtl, unservable } from './deployment.js';
 
 /** KV refuses an expirationTtl under 60 seconds. */
 const MIN_TTL_SECONDS = 60;
@@ -166,8 +166,9 @@ export function createKvStore({
       const value = await ns.get(name);
       if (!value) return null;
       const entry = reviveEntry(JSON.parse(value));
+      if (unservable(entry, deploymentId)) return null;
       // An entry whose render started at or before its last purge is gone.
-      if (Number(entry.renderedAt) <= await purgedAt(ns, entry)) return null;
+      if (hiddenBy(entry, await purgedAt(ns, entry))) return null;
       return entry;
     },
     async set(key, entry, at = Date.now()) {

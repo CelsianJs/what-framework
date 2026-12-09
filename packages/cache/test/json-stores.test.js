@@ -40,13 +40,13 @@ function fakeRedis() {
   };
 }
 
-function engineWith(store, logger = { warn() {}, error() {} }) {
+function engineWith(store, logger = { warn() {}, error() {} }, options = {}) {
   let renders = 0;
   const render = async () => {
     renders++;
     return { html: `<p>render#${renders}</p>`, head: '', state: null };
   };
-  const engine = createCacheEngine({ store, render, logger });
+  const engine = createCacheEngine({ store, render, logger, ...options });
   return { engine, renders: () => renders };
 }
 
@@ -113,7 +113,7 @@ describe('a failing store never fails a request', () => {
 
   it('a failed listing still regenerates the default entry', async () => {
     const logger = recorder();
-    const h = engineWith(failing({ keys: true }), logger);
+    const h = engineWith(failing({ keys: true }), logger, { origin: 'https://shop.example' });
     const entry = await h.engine.regenerate({ path: '/about', query: {}, config: { mode: 'static' } });
     assert.match(entry.html, /render#1/);
     assert.match(logger.errors[0], /listing the cache failed/);

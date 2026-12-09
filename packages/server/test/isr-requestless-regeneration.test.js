@@ -35,12 +35,30 @@ const homeRoute = (routes) => ({ path: '/', query: {}, params: {}, config: route
 
 describe('a regeneration with no request', () => {
   it('renders through createRouteRenderer, and a visit from any origin is served the default entry it made', async () => {
-    const { routes, cache, visit, seen } = app();
+    const { routes, cache, visit, seen } = app({ origin: 'https://blog.example' });
     await cache.regenerate(homeRoute(routes));
-    assert.deepEqual(seen, ['GET http://localhost/']);
-    assert.deepEqual(await visit('a.test'), { cache: 'HIT', text: 'render 1 at localhost' });
-    assert.deepEqual(await visit('b.test'), { cache: 'HIT', text: 'render 1 at localhost' });
+    assert.deepEqual(seen, ['GET https://blog.example/']);
+    assert.deepEqual(await visit('a.test'), { cache: 'HIT', text: 'render 1 at blog.example' });
+    assert.deepEqual(await visit('b.test'), { cache: 'HIT', text: 'render 1 at blog.example' });
     assert.equal(seen.length, 1);
+  });
+
+  it('with no `origin`, renders no default entry, says why once, and requests render their own', async () => {
+    const warnings = [];
+    const { routes, cache, visit, seen } = app({ logger: { warn: (m) => warnings.push(m), error() {} } });
+    await cache.regenerate(homeRoute(routes));
+    await cache.regenerate(homeRoute(routes));
+    assert.deepEqual(seen, []);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /did not render \/'s default entry: with no `origin` set it would render for http:\/\/localhost/);
+    assert.deepEqual(await visit('a.test'), { cache: 'MISS', text: 'render 1 at a.test' });
+  });
+
+  it('with no `origin`, a default entry an older version rendered at localhost is not served', async () => {
+    const store = createMemoryStore();
+    await store.set(cacheKey({ path: '/', query: {} }), makeEntry({ html: '<p id="seen">old localhost render</p>', status: 200, path: '/' }, { mode: 'static', revalidate: 60 }, Date.now()));
+    const { visit } = app({ store });
+    assert.deepEqual(await visit('a.test'), { cache: 'MISS', text: 'render 1 at a.test' });
   });
 
   it('renders the default entry at the engine\'s origin when it has one', async () => {
@@ -85,10 +103,10 @@ describe('a regeneration with no request', () => {
     assert.match(other.text, /at a\.test$/);
     // A default entry, which no visitor's request made, is what a host with
     // no entry of its own is served; a sender's Host never replaces it.
-    const second = app();
+    const second = app({ origin: 'https://blog.example' });
     await second.cache.regenerate(homeRoute(second.routes));
-    assert.deepEqual(await second.visit('evil.test'), { cache: 'HIT', text: 'render 1 at localhost' });
-    assert.deepEqual(await second.visit('a.test'), { cache: 'HIT', text: 'render 1 at localhost' });
+    assert.deepEqual(await second.visit('evil.test'), { cache: 'HIT', text: 'render 1 at blog.example' });
+    assert.deepEqual(await second.visit('a.test'), { cache: 'HIT', text: 'render 1 at blog.example' });
   });
 
   it('renders at most 16 stored origins in one regeneration', async () => {
@@ -101,7 +119,7 @@ describe('a regeneration with no request', () => {
   });
 
   it('runs from a scheduler, as the full-stack starter registers it, with no error', async () => {
-    const { routes, cache, visit } = app();
+    const { routes, cache, visit } = app({ origin: 'http://localhost:3000' });
     const errors = [];
     const timers = [];
     const scheduler = createScheduler(cache, {
@@ -195,10 +213,10 @@ describe('the origins a regeneration with no request renders', () => {
 
     // With no `origin`, the default entry would render for http://localhost
     // and be served to every visitor: it is purged, not rendered again.
+    // (An older version's scheduler made such an entry; this one makes none.)
     const local = app({ logger });
-    await local.cache.regenerate(homeRoute(local.routes));
-    local.seen.length = 0;
-    assert.equal((await local.cache.revalidatePath('/', { regenerate: true })).length, 1);
+    await local.cache.store.set(cacheKey({ path: '/', query: {} }), stored('old default'));
+    assert.equal((await local.cache.revalidatePath('/', { regenerate: true, routeResolver: () => homeRoute(local.routes) })).length, 1);
     assert.deepEqual(local.seen, []);
     assert.match(warnings.join('\n'), /purged \/'s default entry without rendering it again/);
     assert.deepEqual(errors, []);

@@ -17,12 +17,17 @@ All notable changes to What Framework will be documented in this file.
 - `createRedisStore` and `createFilesystemStore` take `deployment` and
   `maxTtl`. Their entries are scoped to the deployment (`VURA_DEPLOYMENT_ID`,
   else `WHAT_BUILD_ID`, which a Node app can set to its git commit), so a new
-  deploy starts with an empty cache. A purge reaches every deployment's
-  entries, and an entry lives at most `maxTtl` (a week). The filesystem store
-  removes a deployment's directory once nothing has used it for `maxTtl`.
-- A persistent store with no deployment id does not cache a page with no
-  `revalidate`, and logs why once: it cannot tell this deploy's pages from the
-  last one's.
+  deploy starts with an empty cache. An entry lives at most `maxTtl` (a week).
+  A purge writes a mark, as on KV, that every deployment and every server
+  reads, and the Redis indexes are per deployment, so they hold one member per
+  page. The filesystem store removes a deployment's directory once nothing has
+  used it for `maxTtl`.
+- A persistent store with no deployment id neither caches nor serves a page
+  with no `revalidate`, and logs why once: it cannot tell this deploy's pages
+  from the last one's. A timed page the last deploy rendered is still served
+  until its `revalidate` runs out. After upgrading a Redis store from 0.16,
+  run `store.clear()` once: 0.16's keys have no expiry, and a store with a
+  deployment id never reads or removes them.
 - `buildVuraOutput` options `isrStore: 'kv'`, which asks Vura for a
   per-project, per-environment KV namespace bound as `WHAT_ISR_KV`, and
   `revalidate: [{ name, schedule, paths, tags }]`, which writes manifest
@@ -33,15 +38,18 @@ All notable changes to What Framework will be documented in this file.
 
 ### Fixed
 
-- The Redis and filesystem ISR stores read a page with no `revalidate` back
-  as durable. JSON stores `expiresAt: Infinity` as `null`, so such a page was
-  never fresh: every request rendered it again and rewrote the entry.
+- The Redis and filesystem ISR stores, with a deployment id, read a page with
+  no `revalidate` back as durable. JSON stores `expiresAt: Infinity` as
+  `null`, so such a page was never fresh: every request rendered it again and
+  rewrote the entry.
 - An ISR entry is stamped with the time its render started. A render that a
-  purge overlapped is no longer stored as fresh after the purge: KV compares
-  that time with its purge marks, and the engine does not store a render one
-  of its own purges overlapped.
-- `revalidatePath(path, { regenerate: true })` no longer renders a page for
-  `http://localhost` when no `origin` is set. It purges the path's default
+  purge overlapped is no longer served after the purge: the KV, Redis and
+  filesystem stores compare that time with their purge marks, and the engine
+  does not store a render one of its own purges overlapped. A request after
+  one of the engine's purges no longer joins a render that started before it.
+- With no `origin` set, neither `revalidatePath(path, { regenerate: true })`
+  nor a scheduler's `engine.regenerate(route)` renders a page for
+  `http://localhost`, and a request never reads such a default entry. It purges the path's default
   entry, logs why, and on KV regenerates the origins visitors were served.
   `revalidateTag` with `regenerate` on KV purges only, and logs that.
 - A page with `revalidate: 0` and no `swr` is no longer written to the store

@@ -29,9 +29,11 @@
 // every origin stored for the path, each rendered from a GET request the
 // engine makes at that origin. When none is stored, it renders the path's
 // default entry, keyed without an origin, from a request at the engine's
-// `origin` (else http://localhost); a request whose origin has no entry of
-// its own is served the default entry. No visitor's request makes a default
-// entry, so no sender's Host can reach another host through one.
+// `origin`; a request whose origin has no entry of its own is served the
+// default entry. With no `origin` set it renders none: rendered at
+// http://localhost, it would be served with localhost in its links. No
+// visitor's request makes a default entry, so no sender's Host can reach
+// another host through one.
 //
 // A sender can make the engine store an entry for any host it names, so the
 // origins a regeneration renders are chosen: the ones a request read most
@@ -127,7 +129,7 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
   }
   /** @type {Set<string> | null} */
   const served = publicOrigins !== undefined ? new Set(publicOrigins.map((o) => originNamed(o, 'origins'))) : null;
-  // key -> { promise: Promise<{ entry, headers }>, waiters, pinned, controller }
+  // key -> { promise: Promise<{ entry, headers }>, waiters, pinned, controller, purgesBefore }
   const inFlight = new Map();
 
   // A route may declare `vary` (['cookie:session']) in its page config; the
@@ -165,16 +167,25 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
     return results.length ? results[0].entry : null;
   }
 
-  // A purge's regeneration (`what`, for the log): regenerateAt, except for
-  // the default entry when no `origin` is set. Rendered at http://localhost,
-  // it would be served to every visitor whose origin has no entry, with
-  // localhost in its links, so it is only purged.
-  async function regenerateWhere(routeMatch, origins, what) {
+  // A regeneration with no request (`what`, for the log; `purged` when a
+  // purge asked for it): regenerateAt, except for the default entry when no
+  // `origin` is set. Rendered at http://localhost, it would be served to
+  // every visitor whose origin has no entry, with localhost in its links, so
+  // it is not rendered. A scheduler's tick logs that once per path.
+  /** @type {Set<string>} */
+  const warnedDefault = new Set();
+  async function regenerateWhere(routeMatch, origins, what, { purged = true } = {}) {
     const at = publicOrigin ? [...origins] : [...origins].filter((origin) => origin !== '');
     if (at.length < [...origins].length) {
-      logger.warn?.(`[what-isr] ${what} purged ${normalizePath(routeMatch.path)}'s default entry without rendering it again: with no \`origin\` set it would render for http://localhost. Set \`origin\` (or \`origins\`) to the site's public origin; the next request renders it.`);
+      const path = normalizePath(routeMatch.path);
+      if (purged) {
+        logger.warn?.(`[what-isr] ${what} purged ${path}'s default entry without rendering it again: with no \`origin\` set it would render for http://localhost. Set \`origin\` (or \`origins\`) to the site's public origin; the next request renders it.`);
+      } else if (!warnedDefault.has(path) && warnedDefault.size < MAX_KNOWN_TARGETS) {
+        warnedDefault.add(path);
+        logger.warn?.(`[what-isr] ${what} did not render ${path}'s default entry: with no \`origin\` set it would render for http://localhost. Set \`origin\` (or \`origins\`) to the site's public origin; requests render the page meanwhile.`);
+      }
     }
-    if (at.length) await regenerateAt(routeMatch, at);
+    return at.length ? regenerateAt(routeMatch, at) : null;
   }
 
   // What the engine knows of each path and query (targetOf) it served or
@@ -352,7 +363,10 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
   async function regenerate(key, routeMatch, renderOverride, { background = false } = {}) {
     const signal = background ? null : routeMatch.signal || null;
     const existing = inFlight.get(key);
-    if (existing) {
+    // A render that started before one of this engine's purges may read what
+    // the purge removed: a request after the purge does not join it, but
+    // starts a render that later requests join.
+    if (existing && existing.purgesBefore === purgeCount) {
       // Whether a result can be shared is known only after rendering. A
       // follower reuses a public 200, and renders anything else with its own
       // request and override. These rerenders do not own the shared slot.
@@ -361,7 +375,7 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
       return renderEntry(key, routeMatch, renderOverride, signal || undefined);
     }
     const controller = new AbortController();
-    const flight = { promise: /** @type {Promise<any>} */ (/** @type {unknown} */ (null)), waiters: 0, pinned: false, controller };
+    const flight = { promise: /** @type {Promise<any>} */ (/** @type {unknown} */ (null)), waiters: 0, pinned: false, controller, purgesBefore: purgeCount };
     flight.promise = renderEntry(key, routeMatch, renderOverride, controller.signal).finally(() => {
       if (inFlight.get(key) === flight) inFlight.delete(key);
     });
@@ -411,9 +425,10 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
     let entry = await read(ownKey);
     // No entry of its own origin: the path's default entry, which a stale
     // one refreshes as it was made, from no visitor's request. A site that
-    // names its origins has none.
+    // names its origins has none, and so does one with no `origin` (an entry
+    // an older version rendered at http://localhost is not read).
     let refresh = routeMatch;
-    if (!entry && served === null && key !== defaultKeyFor(routeMatch)) {
+    if (!entry && served === null && publicOrigin && key !== defaultKeyFor(routeMatch)) {
       const shared = await read(defaultKeyFor(routeMatch));
       if (shared) {
         key = defaultKeyFor(routeMatch);
@@ -553,10 +568,11 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
   return {
     handle,
     // A route with a request regenerates that request's entry; one with none
-    // (a scheduler's) every origin's stored for it, else the default entry.
+    // (a scheduler's) every origin's stored for it, else the default entry
+    // when `origin` is set.
     regenerate: async (routeMatch) => (originOf(routeMatch)
       ? (await regenerate(keyFor(routeMatch), routeMatch, undefined, { background: true })).entry
-      : regenerateAt(routeMatch, await storedOrigins(routeMatch))),
+      : regenerateWhere(routeMatch, await storedOrigins(routeMatch), 'A regeneration with no request (a scheduler\'s)', { purged: false })),
     revalidatePath,
     revalidateTag,
     keyFor,

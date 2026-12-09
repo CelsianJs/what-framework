@@ -3,8 +3,8 @@
 
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readdir, mkdir, writeFile, utimes } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdtemp, rm, readdir, mkdir, writeFile, utimes, access } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { createCacheEngine } from '../src/isr.js';
@@ -12,7 +12,7 @@ import { createMemoryStore } from '../src/stores/memory-store.js';
 import { createKvStore } from '../src/stores/kv-store.js';
 import { createRedisStore } from '../src/stores/redis-store.js';
 import { createFilesystemStore } from '../src/stores/filesystem-store.js';
-import { cacheKey } from '../src/key.js';
+import { cacheKey, hashKey } from '../src/key.js';
 
 function fakeKv() {
   const data = new Map();
@@ -161,16 +161,19 @@ describe('a new deploy never serves the last deploy\'s pages', () => {
 });
 
 describe('Redis store across deployments', () => {
-  it('a purge returns only this deployment\'s keys, and deletes every deployment\'s entries', async () => {
+  it('a purge deletes and returns this deployment\'s keys, and hides every deployment\'s older entries', async () => {
     const client = fakeRedis();
     const one = createRedisStore({ client, deployment: 'one' });
     const two = createRedisStore({ client, deployment: 'two' });
-    await one.set('/a', { html: '1', path: '/a', tags: ['t'], expiresAt: Infinity });
-    await two.set('/a', { html: '2', path: '/a', tags: ['t'], expiresAt: Infinity });
-    assert.deepEqual(await two.deleteByTag('t'), ['/a']);
+    const t = Date.now();
+    await one.set('/a', { html: '1', path: '/a', tags: ['t'], renderedAt: t, expiresAt: Infinity });
+    await two.set('/a', { html: '2', path: '/a', tags: ['t'], renderedAt: t, expiresAt: Infinity });
+    assert.deepEqual(await two.deleteByTag('t', t + 1), ['/a']);
     assert.equal(await one.get('/a'), null);
     assert.equal(await two.get('/a'), null);
-    assert.deepEqual([...client.kv.keys()], []);
+    // Deployment one's entry stays until it expires; the mark hides it.
+    assert.deepEqual([...client.kv.keys()].sort(), ['what:one:cache:/a', 'what:purged:tag:t']);
+    assert.equal(client.kv.get('what:purged:tag:t'), String(t + 1));
   });
 
   it('still purges an entry v0.16 indexed under its bare key', async () => {
@@ -214,6 +217,203 @@ describe('filesystem store across deployments', () => {
     await writeFile(join(root, 'deployments', 'just-made', 'x'), '');
     await createFilesystemStore({ dir: root, deployment: 'd', maxTtl: 60 }).set('/k', { html: 'x', expiresAt: Infinity });
     assert.ok((await readdir(join(root, 'deployments'))).includes('just-made'));
+  });
+});
+
+describe('an upgrade from v0.16 with no deployment id', () => {
+  // What v0.16 wrote for every static page: the unscoped key, `expiresAt`
+  // null (JSON's Infinity), and in Redis no TTL.
+  const key = cacheKey({ origin: 'https://shop.example', path: '/about', query: {} });
+  const v016 = () => ({ html: '<script src="/app-v016build.js"></script>', head: '', state: null, tags: [], path: '/about', status: 200, renderedAt: Date.now() - 60_000, maxAge: 0, swrWindow: 0, expiresAt: null });
+
+  it('redis: does not serve v0.16\'s render of a static page', async () => {
+    const client = fakeRedis();
+    await client.set(`what:cache:${key}`, JSON.stringify(v016()));
+    const h = deploy(createRedisStore({ client, deployment: '', logger: quiet }), 'new');
+    const first = await h.engine.handle(about());
+    assert.equal(first.cacheStatus, 'MISS');
+    assert.match(first.html, /app-new\.js/);
+    assert.equal(await createRedisStore({ client, deployment: '', logger: quiet }).get(key), null);
+  });
+
+  it('filesystem: does not serve v0.16\'s render of a static page', async () => {
+    const at = join(dir, 'v016-upgrade');
+    const file = join(at, 'entries', `${hashKey(key)}.json`);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify({ key, entry: v016() }));
+    const h = deploy(createFilesystemStore({ dir: at, deployment: '', logger: quiet }), 'new');
+    const first = await h.engine.handle(about());
+    assert.equal(first.cacheStatus, 'MISS');
+    assert.match(first.html, /app-new\.js/);
+  });
+
+  it('redis and filesystem: v0.16\'s timed pages are still served until they go stale', async () => {
+    const timed = { ...v016(), maxAge: 60, expiresAt: Date.now() + 60_000 };
+    const client = fakeRedis();
+    await client.set(`what:cache:${key}`, JSON.stringify(timed));
+    assert.equal((await createRedisStore({ client, deployment: '', logger: quiet }).get(key)).html, timed.html);
+  });
+});
+
+describe('Redis indexes across deploys', () => {
+  it('30 deploys of 10 pages keep at most 10 members in any index', async () => {
+    const client = fakeRedis();
+    const expires = new Map();
+    client.expire = async (k, ttl) => { expires.set(k, ttl); };
+    for (let d = 0; d < 30; d++) {
+      const store = createRedisStore({ client, deployment: `dep-${d}`, maxTtl: 3600, logger: quiet });
+      for (let p = 0; p < 10; p++) await store.set(`/p${p}`, { html: 'x', path: `/p${p}`, tags: ['posts'], renderedAt: Date.now(), expiresAt: Infinity });
+      // A page rendered again in the same deployment adds no member.
+      await store.set('/p0', { html: 'y', path: '/p0', tags: ['posts'], renderedAt: Date.now(), expiresAt: Infinity });
+    }
+    const sizes = [...client.sets.values()].map((set) => set.size);
+    assert.equal(Math.max(...sizes), 10);
+    assert.equal(client.sets.get('what:dep-29:tag:posts').size, 10);
+    assert.equal(expires.get('what:dep-29:tag:posts'), 3600, 'each index expires with its deployment\'s entries');
+  });
+
+  it('a purge sends its deletes a batch at a time, not one by one', async () => {
+    const client = fakeRedis();
+    const del = client.del;
+    let open = 0;
+    let most = 0;
+    client.del = async (k) => {
+      open++;
+      most = Math.max(most, open);
+      await new Promise((r) => setImmediate(r));
+      open--;
+      return del(k);
+    };
+    const store = createRedisStore({ client, deployment: 'd', logger: quiet });
+    for (let i = 0; i < 450; i++) await store.set(`/p${i}`, { html: 'x', path: `/p${i}`, tags: ['all'], renderedAt: Date.now(), expiresAt: Infinity });
+    assert.equal((await store.deleteByTag('all')).length, 450);
+    assert.equal(most, 200);
+    assert.deepEqual(await store.keys(), []);
+  });
+
+  it('a purge keeps a member another server indexes while it runs', async () => {
+    const client = fakeRedis();
+    const store = createRedisStore({ client, deployment: 'd', logger: quiet });
+    await store.set('/a', { html: 'a', path: '/a', tags: ['t'], renderedAt: Date.now(), expiresAt: Infinity });
+    const smembers = client.smembers;
+    client.smembers = async (k) => {
+      const read = await smembers(k);
+      await client.sadd(k, '/b');
+      return read;
+    };
+    assert.deepEqual(await store.deleteByTag('t'), ['/a']);
+    assert.deepEqual([...client.sets.get('what:d:tag:t')], ['/b']);
+  });
+});
+
+describe('a purge on another server, during a render', () => {
+  function held(store, clock, html) {
+    let release;
+    let started;
+    const startedP = new Promise((r) => { started = r; });
+    const engine = createCacheEngine({
+      store,
+      now: () => clock.t,
+      logger: quiet,
+      render: async () => {
+        started();
+        await new Promise((r) => { release = r; });
+        return { html, tags: ['post-1'] };
+      },
+    });
+    return { engine, startedP, release: () => release() };
+  }
+  const page = () => ({ path: '/post', query: {}, config: { mode: 'static' }, request: new Request('https://shop.example/post') });
+
+  for (const [name, make] of [['redis', shared.redis], ['filesystem', () => shared.filesystem('other-server')]]) {
+    it(`${name}: the render it overlapped is not served after it`, async () => {
+      const storeIn = make();
+      const clock = { t: Date.now() };
+      const a = held(storeIn('d'), clock, 'old');
+      const b = deploy(storeIn('d'), 'new');
+      const pending = a.engine.handle(page());
+      await a.startedP;
+      clock.t += 5;
+      await b.engine.revalidateTag('post-1');
+      clock.t += 5;
+      a.release();
+      assert.equal((await pending).html, 'old');
+      const next = await b.engine.handle(page());
+      assert.equal(next.cacheStatus, 'MISS');
+      assert.match(next.html, /app-new\.js/);
+    });
+  }
+
+  it('filesystem: a mark older than maxTtl is removed', async () => {
+    const root = join(dir, 'old-marks');
+    const store = createFilesystemStore({ dir: root, deployment: 'd', maxTtl: 60, logger: quiet });
+    await store.deleteByTag('gone', Date.now());
+    await store.deleteByTag('kept', Date.now());
+    const file = (tag) => join(root, 'purged', 'tag', createHash('sha256').update(tag).digest('hex'));
+    const old = new Date(Date.now() - (60 + 3600 + 60) * 1000);
+    await utimes(file('gone'), old, old);
+    await createFilesystemStore({ dir: root, deployment: 'd', maxTtl: 60, logger: quiet }).set('/k', { html: 'x', expiresAt: Infinity });
+    await assert.rejects(access(file('gone')));
+    await access(file('kept'));
+  });
+});
+
+describe('a request after a purge does not join a render that started before it', () => {
+  it('revalidatePath with regenerate renders anew, and a request after the purge is served that render', async () => {
+    let release;
+    let started;
+    const startedP = new Promise((r) => { started = r; });
+    let renders = 0;
+    const engine = createCacheEngine({
+      store: createMemoryStore(),
+      logger: quiet,
+      origin: 'https://shop.example',
+      render: async () => {
+        renders++;
+        if (renders === 1) {
+          started();
+          await new Promise((r) => { release = r; });
+          return { html: 'old', tags: ['post-1'] };
+        }
+        return { html: 'new', tags: ['post-1'] };
+      },
+    });
+    const route = { path: '/post', query: {}, config: { mode: 'static' } };
+    const request = () => ({ ...route, request: new Request('https://shop.example/post') });
+    const before = engine.handle(request());
+    await startedP;
+    const regenerated = engine.revalidatePath('/post', { regenerate: true, routeResolver: request });
+    const after = engine.handle(request());
+    // Both reach the engine while the first render is still under way.
+    for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+    release();
+    assert.equal((await before).html, 'old');
+    assert.equal((await after).html, 'new');
+    await regenerated;
+    const next = await engine.handle(request());
+    assert.equal(next.cacheStatus, 'HIT');
+    assert.equal(next.html, 'new');
+  });
+});
+
+describe('filesystem directories of live deployments, with a short maxTtl', () => {
+  it('keeps a directory marked within maxTtl and a quarter, and removes one older', async () => {
+    const root = join(dir, 'gc-short');
+    const dirOf = (id) => createHash('sha256').update(id).digest('hex');
+    const live = createFilesystemStore({ dir: root, deployment: 'live', maxTtl: 60, logger: quiet });
+    await live.set('/k', { html: 'live', expiresAt: Infinity });
+    const age = async (seconds) => {
+      const t = new Date(Date.now() - seconds * 1000);
+      await utimes(join(root, 'deployments', dirOf('live'), 'in-use'), t, t);
+    };
+    // It marks every 15 seconds while it writes, so an entry in it may be
+    // 60 seconds younger than its mark.
+    await age(70);
+    await createFilesystemStore({ dir: root, deployment: 'other', maxTtl: 60, logger: quiet }).set('/k', { html: 'other', expiresAt: Infinity });
+    assert.ok((await readdir(join(root, 'deployments'))).includes(dirOf('live')));
+    await age(80);
+    await createFilesystemStore({ dir: root, deployment: 'third', maxTtl: 60, logger: quiet }).set('/k', { html: 'third', expiresAt: Infinity });
+    assert.ok(!(await readdir(join(root, 'deployments'))).includes(dirOf('live')));
   });
 });
 

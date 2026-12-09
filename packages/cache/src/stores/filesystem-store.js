@@ -2,32 +2,40 @@
 // worker processes on one box. Entries are sharded JSON files; writes are atomic
 // (write to .tmp then rename). Tag/path reverse indexes are sidecar JSON lists.
 //
-// Entries are scoped to the deployment (deployment.js): VURA_DEPLOYMENT_ID,
-// else WHAT_BUILD_ID, else the `deployment` option. Each deployment has its
-// own directory under `deployments/`, so a new deploy starts with an empty
-// cache. A store with no deployment keeps its entries in `dir` itself, as
-// v0.16 and earlier did.
+// Entries are scoped to the deployment (deployment.js): the `deployment`
+// option, else VURA_DEPLOYMENT_ID, else WHAT_BUILD_ID. Each deployment has
+// its own directory under `deployments/`, so a new deploy starts with an
+// empty cache. A store with no deployment keeps its entries in `dir` itself,
+// as v0.16 and earlier did.
 //
 // An entry older than `maxTtl` seconds (counted from when its render started)
-// is a miss, and a deployment directory nothing has written to for `maxTtl`
-// is removed, so an old deployment's entries leave the disk on their own.
-// A purge deletes the entries of every deployment, so a rolled-back
-// deployment never serves a page a newer one purged. It returns the keys it
-// deleted in this deployment.
+// is a miss, and a deployment directory nothing has written to for a little
+// over `maxTtl` is removed (sweep), so an old deployment's entries leave the
+// disk on their own.
+//
+// A purge writes one file under `purged/`, as the KV store writes one key:
+// when the tag, path or whole cache was purged. A read drops an entry whose
+// render started at or before it. Marks are shared by every deployment and
+// every process, so a rollback never serves a page a newer deployment
+// purged, and a render another process started before a purge is never
+// served after it. A purge also deletes the entries of every deployment, and
+// returns the keys it deleted in this deployment.
 
 import { mkdir, writeFile, readFile, rename, rm, readdir, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { hashKey, redactVary } from '../key.js';
 import { reviveEntry } from './store-interface.js';
-import { DEFAULT_MAX_TTL_SECONDS, currentDeployment, deploymentOf, durableGuard } from './deployment.js';
+import { DEFAULT_MAX_TTL_SECONDS, MARK_MARGIN_SECONDS, currentDeployment, deploymentOf, durableGuard, hiddenBy, unservable } from './deployment.js';
 
 function safeName(s) {
   return createHash('sha256').update(String(s)).digest('hex');
 }
 
-// How often a store marks its deployment directory as in use.
-const MARK_EVERY_MS = 60 * 60 * 1000;
+// How often, at most, a store marks its deployment directory as in use and
+// removes what has expired: hourly, or four times per maxTtl when that is
+// shorter.
+const SWEEP_EVERY_MS = 60 * 60 * 1000;
 
 /**
  * @param {object} options
@@ -47,7 +55,13 @@ export function createFilesystemStore({
   }
   const deploymentId = deploymentOf(deployment);
   const mayKeep = durableGuard('createFilesystemStore', deploymentId, logger);
+  const sweepEvery = Math.min(SWEEP_EVERY_MS, (maxTtl * 1000) / 4);
   const deploymentsDir = join(dir, 'deployments');
+  // Purge marks: not scoped to the deployment (a mark is a time, and hides
+  // the older entries of every deployment).
+  const marksDir = join(dir, 'purged');
+  const markFile = (kind, name) => join(marksDir, kind, safeName(name));
+  const allMarkFile = () => join(marksDir, 'all');
   // The directory a deployment's entries and indexes live in.
   const rootOf = (id) => (id ? join(deploymentsDir, safeName(id)) : dir);
   const own = () => rootOf(deploymentId());
@@ -131,7 +145,26 @@ export function createFilesystemStore({
     return [dir, ...names.map((name) => join(deploymentsDir, name))];
   }
 
-  async function purge(kind, name) {
+  // The time the entry's tags, path or the whole cache were last purged.
+  async function purgedAt(entry) {
+    const files = [allMarkFile(), ...(entry.path ? [markFile('path', entry.path)] : []), ...(entry.tags || []).map((t) => markFile('tag', t))];
+    const marks = await Promise.all(files.map(readJson));
+    return Math.max(0, ...marks.map((m) => Number(m) || 0));
+  }
+
+  // A purge's mark is the purge's time, on the engine's clock. A mark only
+  // moves forward: a purge that writes after a later one keeps the later time.
+  async function writeMark(file, at) {
+    const time = Number.isFinite(at) ? Number(at) : Date.now();
+    if (Number(await readJson(file)) >= time) return;
+    await atomicWrite(file, String(time));
+  }
+
+  // The mark first: once it is written, no process serves what the purge
+  // hides.
+  async function purge(kind, name, at) {
+    await writeMark(markFile(kind === 'tags' ? 'tag' : 'path', name), at);
+    await sweep();
     const mine = own();
     let deleted = [];
     for (const root of await roots()) {
@@ -151,15 +184,22 @@ export function createFilesystemStore({
     return true;
   }
 
-  // Marks this deployment's directory as in use, and removes every other
-  // deployment's that nothing has marked (or written to) for maxTtl: each of
-  // its entries is past maxTtl, so no read would serve it.
-  let markedAt = -Infinity;
-  async function markInUse() {
-    if (!deploymentId() || Date.now() - markedAt < MARK_EVERY_MS) return;
-    markedAt = Date.now();
+  // Marks this deployment's directory as in use, and removes what has
+  // expired: every other deployment's directory nothing has marked (or
+  // written to) for maxTtl plus sweepEvery, and every purge mark older than
+  // maxTtl. A store marks its directory at most every sweepEvery while it
+  // writes, and each entry lives at most maxTtl from its render, so nothing
+  // live is in a directory that old, and no live entry is old enough for
+  // such a mark to hide.
+  let sweptAt = -Infinity;
+  async function sweep() {
+    const at = Date.now();
+    if (at - sweptAt < sweepEvery) return;
+    sweptAt = at;
+    await removeOldMarks(at);
+    if (!deploymentId()) return;
     const mine = own();
-    await atomicWrite(join(mine, 'in-use'), String(markedAt));
+    await atomicWrite(join(mine, 'in-use'), String(at));
     let names;
     try { names = await readdir(deploymentsDir); } catch { return; }
     for (const name of names) {
@@ -170,7 +210,21 @@ export function createFilesystemStore({
         // Not marked yet: a store that just made it is about to.
         try { lastUsed = (await stat(root)).mtimeMs; } catch { continue; }
       }
-      if (markedAt - lastUsed > maxTtl * 1000) await rm(root, { recursive: true, force: true });
+      if (at - lastUsed > maxTtl * 1000 + sweepEvery) await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  async function removeOldMarks(at) {
+    const files = [allMarkFile()];
+    for (const kind of ['tag', 'path']) {
+      try {
+        for (const f of await readdir(join(marksDir, kind))) files.push(join(marksDir, kind, f));
+      } catch { /* none yet */ }
+    }
+    for (const file of files) {
+      let written;
+      try { written = (await stat(file)).mtimeMs; } catch { continue; }
+      if (at - written > (maxTtl + MARK_MARGIN_SECONDS) * 1000) await rm(file, { force: true });
     }
   }
 
@@ -211,14 +265,17 @@ export function createFilesystemStore({
       const rec = await readJson(entryFile(own(), redactVary(key)));
       if (!rec || !rec.entry) return null;
       const entry = reviveEntry(rec.entry);
+      if (unservable(entry, deploymentId)) return null;
       // Past maxTtl, counted from when its render started.
       const renderedAt = Number(entry.renderedAt);
       if (Number.isFinite(renderedAt) && at - renderedAt > maxTtl * 1000) return null;
+      // An entry whose render started at or before its last purge is gone.
+      if (hiddenBy(entry, await purgedAt(entry))) return null;
       return entry;
     },
     async set(key, entry) {
       if (!mayKeep(entry)) return;
-      await markInUse();
+      await sweep();
       const root = own();
       const rk = redactVary(key);
       // de-index any previous version's tags/path first
@@ -234,16 +291,19 @@ export function createFilesystemStore({
     async delete(key) {
       return removeKey(own(), redactVary(key));
     },
-    async deleteByTag(tag) {
-      return purge('tags', tag);
+    // `at` is the purge's time on the engine's clock.
+    async deleteByTag(tag, at) {
+      return purge('tags', tag, at);
     },
-    async deleteByPath(path) {
-      return purge('paths', path);
+    async deleteByPath(path, at) {
+      return purge('paths', path, at);
     },
-    // Every deployment's entries.
-    async clear() {
+    // Every deployment's entries, and the marks; then a mark that hides what
+    // a render under way stores after it.
+    async clear(at) {
       await rm(dir, { recursive: true, force: true });
-      markedAt = -Infinity;
+      sweptAt = -Infinity;
+      await writeMark(allMarkFile(), at);
     },
     // This deployment's keys.
     async keys() {

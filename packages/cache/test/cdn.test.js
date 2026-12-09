@@ -184,9 +184,9 @@ describe('revalidatePath below a base path', () => {
       urls.push(match.request.url);
       return { html: 'x', status: 200, headers: {}, tags: [] };
     };
-    const engine = createCacheEngine({ store: createMemoryStore(), render, basePath: 'app' });
+    const engine = createCacheEngine({ store: createMemoryStore(), render, basePath: 'app', origin: 'https://shop.example' });
     await engine.regenerate({ path: '/about', query: {}, params: {}, config: { mode: 'static', revalidate: 60 }, route: {} });
-    assert.deepEqual(urls, ['http://localhost/app/about']);
+    assert.deepEqual(urls, ['https://shop.example/app/about']);
   });
 });
 

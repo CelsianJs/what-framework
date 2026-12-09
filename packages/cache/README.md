@@ -93,15 +93,19 @@ read:
   index of each path's origins, read from the store's keys once per path, so
   a tick does not list the store (a Redis store SCANs its namespace);
 - with none stored, the path's default entry, keyed without an origin and
-  rendered from a GET request at `createCacheEngine({ origin })` (default
-  `http://localhost`). A request whose origin has no entry of its own is served
-  it. No visitor's request makes it, so no sender's Host reaches anyone through
-  it. After a purge (`regenerate: true`) with no `origin` set, the default
-  entry is purged but not rendered again, so no visitor is served a page
-  rendered for `http://localhost`.
+  rendered from a GET request at `createCacheEngine({ origin })`. A request
+  whose origin has no entry of its own is served it. No visitor's request
+  makes it, so no sender's Host reaches anyone through it.
 
-So a scheduler warms a page before its first visit. Set `origin` to the public
-origin when the page builds absolute URLs from `request.url`. The render is
+With no `origin` set there is no default entry: rendered at
+`http://localhost`, it would be served with localhost in its links. A
+scheduler's tick renders only the origins stored for the path, and logs once
+per path that it skipped the default entry. A purge with `regenerate: true`
+purges the default entry without rendering it again, and a request never reads
+one an older version made.
+
+So a scheduler warms a page before its first visit once `origin` is set to the
+public origin. The render is
 what-server's `createRouteRenderer`, as for a request; it also renders a match
 that has no request, as a GET of its path.
 
@@ -127,14 +131,22 @@ share one async interface (`get`, `set`, `delete`, `deleteByTag`,
 ### Across deploys
 
 The filesystem, Redis and KV stores outlive a deploy, so each keeps its
-entries per deployment: `VURA_DEPLOYMENT_ID`, else `WHAT_BUILD_ID`, else the
-store's `deployment` option.
+entries per deployment: the store's `deployment` option, else
+`VURA_DEPLOYMENT_ID`, else `WHAT_BUILD_ID`.
 
 - A new deploy starts with an empty cache, so it never serves HTML that
   points at the last build's hashed assets. A rolled-back deployment reads its
   own entries again.
-- A purge reaches every deployment's entries, so a rollback never serves a
-  page a newer deployment purged.
+- A purge writes a mark: the time the tag, path or whole cache was purged, on
+  the engine's clock. A read drops an entry whose render started at or before
+  it. Marks are shared by every deployment and every server or process, so a
+  rollback never serves a page a newer deployment purged, and a render that
+  another server started before a purge is not served after it.
+- The Redis store's tag and path indexes are per deployment, with one member
+  per page, and expire with its entries. A purge deletes this deployment's
+  entries, in batches, and returns their keys; another deployment's entries
+  it hides stay until they expire. The filesystem store deletes every
+  deployment's.
 - An entry lives at most `maxTtl` seconds (default a week), counted from when
   its render started, so an old deployment's entries leave on their own. The
   filesystem store removes a deployment's directory once nothing has used it
@@ -143,8 +155,13 @@ store's `deployment` option.
   `VURA_DEPLOYMENT_ID`. On Node, set `WHAT_BUILD_ID` to a value that changes
   every deploy (the git commit), or pass `deployment`.
 - With no deployment id, a store cannot tell this deploy's pages from the last
-  one's. It still caches a page with a `revalidate`, which ends on its own,
-  but not a page with none, and it logs that once.
+  one's. It neither caches nor serves a page with no `revalidate`, and logs
+  that once. It still caches a timed page, so one the last deploy rendered is
+  served until its `revalidate` (plus `swr`) runs out, and it may link to
+  hashed assets the new build removed.
+- Upgrading a Redis store from v0.16: run `store.clear()` once. v0.16's
+  unscoped keys have no expiry, and a store with a deployment id never reads
+  or removes them.
 
 ```js
 const store = createRedisStore({ client, namespace: 'shop', deployment: process.env.GIT_SHA });

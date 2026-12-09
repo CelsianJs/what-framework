@@ -80,8 +80,8 @@ describe('redis store', () => {
     await s.set('k', entry({ expiresAt: Infinity, renderedAt: at - 600_000, tags: ['t'] }), at);
     const ttl = new Map(expires);
     assert.equal(ttl.get('what:d1:cache:k'), 3000);
-    assert.equal(ttl.get('what:tag:t'), 3600);
-    assert.equal(ttl.get('what:path:/p'), 3600);
+    assert.equal(ttl.get('what:d1:tag:t'), 3600);
+    assert.equal(ttl.get('what:d1:path:/p'), 3600);
   });
 
   it('enumerates with SCAN rather than the blocking KEYS command', async () => {

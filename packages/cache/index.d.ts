@@ -268,8 +268,9 @@ export interface CacheEngine {
    * them; else of the origins with an entry for its path and query (at most
    * 16: those a request read most recently, then those stored most recently),
    * each from a GET request at that origin, or, with none, the path's default
-   * entry, which a request whose origin has no entry of its own is served.
-   * Resolves with the first entry, or null.
+   * entry at `origin`, which a request whose origin has no entry of its own is
+   * served. With no `origin` set there is no default entry: it logs that once
+   * per path. Resolves with the first entry, or null.
    */
   regenerate(routeMatch: RouteMatch): Promise<CacheEntry | null>;
   /** Both purges resolve to the cache keys they deleted, not to void. */
@@ -285,7 +286,7 @@ export function createCacheEngine(options?: {
   cdn?: CDNAdapter;
   now?: () => number;
   logger?: Pick<Console, 'error' | 'warn' | 'log'>;
-  /** The public origin a default entry (a regeneration with no request and nothing stored) is rendered at. Default http://localhost. */
+  /** The public origin a default entry (a regeneration with no request and nothing stored) is rendered at. With none, there is no default entry. */
   origin?: string;
   /**
    * The public origins the site serves ('https://shop.example'). Set, a

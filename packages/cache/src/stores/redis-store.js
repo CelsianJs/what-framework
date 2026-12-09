@@ -3,20 +3,27 @@
 // get/set/del/sadd/srem/smembers, optional expire/scan/keys) so this package
 // keeps zero deps.
 //
-// Entries are scoped to the deployment (deployment.js): VURA_DEPLOYMENT_ID,
-// else WHAT_BUILD_ID, else the `deployment` option. A new deploy starts with
-// an empty cache. Every entry expires after at most `maxTtl` seconds, counted
-// from when its render started, so an old deployment's entries leave Redis on
-// their own.
+// Entries are scoped to the deployment (deployment.js): the `deployment`
+// option, else VURA_DEPLOYMENT_ID, else WHAT_BUILD_ID. A new deploy starts
+// with an empty cache. Every entry expires after at most `maxTtl` seconds,
+// counted from when its render started, so an old deployment's entries leave
+// Redis on their own.
 //
-// The tag and path indexes are shared by every deployment, and a member names
-// its entry's deployment: a purge deletes the entries of every deployment, so
-// a rolled-back deployment never serves a page a newer one purged. It returns
-// the keys it deleted in this deployment.
+// A purge writes one key, as the KV store does: when the tag, path or whole
+// cache was purged. A read drops an entry whose render started at or before
+// it. Marks are shared by every deployment and every server, so a rollback
+// never serves a page a newer deployment purged, and a render another server
+// started before a purge is never served after it. The tag and path indexes
+// are per deployment, and expire with its entries: a purge deletes this
+// deployment's entries and returns their keys. Another deployment's entries
+// it hides stay until they expire.
 
 import { redactVary } from '../key.js';
 import { reviveEntry } from './store-interface.js';
-import { DEFAULT_MAX_TTL_SECONDS, currentDeployment, deploymentOf, durableGuard, remainingTtl } from './deployment.js';
+import { DEFAULT_MAX_TTL_SECONDS, MARK_MARGIN_SECONDS, currentDeployment, deploymentOf, durableGuard, hiddenBy, remainingTtl, unservable } from './deployment.js';
+
+// A purge deletes its entries this many at a time, sent together.
+const DELETE_BATCH = 200;
 
 /**
  * @param {object} [options]
@@ -48,23 +55,15 @@ export function createRedisStore({
   // `*` is the one character encodeURIComponent keeps that SCAN reads as a
   // pattern.
   const scopeOf = (id) => (id ? `${namespace}:${encodeURIComponent(id).replace(/\*/g, '%2A')}` : namespace);
-  const ck = (rk, id = deploymentId()) => `${scopeOf(id)}:cache:${rk}`;
-  const tk = (tag) => `${namespace}:tag:${tag}`;
-  const pk = (path) => `${namespace}:path:${path}`;
-
-  // An index member is [deployment, key] as JSON. v0.16 and earlier stored
-  // the bare key, unscoped; a key starts with '/' or an origin, never '['.
-  const member = (rk) => JSON.stringify([deploymentId(), rk]);
-  function memberOf(m) {
-    const s = String(m);
-    if (s.startsWith('[')) {
-      try {
-        const [id, rk] = JSON.parse(s);
-        if (typeof id === 'string' && typeof rk === 'string') return { id, rk };
-      } catch { /* not a member this store wrote */ }
-    }
-    return { id: '', rk: s };
-  }
+  const ck = (rk) => `${scopeOf(deploymentId())}:cache:${rk}`;
+  // With no deployment, v0.16's index names, whose members are bare keys too.
+  const tk = (tag) => `${scopeOf(deploymentId())}:tag:${tag}`;
+  const pk = (path) => `${scopeOf(deploymentId())}:path:${path}`;
+  // Purge marks are not scoped to the deployment: a mark is a time, and hides
+  // the older entries of every deployment.
+  const purgedTag = (tag) => `${namespace}:purged:tag:${tag}`;
+  const purgedPath = (path) => `${namespace}:purged:path:${path}`;
+  const purgedAll = () => `${namespace}:purged:all`;
 
   // SCAN, never KEYS: KEYS is O(N) and blocks single-threaded Redis for the
   // whole keyspace scan.
@@ -93,40 +92,58 @@ export function createRedisStore({
     return v ? reviveEntry(JSON.parse(v)) : null;
   }
 
-  async function unindex(setKey, rk) {
-    await client.srem(setKey, member(rk));
-    // The bare key an unscoped v0.16 entry was indexed under.
-    if (!deploymentId()) await client.srem(setKey, rk);
-  }
-
   async function deindex(rk, entry) {
     if (!entry) return;
-    for (const t of entry.tags || []) await unindex(tk(t), rk);
-    if (entry.path) await unindex(pk(entry.path), rk);
+    for (const t of entry.tags || []) await client.srem(tk(t), rk);
+    if (entry.path) await client.srem(pk(entry.path), rk);
   }
 
   // An index outlives every entry it names: each lives at most maxTtl, and
-  // the index's own expiry restarts at maxTtl with each one added.
+  // the index's own expiry restarts at maxTtl with each one added. A
+  // deployment's index holds at most one member per page it cached.
   async function index(setKey, rk) {
-    await client.sadd(setKey, member(rk));
+    await client.sadd(setKey, rk);
     if (typeof client.expire === 'function') await client.expire(setKey, maxTtl);
   }
 
+  // The time the entry's tags, path or the whole cache were last purged.
+  async function purgedAt(entry) {
+    const names = [purgedAll(), ...(entry.path ? [purgedPath(entry.path)] : []), ...(entry.tags || []).map(purgedTag)];
+    const marks = await Promise.all(names.map((name) => client.get(name)));
+    return Math.max(0, ...marks.map((mark) => Number(mark) || 0));
+  }
+
+  // A purge's mark is the purge's time, on the engine's clock. A mark only
+  // moves forward: a purge that reaches Redis after a later one keeps the
+  // later time.
+  async function mark(name, at) {
+    const time = Number.isFinite(at) ? Number(at) : Date.now();
+    if (Number(await client.get(name)) >= time) return;
+    await client.set(name, String(time));
+    if (typeof client.expire === 'function') await client.expire(name, maxTtl + MARK_MARGIN_SECONDS);
+  }
+
+  // Deletes this deployment's entries the index names, and removes only the
+  // members it read: one another server adds meanwhile stays indexed. The
+  // deletes go out a batch at a time, so a large index takes one round trip
+  // per batch, not one per entry.
   async function deleteBySet(setKey) {
-    const members = (await client.smembers(setKey)) || [];
-    const own = [];
-    for (const m of members) {
-      const { id, rk } = memberOf(m);
-      await client.del(ck(rk, id));
-      if (id === deploymentId()) own.push(rk);
+    const members = ((await client.smembers(setKey)) || []).map(String);
+    for (let i = 0; i < members.length; i += DELETE_BATCH) {
+      const batch = members.slice(i, i + DELETE_BATCH);
+      await Promise.all(batch.map((rk) => client.del(ck(rk))));
+      await Promise.all(batch.map((rk) => client.srem(setKey, rk)));
     }
-    await client.del(setKey);
-    return own;
+    return members;
   }
 
   return {
     async get(key) {
-      return readEntry(redactVary(key));
+      const entry = await readEntry(redactVary(key));
+      if (!entry || unservable(entry, deploymentId)) return null;
+      // An entry whose render started at or before its last purge is gone.
+      if (hiddenBy(entry, await purgedAt(entry))) return null;
+      return entry;
     },
     async set(key, entry, at = Date.now()) {
       if (!mayKeep(entry)) return;
@@ -145,15 +162,21 @@ export function createRedisStore({
       await deindex(rk, entry);
       return !!entry;
     },
-    async deleteByTag(tag) {
+    // The mark first: once it is written, no server serves what the purge
+    // hides. `at` is the purge's time on the engine's clock.
+    async deleteByTag(tag, at) {
+      await mark(purgedTag(tag), at);
       return deleteBySet(tk(tag));
     },
-    async deleteByPath(path) {
+    async deleteByPath(path, at) {
+      await mark(purgedPath(path), at);
       return deleteBySet(pk(path));
     },
-    // Every deployment's entries, and the indexes.
-    async clear() {
+    // Every deployment's entries, the indexes and the marks; then a mark
+    // that hides what a render under way stores after it.
+    async clear(at) {
       for (const k of await scanKeys(`${namespace}:*`)) await client.del(k);
+      await mark(purgedAll(), at);
     },
     // This deployment's keys.
     async keys() {
