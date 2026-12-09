@@ -90,7 +90,7 @@ export interface VuraOutputOptions {
   /** The Function module, bundled into functions/_/index.js. */
   entry: string;
   staticFiles?: VuraStaticFile[];
-  /** Function memory, written to the manifest. Default '1gb'. A Worker on Workers for Platforms has Cloudflare's fixed limit; this sizes the Function only where Vura runs it in a container. */
+  /** Function memory, written to the manifest. Default '1gb'. Workers for Platforms does not read it: a Worker has Cloudflare's fixed memory limit. */
   memory?: '1gb' | '4gb' | '6gb' | '8gb' | '12gb';
 }
 

@@ -905,10 +905,16 @@ It deletes and rewrites `dist/` with:
 - `dist/static/**`: the listed files at their URL paths, served by the CDN.
 - `dist/functions/_/index.js`: `entry` bundled by esbuild into one ESM Worker
   module with every dependency inlined, because the Worker has no
-  `node_modules`. Dependencies resolve their `workerd` and `worker` export
-  conditions first, then `node`. Node builtins stay external as `node:`
-  imports for `nodejs_compat` to provide (a CommonJS `require()` of one becomes
-  an import), and so do `cloudflare:*` modules. esbuild is resolved from the
+  `node_modules`. The build adds the `workerd` and `worker` export conditions
+  to esbuild's own (`node`, `module`, `import` or `require`, `default`), and
+  esbuild takes the first key in a package's own `exports` order that is one
+  of them. A package that lists `workerd` before `node` gets its Worker build;
+  one that lists `node` first still gets its Node build, which runs on
+  `nodejs_compat`. Node builtins stay external as `node:` imports for
+  `nodejs_compat` to provide, and so do `cloudflare:*` modules. A CommonJS
+  `require()` of a builtin by its literal name becomes an import, and a
+  computed `require(name)` goes through a `createRequire(import.meta.url)`
+  banner, as before. esbuild is resolved from the
   project, so add it as a devDependency (`npm i -D esbuild`); `buildVuraOutput`
   throws a clear error without it.
 - `dist/manifest.json`: a Vura manifest v1 with one catch-all serverless route
@@ -922,8 +928,9 @@ The CDN answers requests for files in `dist/static`; every other request
 (pages, `POST /__what_action`, `POST /__what_revalidate`) reaches the Function.
 Options are `projectRoot` (default `process.cwd()`), `outDir` (default `dist`,
 must be inside the project), `entry`, `staticFiles` and `memory` (`1gb` by
-default, written to the manifest; a Worker has Cloudflare's fixed memory limit,
-so it applies only where Vura runs the Function in a container). Paths with
+default). `memory` is written to the manifest, which declares it, but Workers
+for Platforms does not read it: a Worker has Cloudflare's fixed memory limit.
+Paths with
 `..` segments, absolute sources, and targets that would leave `dist/static` are
 refused before anything is written, and so is a Function that does not bundle
 or is over 10 MiB gzipped, the Workers for Platforms script limit. Missing
@@ -939,6 +946,13 @@ runs many: a new isolate starts empty, and a purge reaches only the isolate
 that ran it (the others refresh when their copy goes stale). Pass a shared
 what-isr store for one cache across isolates.
 
+A cached page's loader gets `request.__env` and `request.__ctx`, as an
+uncached one does; neither is part of the cache key. A regeneration with no
+visitor request behind it (the scheduler, a webhook created with
+`regenerate: true`, or a refresh of the path's default entry) renders from a
+request the engine makes, which has no `request.__env`. Read `process.env`
+there: on Vura it holds the same variables.
+
 The poll scheduler (`createScheduler`) does not run inside a Worker, which only
 runs while it serves a request. Scheduled revalidation is a call to the
 webhook, from Vura's scheduler or any cron:
@@ -951,12 +965,23 @@ content-type: application/json
 { "paths": ["/"], "tags": ["posts"] }
 ```
 
-The app mounts the webhook only when it has a secret
-(`createRevalidateWebhook(cache, { secret: process.env.WHAT_REVALIDATE_SECRET })`,
-as the create-what full-stack `server.js` does). Without one the path answers
-404, and a call with a missing or wrong `x-what-revalidate-secret` header
-answers 401, so the endpoint is never open to the public. Set
-`WHAT_REVALIDATE_SECRET` in the project's environment on Vura.
+Mount the webhook only when the app has a secret, as the create-what
+full-stack `server.js` does:
+
+```js
+const secret = process.env.WHAT_REVALIDATE_SECRET;
+const handle = createRequestHandler({
+  routes,
+  cache,
+  ...(secret ? { revalidateWebhook: createRevalidateWebhook(cache, { secret }) } : {}),
+});
+```
+
+Mounted that way, `POST /__what_revalidate` answers 404 while the secret is
+unset, and 401 to a call with a missing or wrong `x-what-revalidate-secret`
+header. A webhook created with an empty or missing secret is still mounted
+and refuses every call with 401. Either way the endpoint is never open to the
+public. Set `WHAT_REVALIDATE_SECRET` in the project's environment on Vura.
 
 ### Cloudflare Workers
 

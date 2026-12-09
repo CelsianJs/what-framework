@@ -18,6 +18,30 @@ describe('Cloudflare adapter', () => {
     assert.match(await res.text(), /<main data-hk="0">edge<\/main>/);
   });
 
+  it('a cached page\'s loader sees request.__env and request.__ctx, behind a proxy that reports https too', async () => {
+    const seen = [];
+    const envRoutes = [{
+      path: '/env',
+      component: ({ loaderData }) => h('p', {}, loaderData.text),
+      loader: ({ request }) => {
+        seen.push({ url: request.url, env: request.__env, ctx: request.__ctx });
+        return { text: 'ok' };
+      },
+      page: { mode: 'static', revalidate: 60 },
+    }];
+    const worker = createCloudflareHandler({ routes: envRoutes, cache: createCacheEngine({ store: createMemoryStore() }) });
+    const env = { GREETING: 'hi' };
+    const ctx = { waitUntil() {} };
+    // An http URL with x-forwarded-proto: https: the handler rebuilds the
+    // request at https for the cache, and the fields must survive that too.
+    const res = await worker.fetch(new Request('http://x.test/env', { headers: { 'x-forwarded-proto': 'https' } }), env, ctx);
+    assert.equal(res.status, 200);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].url, 'https://x.test/env');
+    assert.equal(seen[0].env, env);
+    assert.equal(seen[0].ctx, ctx);
+  });
+
   it('hands ctx.waitUntil, bound to ctx, to a stale page\'s background regeneration', async () => {
     let t = 0;
     let renders = 0;

@@ -130,10 +130,21 @@ export function canonicalMatch(routeMatch) {
     url.pathname = normalizePath(url.pathname);
     const headers = new Headers(request.headers);
     if (headers.has('cookie')) headers.set('cookie', canonicalCookie(headers.get('cookie')));
-    out.request = new Request(url, { method: 'GET', headers, signal: request.signal });
+    const canonical = /** @type {Request & Record<string, unknown>} */ (new Request(url, { method: 'GET', headers, signal: request.signal }));
+    // A Workers adapter's fields (request.__env: its bindings; request.__ctx:
+    // its ExecutionContext) reach the render as they reach an uncached page's.
+    // They are not part of the key, and need not be: an isolate's bindings
+    // are the same for every visitor, and a render never stores either.
+    for (const field of ADAPTER_FIELDS) {
+      const value = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (request))[field];
+      if (value !== undefined) canonical[field] = value;
+    }
+    out.request = canonical;
   }
   return out;
 }
+
+const ADAPTER_FIELDS = ['__env', '__ctx'];
 
 /**
  * The one place that decides which vary declaration a routeMatch is using. The

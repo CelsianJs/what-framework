@@ -10,9 +10,15 @@
 //     ctx.waitUntil to the cache engine, the refresh died there ("This promise
 //     was created by a request that has since ended") and the page never
 //     refreshed, and a later visit was answered 500.
-//   - dependencies resolve to their Workers build (`workerd` export
-//     condition), `cloudflare:` modules stay external, and a CommonJS
-//     dependency's require() of a Node builtin works in an ESM Worker.
+//   - dependencies resolve the way buildVuraOutput documents: the first key
+//     of a package's exports that matches `workerd`, `worker`, `node` or
+//     `module` (esbuild goes by the package's order, not the list's), and
+//     `cloudflare:` modules stay external.
+//   - a CommonJS dependency's require() of a Node builtin works in an ESM
+//     Worker, with a literal name (made an import) and a computed one (the
+//     createRequire banner).
+//   - an ISR page's loader sees request.__env and request.__ctx, as an
+//     uncached page's does.
 //   - POST /__what_revalidate works inside the Worker with the secret, is
 //     refused without it, and is not mounted when the app has no secret.
 
@@ -45,7 +51,10 @@ import { h } from 'what-core';
 import { action, createVuraHandler } from 'what-server';
 import { createCacheEngine, createMemoryStore, createRevalidateWebhook } from 'what-isr';
 import { runtime } from 'fake-runtime';
+import { runtime as nodeFirst } from 'fake-node-first';
+import { flavor } from 'fake-module';
 import shortHash from 'fake-cjs';
+import joinComputed from 'fake-computed';
 
 let renders = 0;
 const Home = ({ loaderData }) => h('main', { id: 'home' }, loaderData.text);
@@ -68,6 +77,20 @@ const routes = [
       renders += 1;
       return { text: 'render ' + renders };
     },
+  },
+  {
+    path: '/isr-env',
+    component: ({ loaderData }) => h('p', { id: 'isr-env' }, loaderData.text),
+    page: { mode: 'static', revalidate: 60 },
+    loader: ({ request }) => ({
+      text: [request.__env && request.__env.GREETING, typeof (request.__ctx && request.__ctx.waitUntil)].join(' '),
+    }),
+  },
+  {
+    path: '/deps',
+    component: ({ loaderData }) => h('p', { id: 'deps' }, loaderData.text),
+    page: { mode: 'server' },
+    loader: () => ({ text: [nodeFirst, flavor, joinComputed('a', 'b')].join(' ') }),
   },
 ];
 
@@ -101,6 +124,31 @@ async function makeProject() {
   }));
   await writeFile(join(modules, 'fake-runtime', 'workerd.js'), "import { WorkerEntrypoint } from 'cloudflare:workers';\nexport const runtime = typeof WorkerEntrypoint === 'function' ? 'workerd-build' : 'broken';\n");
   await writeFile(join(modules, 'fake-runtime', 'node.js'), "export const runtime = 'node-build';\n");
+  // The same builds listed the other way round: esbuild takes the package's
+  // first matching key, so this one resolves to its Node build.
+  await mkdir(join(modules, 'fake-node-first'));
+  await writeFile(join(modules, 'fake-node-first', 'package.json'), JSON.stringify({
+    name: 'fake-node-first',
+    type: 'module',
+    exports: { '.': { node: './node.js', workerd: './workerd.js', default: './node.js' } },
+  }));
+  await writeFile(join(modules, 'fake-node-first', 'workerd.js'), "export const runtime = 'node-first:workerd-build';\n");
+  await writeFile(join(modules, 'fake-node-first', 'node.js'), "export const runtime = 'node-first:node-build';\n");
+  // A bundler (`module`) entry before its `import` one: the bundle keeps
+  // esbuild's own `module` condition, as before buildVuraOutput set any.
+  await mkdir(join(modules, 'fake-module'));
+  await writeFile(join(modules, 'fake-module', 'package.json'), JSON.stringify({
+    name: 'fake-module',
+    type: 'module',
+    exports: { '.': { module: './module.js', import: './import.js' } },
+  }));
+  await writeFile(join(modules, 'fake-module', 'module.js'), "export const flavor = 'module-entry';\n");
+  await writeFile(join(modules, 'fake-module', 'import.js'), "export const flavor = 'import-entry';\n");
+  // A CommonJS dependency that requires a builtin by a computed name, which
+  // no bundler can turn into an import.
+  await mkdir(join(modules, 'fake-computed'));
+  await writeFile(join(modules, 'fake-computed', 'package.json'), JSON.stringify({ name: 'fake-computed', main: 'index.js' }));
+  await writeFile(join(modules, 'fake-computed', 'index.js'), "const name = ['pa', 'th'].join('');\nmodule.exports = (a, b) => require(name).join(a, b);\n");
   // A CommonJS dependency that requires a Node builtin, bare.
   await mkdir(join(modules, 'fake-cjs'));
   await writeFile(join(modules, 'fake-cjs', 'package.json'), JSON.stringify({ name: 'fake-cjs', main: 'index.js' }));
@@ -147,8 +195,22 @@ describe('buildVuraOutput: the Function runs as a Cloudflare Worker (workerd)', 
     const bundle = await readFile(join(root, 'dist', 'functions', '_', 'index.js'), 'utf8');
     // assert.ok, not assert.match: a failure should not print the bundle.
     assert.ok(/from ["']cloudflare:workers["']/.test(bundle), 'cloudflare:workers is imported, not bundled');
-    assert.ok(!bundle.includes('node-build'), 'the Node build of the dependency is not bundled');
-    assert.ok(!/createRequire\(import\.meta\.url\)/.test(bundle), 'no require() shim that leans on import.meta.url');
+    assert.ok(!bundle.includes("'node-build'") && !bundle.includes('"node-build"'), 'fake-runtime lists workerd first: its Node build is not bundled');
+  });
+
+  it('resolves exports by the package\'s key order, keeps `module`, and runs a computed require()', async () => {
+    const res = await get('/deps');
+    const html = await res.text();
+    assert.equal(res.status, 200, `${html}\n${worker.logs()}`);
+    assert.equal(textOf(html, 'deps'), 'node-first:node-build module-entry a/b');
+  });
+
+  it('gives an ISR page\'s loader request.__env and request.__ctx', async () => {
+    const res = await get('/isr-env');
+    const html = await res.text();
+    assert.equal(res.status, 200, `${html}\n${worker.logs()}`);
+    assert.equal(res.headers.get('x-what-cache'), 'MISS');
+    assert.equal(textOf(html, 'isr-env'), 'from-env function');
   });
 
   it('regenerates a stale ISR page after the response is sent (ctx.waitUntil)', async () => {

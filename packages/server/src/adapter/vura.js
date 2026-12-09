@@ -33,10 +33,18 @@ function firstValue(header) {
 }
 
 /**
- * The URL the visitor actually requested. The Function sees an internal URL
- * (http://<internal-host>/path); the Vura edge sets x-forwarded-host to the
- * public hostname and x-forwarded-proto to https. Rebuilding the URL from them
- * means absolute URLs, Secure cookies and origin checks see the public origin.
+ * The URL the visitor actually requested. On Workers for Platforms the Worker
+ * gets the visitor's own https URL, and the edge sets x-forwarded-host to its
+ * hostname. Behind a proxy that hands over an internal URL
+ * (http://<internal-host>/path), x-forwarded-host and x-forwarded-proto name
+ * the public one. Rebuilding the URL from them means absolute URLs, Secure
+ * cookies and origin checks see the public origin.
+ *
+ * A request that reached the Worker over https stays https. The WfP edge does
+ * not set x-forwarded-proto, so a value there came from the client. The
+ * request handler reads that header again (requestScheme: the ISR cache key,
+ * the action origin check), so the rebuilt request carries
+ * `x-forwarded-proto: https` too, not only an https URL.
  *
  * Trust note: this believes x-forwarded-host because on Vura the edge sets it.
  * Do not put this handler behind a proxy that forwards a client-supplied
@@ -46,26 +54,31 @@ function firstValue(header) {
  * @returns {Request}
  */
 function toPublicRequest(request) {
+  const internal = new URL(request.url);
+  const overHttps = internal.protocol === 'https:';
+  const forwardedProto = request.headers.get('x-forwarded-proto');
   const host = firstValue(request.headers.get('x-forwarded-host'));
   // Anything but a host (userinfo, a path, whitespace: request-url.js) means
-  // the edge did not set it, so the request keeps its own URL.
-  if (!isHost(host)) return request;
-  let proto = (firstValue(request.headers.get('x-forwarded-proto')) || 'https').toLowerCase();
-  if (proto !== 'https' && proto !== 'http') return request;
+  // the edge did not set it, so the request keeps its own host.
+  const publicHost = isHost(host) ? host : null;
 
-  const internal = new URL(request.url);
-  // A request that reached the Worker over https stays https. On Workers for
-  // Platforms the edge hands over the visitor's own URL and does not set
-  // x-forwarded-proto, so a value there came from the client and could only
-  // downgrade the origin the app sees.
-  if (internal.protocol === 'https:') proto = 'https';
-  const publicUrl = `${proto}://${host}${internal.pathname}${internal.search}`;
-  if (publicUrl === request.url) return request;
+  let proto = 'https';
+  if (!overHttps) {
+    if (!publicHost) return request;
+    proto = (firstValue(forwardedProto) || 'https').toLowerCase();
+    if (proto !== 'https' && proto !== 'http') return request;
+  }
+  const publicUrl = publicHost ? `${proto}://${publicHost}${internal.pathname}${internal.search}` : request.url;
+  const protoAgrees = forwardedProto === null || forwardedProto === proto;
+  if (publicUrl === request.url && protoAgrees) return request;
+
+  const headers = new Headers(request.headers);
+  if (!protoAgrees) headers.set('x-forwarded-proto', proto);
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD' && request.body !== null;
   /** @type {RequestInit & { duplex?: 'half' }} */
   const init = {
     method: request.method,
-    headers: request.headers,
+    headers,
     redirect: request.redirect,
     signal: request.signal,
   };
@@ -163,10 +176,11 @@ function assertManifestShape(manifest) {
 
 /**
  * A CommonJS dependency's `require('node:crypto')` (or `require('crypto')`)
- * becomes an ESM import of the builtin, which nodejs_compat provides. An ESM
- * bundle has no `require` on Workers, so esbuild's fallback would throw
- * "Dynamic require of ... is not supported" at the first call. A bare builtin
- * import gets its `node:` prefix, the form every Workers compatibility date
+ * becomes an ESM import of the builtin, which nodejs_compat provides, so it
+ * no longer goes through `require` at run time. A require() of a name the
+ * bundler cannot see (`require(name)`) still does: the bundle's banner gives
+ * it node:module's createRequire (see buildVuraOutput). A bare builtin import
+ * gets its `node:` prefix, the form every Workers compatibility date
  * resolves.
  *
  * @param {readonly string[]} builtinModules
@@ -231,10 +245,16 @@ async function loadEsbuild(projectRoot) {
  * Vura uploads functions/_/index.js as one Cloudflare Worker into its Workers
  * for Platforms namespace, with nodejs_compat on and no node_modules, so the
  * bundle inlines every dependency:
- *   - dependencies resolve their `workerd` and `worker` export conditions
- *     first, then `node` (what-server's own entry among them);
+ *   - a package's exports resolve to the first key, in the package's own
+ *     order, that matches `workerd`, `worker`, `node`, `module`, `import` or
+ *     `default`. A package that lists `workerd` before `node` gets its
+ *     Workers build; one that lists `node` first gets its Node build, which
+ *     runs on nodejs_compat. What's own packages resolve as they did
+ *     before;
  *   - Node builtins stay external for nodejs_compat to provide, always as
- *     `node:` imports, and a CommonJS `require()` of one becomes an import;
+ *     `node:` imports. A CommonJS `require()` of one by name becomes an
+ *     import, and a computed `require(name)` uses node:module's createRequire
+ *     (a one-line banner; workerd gives `import.meta.url`);
  *   - `cloudflare:*` modules (cloudflare:workers, cloudflare:sockets) stay
  *     external for the Workers runtime;
  *   - a bundle over 10 MiB gzipped, the Workers for Platforms script limit,
@@ -260,9 +280,9 @@ async function loadEsbuild(projectRoot) {
  *                  maps a source to another URL path. Missing sources are
  *                  skipped and listed in the result's `skipped`.
  *   - memory       Function memory: '1gb' (default), '4gb', '6gb', '8gb', '12gb'.
- *                  Written to the manifest. A Worker on Workers for Platforms
- *                  has Cloudflare's fixed memory limit; this sizes the
- *                  Function only where Vura runs it in a container instead.
+ *                  Written to the manifest, which declares it. Workers for
+ *                  Platforms does not read it: a Worker has Cloudflare's
+ *                  fixed memory limit.
  *
  * The Function's mode is the build's: its bundle reads \`process.env.NODE_ENV\`
  * as "production", whatever its runtime sets, unless the build itself runs
@@ -334,14 +354,19 @@ export async function buildVuraOutput({
     format: 'esm',
     // `node` keeps the Node export condition (what-server's entry, and any
     // dependency without a Workers build) and Node's builtins external.
-    // `workerd`/`worker` come first in packages that ship a Workers build.
+    // esbuild takes the first key in a package's own exports order that
+    // matches any active condition, so the list's order does not rank them.
+    // `module` is esbuild's default, which setting `conditions` would drop.
     platform: 'node',
-    conditions: ['workerd', 'worker'],
+    conditions: ['workerd', 'worker', 'module'],
     mainFields: ['module', 'main'],
     // Workers run a current V8. es2024 lowers nothing node22 did not.
     target: 'es2024',
     external: ['cloudflare:*'],
     plugins: [workerBuiltins(builtinModules)],
+    // A require() of a computed name (`require(name)`), which the plugin
+    // cannot turn into an import, needs a real `require` in an ESM bundle.
+    banner: { js: "import { createRequire as __whatCreateRequire } from 'node:module'; const require = __whatCreateRequire(import.meta.url);" },
     logLevel: 'warning',
     define: { 'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV === 'development' ? 'development' : 'production') },
   });

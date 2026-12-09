@@ -24,6 +24,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateManifest, deriveRequiredFeatures, SCHEMA_VERSION } from '@celsian/vura-contract';
 import { h } from 'what-core';
+import { createCacheEngine, createMemoryStore } from 'what-isr';
 import { action } from '../src/actions.js';
 import { createVuraHandler, buildVuraOutput } from '../src/adapter/vura.js';
 
@@ -189,6 +190,48 @@ describe('createVuraHandler', () => {
       headers: { 'x-forwarded-host': 'demo.vura.app', 'x-forwarded-proto': 'http' },
     }), {});
     assert.equal(seen.url, 'https://demo.vura.app/p?q=1');
+    assert.equal(seen.headers.get('x-forwarded-proto'), 'https', 'and so does the header the request handler reads again');
+  });
+
+  it('a client\'s x-forwarded-proto on an https request changes nothing downstream: loader, ISR key, actions', async () => {
+    // The request handler reads x-forwarded-proto again (requestScheme) for
+    // the cache key and the action origin check, so the header itself has to
+    // say https, not only the URL.
+    const seen = [];
+    let renders = 0;
+    const isrRoutes = [{
+      path: '/p',
+      component: ({ loaderData }) => h('p', {}, loaderData.text),
+      loader: ({ request }) => { seen.push(request.url); return { text: `render ${++renders}` }; },
+      page: { mode: 'static', revalidate: 60 },
+    }];
+    const fn = createVuraHandler({ routes: isrRoutes, cache: createCacheEngine({ store: createMemoryStore() }) });
+    const at = (headers) => fn.fetch(new Request('https://demo.vura.app/p', { headers: { 'x-forwarded-host': 'demo.vura.app', ...headers } }), {});
+
+    const spoofed = await at({ 'x-forwarded-proto': 'http' });
+    assert.equal(spoofed.headers.get('x-what-cache'), 'MISS');
+    assert.deepEqual(seen, ['https://demo.vura.app/p'], 'the loader sees the https origin');
+    const plain = await at({});
+    assert.equal(plain.headers.get('x-what-cache'), 'HIT', 'one entry for the https origin, not a second one under http');
+    assert.match(await plain.text(), /render 1/);
+
+    const page = await at({ 'x-forwarded-proto': 'http' });
+    const token = getCookie(page, 'what-csrf');
+    const res = await fn.fetch(new Request('https://demo.vura.app/__what_action', {
+      method: 'POST',
+      headers: {
+        'x-forwarded-host': 'demo.vura.app',
+        'x-forwarded-proto': 'http',
+        origin: 'https://demo.vura.app',
+        'content-type': 'application/json',
+        'x-what-action': 'vura-echo',
+        'x-csrf-token': token,
+        cookie: `what-csrf=${encodeURIComponent(token)}`,
+      },
+      body: JSON.stringify({ args: [{ n: 2 }] }),
+    }), {});
+    assert.equal(res.status, 200, 'the https page\'s own origin passes the action origin check');
+    assert.deepEqual(await res.json(), { echoed: { n: 2 } });
   });
 
   it('passes the request itself through when its URL is already the public one', async () => {

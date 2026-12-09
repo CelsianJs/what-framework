@@ -272,7 +272,24 @@ function sharedRenderRequest(request, signal, varied) {
   };
   const init = { headers: keyedHeaders(request.headers, varied), signal };
   const Shared = sharedRenderRequestClass();
-  return { request: new Shared(request, init, request.headers, read), unvaried };
+  return { request: withAdapterFields(new Shared(request, init, request.headers, read), request), unvaried };
+}
+
+// A Workers adapter's fields: request.__env (its bindings) and request.__ctx
+// (its ExecutionContext), which a loader reads on any page. A request rebuilt
+// from `from` keeps them. They are not request input: an isolate's bindings
+// are the same for every visitor, so a shared render may see them.
+/**
+ * @param {Request} to
+ * @param {Request} from
+ * @returns {Request}
+ */
+function withAdapterFields(to, from) {
+  const source = /** @type {Request & { __env?: unknown, __ctx?: unknown }} */ (from);
+  const target = /** @type {Request & { __env?: unknown, __ctx?: unknown }} */ (to);
+  if (source.__env !== undefined) target.__env = source.__env;
+  if (source.__ctx !== undefined) target.__ctx = source.__ctx;
+  return to;
 }
 
 /**
@@ -546,7 +563,7 @@ export function createRequestHandler(options = {}) {
       if (scheme !== url.protocol.slice(0, -1)) {
         const at = new URL(request.url);
         at.protocol = scheme;
-        routeMatch.request = new Request(at, { method: request.method, headers: request.headers, signal: request.signal });
+        routeMatch.request = withAdapterFields(new Request(at, { method: request.method, headers: request.headers, signal: request.signal }), request);
       }
       const result = await cache.handle(routeMatch, (match, cacheCtx) => renderRoute(/** @type {import('../../index.js').RouteMatchContext} */ (match), cacheCtx));
       const status = result.status || 200;
