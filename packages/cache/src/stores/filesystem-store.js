@@ -1,30 +1,65 @@
 // Filesystem cache store — survives restarts and is shareable by multiple
 // worker processes on one box. Entries are sharded JSON files; writes are atomic
 // (write to .tmp then rename). Tag/path reverse indexes are sidecar JSON lists.
+//
+// Entries are scoped to the deployment (deployment.js): VURA_DEPLOYMENT_ID,
+// else WHAT_BUILD_ID, else the `deployment` option. Each deployment has its
+// own directory under `deployments/`, so a new deploy starts with an empty
+// cache. A store with no deployment keeps its entries in `dir` itself, as
+// v0.16 and earlier did.
+//
+// An entry older than `maxTtl` seconds (counted from when its render started)
+// is a miss, and a deployment directory nothing has written to for `maxTtl`
+// is removed, so an old deployment's entries leave the disk on their own.
+// A purge deletes the entries of every deployment, so a rolled-back
+// deployment never serves a page a newer one purged. It returns the keys it
+// deleted in this deployment.
 
 import { mkdir, writeFile, readFile, rename, rm, readdir, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { hashKey, redactVary } from '../key.js';
 import { reviveEntry } from './store-interface.js';
+import { DEFAULT_MAX_TTL_SECONDS, currentDeployment, deploymentOf, durableGuard } from './deployment.js';
 
 function safeName(s) {
   return createHash('sha256').update(String(s)).digest('hex');
 }
 
-export function createFilesystemStore({ dir }) {
-  const entriesDir = join(dir, 'entries');
-  const tagsDir = join(dir, 'tags');
-  const pathsDir = join(dir, 'paths');
+// How often a store marks its deployment directory as in use.
+const MARK_EVERY_MS = 60 * 60 * 1000;
 
-  const entryFile = (key) => join(entriesDir, hashKey(key) + '.json');
-  const indexDir = (base, name) => join(base, safeName(name));
-  const indexFile = (base, name, key) => join(indexDir(base, name), safeName(key) + '.json');
+/**
+ * @param {object} options
+ * @param {string} options.dir
+ * @param {string | (() => string)} [options.deployment] scopes the entries; default VURA_DEPLOYMENT_ID, else WHAT_BUILD_ID
+ * @param {number} [options.maxTtl] the longest an entry lives, in seconds (default a week)
+ * @param {{ warn?: Function }} [options.logger]
+ */
+export function createFilesystemStore({
+  dir,
+  deployment = currentDeployment,
+  maxTtl = DEFAULT_MAX_TTL_SECONDS,
+  logger = console,
+} = /** @type {any} */ ({})) {
+  if (!Number.isFinite(maxTtl) || maxTtl < 1) {
+    throw new TypeError('[what-isr] createFilesystemStore: maxTtl must be at least 1 second');
+  }
+  const deploymentId = deploymentOf(deployment);
+  const mayKeep = durableGuard('createFilesystemStore', deploymentId, logger);
+  const deploymentsDir = join(dir, 'deployments');
+  // The directory a deployment's entries and indexes live in.
+  const rootOf = (id) => (id ? join(deploymentsDir, safeName(id)) : dir);
+  const own = () => rootOf(deploymentId());
+
+  const entryFile = (root, key) => join(root, 'entries', hashKey(key) + '.json');
+  const indexDir = (root, kind, name) => join(root, kind, safeName(name));
+  const indexFile = (root, kind, name, key) => join(indexDir(root, kind, name), safeName(key) + '.json');
   // v0.11.7 and earlier wrote one JSON array per tag/path instead of a
   // directory. Left unread, an in-place upgrade would silently orphan every
   // pre-upgrade entry: revalidatePath would return [] while the webhook still
   // reported success, and the entries would keep being served from disk.
-  const legacyIndexFile = (base, name) => join(base, safeName(name) + '.json');
+  const legacyIndexFile = (root, kind, name) => join(root, kind, safeName(name) + '.json');
 
   async function atomicWrite(file, contents) {
     await mkdir(dirname(file), { recursive: true });
@@ -48,28 +83,28 @@ export function createFilesystemStore({ dir }) {
   // shared JSON list: a read-modify-write of one list loses entries whenever two
   // workers index different variants of the same path concurrently, orphaning an
   // entry that revalidatePath would then never find.
-  async function addToIndex(base, name, key) {
-    await atomicWrite(indexFile(base, name, key), JSON.stringify(key));
+  async function addToIndex(root, kind, name, key) {
+    await atomicWrite(indexFile(root, kind, name, key), JSON.stringify(key));
   }
 
-  async function removeFromIndex(base, name, key) {
-    await rm(indexFile(base, name, key), { force: true });
-    const legacy = await readLegacyIndex(base, name);
+  async function removeFromIndex(root, kind, name, key) {
+    await rm(indexFile(root, kind, name, key), { force: true });
+    const legacy = await readLegacyIndex(root, kind, name);
     if (!legacy) return;
     const next = legacy.filter((k) => k !== key);
     if (next.length === legacy.length) return;
-    if (next.length) await atomicWrite(legacyIndexFile(base, name), JSON.stringify(next));
-    else await rm(legacyIndexFile(base, name), { force: true });
+    if (next.length) await atomicWrite(legacyIndexFile(root, kind, name), JSON.stringify(next));
+    else await rm(legacyIndexFile(root, kind, name), { force: true });
   }
 
-  async function readLegacyIndex(base, name) {
-    const list = await readJson(legacyIndexFile(base, name));
+  async function readLegacyIndex(root, kind, name) {
+    const list = await readJson(legacyIndexFile(root, kind, name));
     return Array.isArray(list) ? list.filter((k) => typeof k === 'string') : null;
   }
 
-  async function readIndex(base, name) {
-    const keys = new Set(await readLegacyIndex(base, name) || []);
-    const dirPath = indexDir(base, name);
+  async function readIndex(root, kind, name) {
+    const keys = new Set(await readLegacyIndex(root, kind, name) || []);
+    const dirPath = indexDir(root, kind, name);
     let files;
     try { files = await readdir(dirPath); } catch { return [...keys]; }
     for (const f of files) {
@@ -80,26 +115,68 @@ export function createFilesystemStore({ dir }) {
     return [...keys];
   }
 
-  async function deleteByIndex(base, name) {
-    const keys = await readIndex(base, name);
-    for (const k of keys) await removeKey(k);
-    await rm(indexDir(base, name), { recursive: true, force: true });
-    await rm(legacyIndexFile(base, name), { force: true });
+  async function deleteByIndex(root, kind, name) {
+    const keys = await readIndex(root, kind, name);
+    for (const k of keys) await removeKey(root, k);
+    await rm(indexDir(root, kind, name), { recursive: true, force: true });
+    await rm(legacyIndexFile(root, kind, name), { force: true });
     return keys;
   }
 
-  async function removeKey(key) {
-    const record = await readJson(entryFile(key));
+  // Every deployment's directory: `dir` (no deployment, and v0.16's
+  // entries), then each one under deployments/.
+  async function roots() {
+    let names = [];
+    try { names = await readdir(deploymentsDir); } catch { /* none yet */ }
+    return [dir, ...names.map((name) => join(deploymentsDir, name))];
+  }
+
+  async function purge(kind, name) {
+    const mine = own();
+    let deleted = [];
+    for (const root of await roots()) {
+      const keys = await deleteByIndex(root, kind, name);
+      if (root === mine) deleted = keys;
+    }
+    return deleted;
+  }
+
+  async function removeKey(root, key) {
+    const record = await readJson(entryFile(root, key));
     if (!record) return false;
-    await rm(entryFile(key), { force: true });
+    await rm(entryFile(root, key), { force: true });
     const entry = record.entry || {};
-    for (const t of entry.tags || []) await removeFromIndex(tagsDir, t, key);
-    if (entry.path) await removeFromIndex(pathsDir, entry.path, key);
+    for (const t of entry.tags || []) await removeFromIndex(root, 'tags', t, key);
+    if (entry.path) await removeFromIndex(root, 'paths', entry.path, key);
     return true;
   }
 
-  async function walkKeys() {
+  // Marks this deployment's directory as in use, and removes every other
+  // deployment's that nothing has marked (or written to) for maxTtl: each of
+  // its entries is past maxTtl, so no read would serve it.
+  let markedAt = -Infinity;
+  async function markInUse() {
+    if (!deploymentId() || Date.now() - markedAt < MARK_EVERY_MS) return;
+    markedAt = Date.now();
+    const mine = own();
+    await atomicWrite(join(mine, 'in-use'), String(markedAt));
+    let names;
+    try { names = await readdir(deploymentsDir); } catch { return; }
+    for (const name of names) {
+      const root = join(deploymentsDir, name);
+      if (root === mine) continue;
+      let lastUsed;
+      try { lastUsed = (await stat(join(root, 'in-use'))).mtimeMs; } catch {
+        // Not marked yet: a store that just made it is about to.
+        try { lastUsed = (await stat(root)).mtimeMs; } catch { continue; }
+      }
+      if (markedAt - lastUsed > maxTtl * 1000) await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  async function walkKeys(root) {
     const out = [];
+    const entriesDir = join(root, 'entries');
     let shards;
     try { shards = await readdir(entriesDir); } catch { return out; }
     for (const a of shards) {
@@ -130,36 +207,47 @@ export function createFilesystemStore({ dir }) {
   // so the internal helpers (which read keys back out of index files) can pass
   // them around without tracking whether they have been redacted already.
   return {
-    async get(key) {
-      const rec = await readJson(entryFile(redactVary(key)));
-      return rec && rec.entry ? reviveEntry(rec.entry) : null;
+    async get(key, at = Date.now()) {
+      const rec = await readJson(entryFile(own(), redactVary(key)));
+      if (!rec || !rec.entry) return null;
+      const entry = reviveEntry(rec.entry);
+      // Past maxTtl, counted from when its render started.
+      const renderedAt = Number(entry.renderedAt);
+      if (Number.isFinite(renderedAt) && at - renderedAt > maxTtl * 1000) return null;
+      return entry;
     },
     async set(key, entry) {
+      if (!mayKeep(entry)) return;
+      await markInUse();
+      const root = own();
       const rk = redactVary(key);
       // de-index any previous version's tags/path first
-      const prev = await readJson(entryFile(rk));
+      const prev = await readJson(entryFile(root, rk));
       if (prev && prev.entry) {
-        for (const t of prev.entry.tags || []) await removeFromIndex(tagsDir, t, rk);
-        if (prev.entry.path) await removeFromIndex(pathsDir, prev.entry.path, rk);
+        for (const t of prev.entry.tags || []) await removeFromIndex(root, 'tags', t, rk);
+        if (prev.entry.path) await removeFromIndex(root, 'paths', prev.entry.path, rk);
       }
-      await atomicWrite(entryFile(rk), JSON.stringify({ key: rk, entry }));
-      for (const t of entry.tags || []) await addToIndex(tagsDir, t, rk);
-      if (entry.path) await addToIndex(pathsDir, entry.path, rk);
+      await atomicWrite(entryFile(root, rk), JSON.stringify({ key: rk, entry }));
+      for (const t of entry.tags || []) await addToIndex(root, 'tags', t, rk);
+      if (entry.path) await addToIndex(root, 'paths', entry.path, rk);
     },
     async delete(key) {
-      return removeKey(redactVary(key));
+      return removeKey(own(), redactVary(key));
     },
     async deleteByTag(tag) {
-      return deleteByIndex(tagsDir, tag);
+      return purge('tags', tag);
     },
     async deleteByPath(path) {
-      return deleteByIndex(pathsDir, path);
+      return purge('paths', path);
     },
+    // Every deployment's entries.
     async clear() {
       await rm(dir, { recursive: true, force: true });
+      markedAt = -Infinity;
     },
+    // This deployment's keys.
     async keys() {
-      return walkKeys();
+      return walkKeys(own());
     },
   };
 }

@@ -67,21 +67,40 @@ export interface CacheEntry {
   expiresAt: number;
 }
 
+/**
+ * The engine passes its clock's time (`at`, epoch ms) to the calls that need
+ * one; a store may ignore it.
+ */
 export interface CacheStore {
-  get(key: string): Promise<CacheEntry | undefined>;
-  set(key: string, entry: CacheEntry): Promise<void>;
+  get(key: string, at?: number): Promise<CacheEntry | undefined>;
+  set(key: string, entry: CacheEntry, at?: number): Promise<void>;
   delete(key: string): Promise<boolean>;
-  /** Both delete-by helpers return the keys they removed. */
-  deleteByTag(tag: string): Promise<string[]>;
+  /** Both delete-by helpers return the keys they removed. `at` is the purge's time. */
+  deleteByTag(tag: string, at?: number): Promise<string[]>;
   /** Not optional: revalidatePath() calls this unconditionally, so a store without it throws on the first purge. */
-  deleteByPath(path: string): Promise<string[]>;
-  clear(): Promise<void>;
+  deleteByPath(path: string, at?: number): Promise<string[]>;
+  clear(at?: number): Promise<void>;
   keys(): Promise<string[]>;
+  /** False for a store whose purges return no keys (KV): `regenerate` then regenerates a path for the origins the engine knows or the store lists, and a tag not at all. */
+  returnsPurgedKeys?: boolean;
+}
+
+/** Options the persistent stores share: their entries outlive a deploy, so each is scoped to one. */
+interface DeploymentScopedStoreOptions {
+  /** Scopes the entries. Default VURA_DEPLOYMENT_ID, else WHAT_BUILD_ID. With none, a page with no `revalidate` is not cached. */
+  deployment?: string | (() => string);
+  /** The longest an entry lives, in seconds, from when its render started. Default a week. */
+  maxTtl?: number;
+  logger?: { warn?: (...args: unknown[]) => void; error?: (...args: unknown[]) => void };
 }
 
 export function createMemoryStore(options?: { max?: number }): CacheStore;
-export function createFilesystemStore(options: { dir: string; shards?: number }): CacheStore;
-export function createRedisStore(options: { client: unknown; prefix?: string }): CacheStore;
+export function createFilesystemStore(options: { dir: string; shards?: number } & DeploymentScopedStoreOptions): CacheStore;
+export function createRedisStore(options: {
+  client: unknown;
+  /** Start of every key name. Default 'what'. */
+  namespace?: string;
+} & DeploymentScopedStoreOptions): CacheStore;
 /**
  * A Cloudflare Workers KV store, shared by every isolate. Pass the namespace
  * binding, or a function that returns it, e.g.
@@ -94,10 +113,12 @@ export function createKvStore(options: {
   namespace: unknown | (() => unknown);
   /** Start of every key name. Default 'what'. */
   prefix?: string;
-  /** Scopes the keys. Default VURA_DEPLOYMENT_ID, else the build id buildVuraOutput defines. */
+  /** Scopes the entries (not the purge marks). Default VURA_DEPLOYMENT_ID, else the build id buildVuraOutput defines. */
   deployment?: string | (() => string);
-  /** The longest an entry lives, in seconds. Default a week; at least 60. */
+  /** The longest an entry lives, in seconds, from when its render started. Default a week; at least 60. */
   maxTtl?: number;
+  /** How long a purge waits to write its mark again after KV answers 429. Default 1000. */
+  retryDelayMs?: number;
   logger?: { warn?: (...args: unknown[]) => void; error?: (...args: unknown[]) => void };
 }): CacheStore;
 

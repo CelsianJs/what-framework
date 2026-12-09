@@ -187,7 +187,7 @@ describe('revalidate: 0 means always revalidate, not cache forever', () => {
 describe('no store persists a raw vary value', () => {
   const SENTINEL = 'SUPER_SECRET_SESSION_JWT_DO_NOT_PERSIST';
   const key = cacheKey({ path: '/dash', vary: ['cookie:session'], headers: { cookie: `session=${SENTINEL}` } });
-  const entry = { html: '<h1>hi</h1>', tags: ['t1'], path: '/dash', renderedAt: 0, maxAge: 60, swrWindow: 60, expiresAt: 1 };
+  const entry = { html: '<h1>hi</h1>', tags: ['t1'], path: '/dash', renderedAt: Date.now(), maxAge: 60, swrWindow: 60, expiresAt: Date.now() + 60_000 };
 
   it('the unredacted key does contain the sentinel (guards the test itself)', () => {
     assert.ok(key.includes(SENTINEL));

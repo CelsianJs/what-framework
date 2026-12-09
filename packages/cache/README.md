@@ -22,6 +22,9 @@ Routes with `page: { mode: 'static' }` or `'hybrid'` go through the cache;
 past `revalidate` but within `swr` is served at once as `STALE` while one
 background regeneration refreshes it; a cold or expired entry renders
 (`MISS`). Concurrent requests for the same key share one regeneration.
+A page with `revalidate: 0` and no `swr` renders on every request, and its
+render is never written to the store, since no request could be served it
+(unless `onMiss: 'stale-if-error'` keeps it to serve when a render fails).
 
 ## What is stored, and what a render's response changes
 
@@ -93,7 +96,9 @@ read:
   rendered from a GET request at `createCacheEngine({ origin })` (default
   `http://localhost`). A request whose origin has no entry of its own is served
   it. No visitor's request makes it, so no sender's Host reaches anyone through
-  it.
+  it. After a purge (`regenerate: true`) with no `origin` set, the default
+  entry is purged but not rendered again, so no visitor is served a page
+  rendered for `http://localhost`.
 
 So a scheduler warms a page before its first visit. Set `origin` to the public
 origin when the page builds absolute URLs from `request.url`. The render is
@@ -114,27 +119,53 @@ The full-stack starter sets it from `PUBLIC_ORIGIN`.
 ## Stores
 
 `createMemoryStore({ max })`, `createFilesystemStore({ dir })`,
-`createRedisStore({ client, prefix })` and `createKvStore({ namespace, prefix })`
+`createRedisStore({ client, namespace })` and `createKvStore({ namespace, prefix })`
 share one async interface (`get`, `set`, `delete`, `deleteByTag`,
-`deleteByPath`, `clear`, `keys`).
+`deleteByPath`, `clear`, `keys`). `namespace` starts every Redis key name
+(default `what`).
+
+### Across deploys
+
+The filesystem, Redis and KV stores outlive a deploy, so each keeps its
+entries per deployment: `VURA_DEPLOYMENT_ID`, else `WHAT_BUILD_ID`, else the
+store's `deployment` option.
+
+- A new deploy starts with an empty cache, so it never serves HTML that
+  points at the last build's hashed assets. A rolled-back deployment reads its
+  own entries again.
+- A purge reaches every deployment's entries, so a rollback never serves a
+  page a newer deployment purged.
+- An entry lives at most `maxTtl` seconds (default a week), counted from when
+  its render started, so an old deployment's entries leave on their own. The
+  filesystem store removes a deployment's directory once nothing has used it
+  for `maxTtl`.
+- `buildVuraOutput` defines `WHAT_BUILD_ID` in the bundle, and Vura sets
+  `VURA_DEPLOYMENT_ID`. On Node, set `WHAT_BUILD_ID` to a value that changes
+  every deploy (the git commit), or pass `deployment`.
+- With no deployment id, a store cannot tell this deploy's pages from the last
+  one's. It still caches a page with a `revalidate`, which ends on its own,
+  but not a page with none, and it logs that once.
+
+```js
+const store = createRedisStore({ client, namespace: 'shop', deployment: process.env.GIT_SHA });
+```
+
+### KV
 
 `createKvStore` keeps the cache in a Cloudflare Workers KV namespace, so every
 isolate of a Worker shares it. Pass the binding, or a function that returns it
 (`namespace: () => env.WHAT_ISR_KV`, with `env` from `cloudflare:workers`).
 
-- Keys are scoped to the deployment: `VURA_DEPLOYMENT_ID`, else the build id
-  `buildVuraOutput` defines, or the `deployment` option. A new deploy starts
-  empty, and a promoted or rolled-back deployment reads only its own entries.
-- An entry expires after its stale window, and any entry after `maxTtl`
-  seconds (default a week), so an old deployment's entries leave on their own.
 - A purge (`deleteByTag`, `deleteByPath`, `clear`) writes one key: the time of
-  the purge. A read drops an entry rendered at or before it. A purge never
-  lists the namespace, and it returns no keys, so `regenerate: true` renders
-  only a path's default entry; the next request renders the rest.
+  the purge, on the engine's clock. A read drops an entry whose render started
+  at or before it. A purge never lists the namespace, and it returns no keys
+  (see Invalidation for what `regenerate: true` does then).
+- KV takes one write a second to a key. When it refuses a purge's write with
+  429, the store writes it once more after `retryDelayMs` (default 1000).
 - KV failing never fails a request. A failed read renders the page, a failed
   write is logged, and with no binding the store logs once and caches nothing.
 - A key, tag or path longer than KV's 512-byte name limit, or an entry over
-  its 25 MiB value limit, is not cached.
+  its 25 MiB value limit, is not cached, and the store logs it.
 - KV is eventually consistent: a write or purge reaches every location within
   about a minute.
 
@@ -163,6 +194,15 @@ With `regenerate`, what was purged is rendered again from `routeResolver`'s
 route, else from the route the engine last rendered for it; a path the engine
 never rendered (a fresh process, no resolver) is only purged, with a warning,
 and its next request renders it.
+
+- A store that returns no purged keys (KV) regenerates a path for the origins
+  the engine has served it at, else those the store lists. `revalidateTag`
+  with `regenerate` on such a store purges only, and logs that: KV keeps no
+  tag index, so nothing says which pages carried the tag.
+- With no `origin` set, a path's default entry is purged but not rendered
+  again, with a warning (see Regenerations with no request).
+- A render that started before a purge of its tag or path is not stored. Its
+  request still gets it, and the next request renders the page again.
 `createRevalidateWebhook(engine, { secret })` exposes them over HTTP, and
 `createScheduler()` regenerates registered routes on an interval.
 

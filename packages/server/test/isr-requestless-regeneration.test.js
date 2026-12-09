@@ -186,11 +186,21 @@ describe('the origins a regeneration with no request renders', () => {
 
     // A route only a scheduler rendered (a match with no request) is
     // remembered too.
-    const scheduled = app({ logger });
+    const scheduled = app({ logger, origin: 'https://blog.example' });
     await scheduled.cache.regenerate(homeRoute(scheduled.routes));
     scheduled.seen.length = 0;
     await scheduled.cache.revalidatePath('/', { regenerate: true });
-    assert.deepEqual(scheduled.seen, ['GET http://localhost/']);
+    assert.deepEqual(scheduled.seen, ['GET https://blog.example/']);
+    assert.deepEqual(errors, []);
+
+    // With no `origin`, the default entry would render for http://localhost
+    // and be served to every visitor: it is purged, not rendered again.
+    const local = app({ logger });
+    await local.cache.regenerate(homeRoute(local.routes));
+    local.seen.length = 0;
+    assert.equal((await local.cache.revalidatePath('/', { regenerate: true })).length, 1);
+    assert.deepEqual(local.seen, []);
+    assert.match(warnings.join('\n'), /purged \/'s default entry without rendering it again/);
     assert.deepEqual(errors, []);
 
     const cold = app({ logger });

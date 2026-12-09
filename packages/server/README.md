@@ -995,6 +995,7 @@ from another cron.
 Each job needs a name (letters, digits, `_` and `-`, in segments joined by
 `.`), a five-field cron schedule (numbers, `*`, ranges, steps and lists, no
 month or day names) and up to 100 paths and tags of at most 1024 characters.
+An app has at most 50 jobs.
 `buildVuraOutput` checks them by Vura's rules, so a bad job fails the build,
 not the deploy. When the
 project has no `WHAT_REVALIDATE_SECRET`, Vura creates a random one for the

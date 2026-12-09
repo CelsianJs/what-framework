@@ -165,6 +165,8 @@ const VURA_ISR_KV_BINDING = 'WHAT_ISR_KV';
 const JOB_NAME = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
 /** The longest path or tag Vura's job parser takes. */
 const MAX_JOB_ENTRY_LENGTH = 1024;
+/** The most jobs Vura's manifest parser takes from one app. */
+const MAX_JOBS = 50;
 /** @type {Array<[string, number, number]>} */
 const CRON_FIELDS = [['minute', 0, 59], ['hour', 0, 23], ['day-of-month', 1, 31], ['month', 1, 12], ['day-of-week', 0, 6]];
 
@@ -204,6 +206,7 @@ function cronProblem(schedule) {
 function revalidateJobs(revalidate) {
   if (revalidate === undefined) return [];
   if (!Array.isArray(revalidate)) throw fail('revalidate must be an array');
+  if (revalidate.length > MAX_JOBS) throw fail(`revalidate lists ${revalidate.length} jobs; Vura runs at most ${MAX_JOBS} per app`);
   const seen = new Set();
   return revalidate.map((job, index) => {
     const label = `revalidate[${index}]`;

@@ -7,23 +7,26 @@
 //   import { env } from 'cloudflare:workers';
 //   createKvStore({ namespace: () => env.WHAT_ISR_KV });
 //
-// Keys are scoped to the deployment: Vura's VURA_DEPLOYMENT_ID, else the build
-// id buildVuraOutput bakes in. A new deploy starts with an empty cache, and a
-// promoted or rolled-back deployment reads its own entries, never another
-// build's HTML. Every entry expires after at most `maxTtl` seconds, so an old
+// Entries are scoped to the deployment (deployment.js): Vura's
+// VURA_DEPLOYMENT_ID, else the build id buildVuraOutput bakes in. A new
+// deploy starts with an empty cache, and a promoted or rolled-back deployment
+// reads its own entries, never another build's HTML. Every entry expires
+// after at most `maxTtl` seconds from when its render started, so an old
 // deployment's entries leave the namespace on their own.
 //
 // A purge writes one key: when the tag, path or whole cache was purged. A read
-// drops an entry rendered at or before that time. KV has no sets, and listing
-// keys is slow and eventually consistent, so a purge never lists. KV itself is
-// eventually consistent: another location can serve a purged page for up to
-// about a minute.
+// drops an entry whose render started at or before that time. Purge marks are
+// shared by every deployment, so a rolled-back deployment never serves a page
+// a newer one purged. KV has no sets, and listing keys is slow and eventually
+// consistent, so a purge never lists. KV itself is eventually consistent:
+// another location can serve a purged page for up to about a minute.
 //
 // KV failing never fails a request. A read that fails is a miss, a write that
 // fails is logged, and with no binding the store logs once and caches nothing.
 
 import { redactVary } from '../key.js';
 import { reviveEntry } from './store-interface.js';
+import { DEFAULT_MAX_TTL_SECONDS, currentDeployment, deploymentOf, durableGuard, remainingTtl } from './deployment.js';
 
 /** KV refuses an expirationTtl under 60 seconds. */
 const MIN_TTL_SECONDS = 60;
@@ -31,35 +34,30 @@ const MIN_TTL_SECONDS = 60;
 const MAX_KEY_BYTES = 512;
 /** KV refuses a value over 25 MiB. */
 const MAX_VALUE_BYTES = 25 * 1024 * 1024;
-/** The longest an entry lives: a week, then the next request renders it again. */
-const DEFAULT_MAX_TTL_SECONDS = 7 * 24 * 60 * 60;
+/**
+ * A purge mark outlives maxTtl by this much: an entry whose render started
+ * before the purge expires within maxTtl of that start, or 60 seconds after
+ * it is written (KV's shortest expiry), whichever is later.
+ */
+const MARK_MARGIN_SECONDS = 60 * 60;
+/** The most names the store logs as too long, once each. */
+const MAX_LOGGED_NAMES = 100;
 const encoder = new TextEncoder();
 
-/**
- * The deployment the cache belongs to: Vura's VURA_DEPLOYMENT_ID, else the
- * WHAT_BUILD_ID buildVuraOutput defines in the bundle, else none.
- */
-function currentDeployment() {
-  const env = typeof process !== 'undefined' && process.env ? process.env : {};
-  return env.VURA_DEPLOYMENT_ID || builtId();
-}
-
-// buildVuraOutput defines `process.env.WHAT_BUILD_ID` as a string in the
-// bundle, so this reads no `process` at run time there.
-function builtId() {
-  try {
-    return process.env.WHAT_BUILD_ID || '';
-  } catch {
-    return '';
-  }
+// KV allows one write a second to a key, and answers a second one with 429.
+function isTooManyWrites(error) {
+  if (!error) return false;
+  if (error.status === 429) return true;
+  return /\b429\b|too many requests/i.test(String(error.message ?? error));
 }
 
 /**
  * @param {object} options
  * @param {any} options.namespace KV namespace binding, or a function returning it
  * @param {string} [options.prefix] start of every key name
- * @param {string | (() => string)} [options.deployment] scopes the keys; default VURA_DEPLOYMENT_ID, else the build id
+ * @param {string | (() => string)} [options.deployment] scopes the entries; default VURA_DEPLOYMENT_ID, else the build id
  * @param {number} [options.maxTtl] the longest an entry lives, in seconds (default a week)
+ * @param {number} [options.retryDelayMs] how long a purge waits to write its mark again after KV answers 429 (default 1000)
  * @param {{ warn?: Function, error?: Function }} [options.logger]
  */
 export function createKvStore({
@@ -67,6 +65,7 @@ export function createKvStore({
   prefix = 'what',
   deployment = currentDeployment,
   maxTtl = DEFAULT_MAX_TTL_SECONDS,
+  retryDelayMs = 1000,
   logger = console,
 } = /** @type {any} */ ({})) {
   if (!namespace) {
@@ -88,38 +87,48 @@ export function createKvStore({
     return null;
   }
 
-  /** @type {string | null} */
-  let scope = null;
-  function base() {
-    if (scope === null) {
-      const id = typeof deployment === 'function' ? deployment() : deployment;
-      scope = id ? `${prefix}:${encodeURIComponent(String(id))}` : prefix;
-    }
-    return scope;
-  }
+  const deploymentId = deploymentOf(deployment);
+  const mayKeep = durableGuard('createKvStore', deploymentId, logger);
+  const scope = () => (deploymentId() ? `${prefix}:${encodeURIComponent(deploymentId())}` : prefix);
 
   // Every part of a KV name is URI-encoded: a cache key holds a NUL separator,
   // and a `:` in a tag or path must not run into the key after it.
   const enc = encodeURIComponent;
-  const entryName = (rk) => `${base()}:cache:${enc(rk)}`;
-  const purgedTag = (tag) => `${base()}:purged:tag:${enc(tag)}`;
-  const purgedPath = (path) => `${base()}:purged:path:${enc(path)}`;
-  const purgedAll = () => `${base()}:purged:all`;
+  const entryName = (rk) => `${scope()}:cache:${enc(rk)}`;
+  // Marks are not scoped to the deployment: a mark is a time, and hides the
+  // older entries of every deployment.
+  const purgedTag = (tag) => `${prefix}:purged:tag:${enc(tag)}`;
+  const purgedPath = (path) => `${prefix}:purged:path:${enc(path)}`;
+  const purgedAll = () => `${prefix}:purged:all`;
   const fits = (name) => encoder.encode(name).byteLength <= MAX_KEY_BYTES;
 
-  // KV reclaims an entry once it is past its swr window, and any entry after
-  // maxTtl. A purge mark lives maxTtl too, so it outlasts every entry it hides.
-  function entryTtl(entry, now) {
-    const expiresAt = entry.expiresAt;
-    if (!Number.isFinite(expiresAt)) return maxTtl;
-    const swr = Number(entry.swrWindow) || 0;
-    return Math.min(maxTtl, Math.max(MIN_TTL_SECONDS, Math.ceil((expiresAt - now) / 1000) + swr));
+  const logged = new Set();
+  function skipTooLong(entry, name) {
+    if (logged.has(name) || logged.size >= MAX_LOGGED_NAMES) return;
+    logged.add(name);
+    logger.warn?.(`[what-isr] not caching ${entry.path || 'a page'}: a KV key it needs, starting ${JSON.stringify(name.slice(0, 60))}, is over KV's ${MAX_KEY_BYTES}-byte key limit.`);
   }
 
-  async function purge(name) {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // A purge's mark is the purge's time. When KV refuses it with 429 (another
+  // write to the same mark within the second), it is written once more a
+  // second later, as the later time: a later mark is always safe, and an
+  // earlier one could undo the purge that wrote in between.
+  async function purge(name, at) {
     const ns = kv();
+    // No entry names a mark too long for KV: set() caches none.
     if (!ns || !fits(name)) return;
-    await ns.put(name, String(Date.now()), { expirationTtl: maxTtl });
+    const time = Number.isFinite(at) ? Number(at) : Date.now();
+    const options = { expirationTtl: maxTtl + MARK_MARGIN_SECONDS };
+    const started = Date.now();
+    try {
+      await ns.put(name, String(time), options);
+    } catch (e) {
+      if (!isTooManyWrites(e)) throw e;
+      await sleep(retryDelayMs);
+      await ns.put(name, String(time + Math.max(0, Date.now() - started)), options);
+    }
   }
 
   // The time the entry's tags, path or the whole cache were last purged.
@@ -148,6 +157,8 @@ export function createKvStore({
   // a raw vary segment would expose session cookies to anyone who lists the
   // namespace.
   return {
+    // A purge returns no keys: KV keeps no index of them (deleteByTag).
+    returnsPurgedKeys: false,
     async get(key) {
       const ns = kv();
       const name = entryName(redactVary(key));
@@ -155,25 +166,28 @@ export function createKvStore({
       const value = await ns.get(name);
       if (!value) return null;
       const entry = reviveEntry(JSON.parse(value));
-      // An entry rendered at or before its last purge is gone.
+      // An entry whose render started at or before its last purge is gone.
       if (Number(entry.renderedAt) <= await purgedAt(ns, entry)) return null;
       return entry;
     },
-    async set(key, entry) {
+    async set(key, entry, at = Date.now()) {
       const ns = kv();
+      if (!ns || !mayKeep(entry)) return;
       const name = entryName(redactVary(key));
-      if (!ns) return;
       // A key KV cannot name, or a tag or path no purge could reach, is not
       // cached: the page still renders, uncached.
-      const marks = [...(entry.tags || []).map(purgedTag), ...(entry.path ? [purgedPath(entry.path)] : [])];
-      if (!fits(name) || !marks.every(fits)) return;
+      const tooLong = [name, ...(entry.tags || []).map(purgedTag), ...(entry.path ? [purgedPath(entry.path)] : [])].find((n) => !fits(n));
+      if (tooLong !== undefined) {
+        skipTooLong(entry, tooLong);
+        return;
+      }
       const value = JSON.stringify(entry);
       const bytes = encoder.encode(value).byteLength;
       if (bytes > MAX_VALUE_BYTES) {
         logger.warn?.(`[what-isr] not caching ${entry.path || 'a page'}: its entry is ${(bytes / 1024 / 1024).toFixed(1)} MiB, over KV's 25 MiB value limit.`);
         return;
       }
-      await ns.put(name, value, { expirationTtl: entryTtl(entry, Date.now()) });
+      await ns.put(name, value, { expirationTtl: remainingTtl(entry, at, maxTtl, MIN_TTL_SECONDS) });
     },
     async delete(key) {
       const ns = kv();
@@ -184,22 +198,24 @@ export function createKvStore({
       return existed;
     },
     // A purge cannot know which keys it hid without listing them, so it
-    // returns none: the next request for each page renders it.
-    async deleteByTag(tag) {
-      await purge(purgedTag(tag));
+    // returns none: the next request for each page renders it. `at` is the
+    // purge's time on the engine's clock.
+    async deleteByTag(tag, at) {
+      await purge(purgedTag(tag), at);
       return [];
     },
-    async deleteByPath(path) {
-      await purge(purgedPath(path));
+    async deleteByPath(path, at) {
+      await purge(purgedPath(path), at);
       return [];
     },
-    async clear() {
-      await purge(purgedAll());
+    async clear(at) {
+      await purge(purgedAll(), at);
     },
+    // This deployment's keys.
     async keys() {
       const ns = kv();
       if (!ns) return [];
-      const cachePrefix = `${base()}:cache:`;
+      const cachePrefix = `${scope()}:cache:`;
       return (await listKeys(ns, cachePrefix)).map((name) => decodeURIComponent(name.slice(cachePrefix.length)));
     },
   };

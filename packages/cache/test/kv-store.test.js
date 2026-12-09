@@ -44,8 +44,8 @@ function quietLogger() {
   return { warnings, warn: (...args) => warnings.push(args.join(' ')), error: (...args) => warnings.push(args.join(' ')) };
 }
 
-/** A store with no deployment scope, so names are predictable. */
-const store = (ns, options = {}) => createKvStore({ namespace: ns, deployment: '', ...options });
+/** A store in deployment d1, so names are predictable. */
+const store = (ns, options = {}) => createKvStore({ namespace: ns, deployment: 'd1', ...options });
 
 describe('kv store', () => {
   it('is exported from what-isr', () => {
@@ -63,14 +63,14 @@ describe('kv store', () => {
     const kv = fakeKv();
     const s = store(kv);
     await s.set('k', entry({ expiresAt: Infinity }));
-    assert.match(kv.data.get('what:cache:k'), /"expiresAt":null/);
+    assert.match(kv.data.get('what:d1:cache:k'), /"expiresAt":null/);
     assert.equal((await s.get('k')).expiresAt, Infinity);
   });
 
   it('with no binding, logs once and serves uncached; it reads the binding lazily', async () => {
     let ns = null;
     const logger = quietLogger();
-    const s = createKvStore({ namespace: () => ns, deployment: '', logger });
+    const s = createKvStore({ namespace: () => ns, deployment: 'd1', logger });
     assert.equal(await s.get('k'), null);
     await s.set('k', entry());
     assert.deepEqual(await s.deleteByTag('t'), []);
@@ -150,18 +150,19 @@ describe('kv store', () => {
     await s.set('year', entry({ expiresAt: now + 365 * 86_400_000, swrWindow: 0 }));
     await s.deleteByTag('t');
     const ttl = (name) => kv.puts.find((put) => put.name === name).options.expirationTtl;
-    assert.equal(ttl('what:cache:short'), 60);
-    assert.ok(ttl('what:cache:long') >= 359 && ttl('what:cache:long') <= 361);
-    assert.equal(ttl('what:cache:durable'), WEEK);
-    assert.equal(ttl('what:cache:year'), WEEK);
-    // A purge mark lives as long as any entry it hides.
-    assert.equal(ttl('what:purged:tag:t'), WEEK);
+    assert.equal(ttl('what:d1:cache:short'), 60);
+    assert.ok(ttl('what:d1:cache:long') >= 359 && ttl('what:d1:cache:long') <= 361);
+    // maxTtl counts from when the render started, a second before the write.
+    assert.ok(WEEK - 2 <= ttl('what:d1:cache:durable') && ttl('what:d1:cache:durable') <= WEEK - 1);
+    assert.ok(WEEK - 2 <= ttl('what:d1:cache:year') && ttl('what:d1:cache:year') <= WEEK - 1);
+    // A purge mark outlives every entry it hides.
+    assert.equal(ttl('what:purged:tag:t'), WEEK + 3600);
   });
 
   it('takes a shorter maxTtl', async () => {
     const kv = fakeKv();
-    await store(kv, { maxTtl: 3600 }).set('k', entry());
-    assert.equal(kv.puts[0].options.expirationTtl, 3600);
+    await store(kv, { maxTtl: 3600 }).set('k', entry({ renderedAt: Date.now() }));
+    assert.ok([3599, 3600].includes(kv.puts[0].options.expirationTtl));
   });
 
   it('scopes keys to VURA_DEPLOYMENT_ID, so each deployment reads only its own entries', async () => {

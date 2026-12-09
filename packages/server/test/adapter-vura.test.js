@@ -414,6 +414,12 @@ describe('buildVuraOutput platform requests: KV store and scheduled revalidation
     assert.deepEqual(JSON.parse(await readFile(join(root, 'dist', 'manifest.json'), 'utf8')), out.manifest);
   });
 
+  it('takes 50 jobs, the most Vura runs for one app', async () => {
+    const revalidate = Array.from({ length: 50 }, (_, i) => ({ name: `job-${i}`, schedule: '0 * * * *', paths: ['/'] }));
+    const out = await buildVuraOutput({ projectRoot: root, entry: 'function.js', revalidate });
+    assert.equal(out.manifest.jobs.length, 50);
+  });
+
   // Vura reads `jobs` with its own parser (vura-platform app-jobs.ts,
   // parseJob). Pin the exact shape it reads: these keys, these types, and no
   // empty list where a field has nothing.
@@ -463,6 +469,7 @@ describe('buildVuraOutput platform requests: KV store and scheduled revalidation
     ['a path longer than Vura takes', { revalidate: [{ name: 'a', schedule: '0 * * * *', paths: [`/${'x'.repeat(1024)}`] }] }, /at most 1024 characters/],
     ['a path without a slash', { revalidate: [{ name: 'a', schedule: '0 * * * *', paths: ['blog'] }] }, /paths must start with/],
     ['nothing to revalidate', { revalidate: [{ name: 'a', schedule: '0 * * * *' }] }, /at least one path or tag/],
+    ['more jobs than Vura runs', { revalidate: Array.from({ length: 51 }, (_, i) => ({ name: `job-${i}`, schedule: '0 * * * *', paths: ['/'] })) }, /revalidate lists 51 jobs; Vura runs at most 50 per app/],
   ]) {
     it(`refuses ${label}`, async () => {
       await assert.rejects(buildVuraOutput({ projectRoot: root, entry: 'function.js', ...options }), message);

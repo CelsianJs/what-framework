@@ -323,6 +323,7 @@ describe('ISR engine', () => {
       store,
       render: async () => ({ html: '<p>x</p>', head: '', state: null, tags: [] }),
       logger: { warn() {}, error: (...a) => errors.push(a) },
+      origin: 'https://site.test',
     });
     const routeResolver = () => ({ path: '/p', query: {}, config: { vary: ['cookie:session'] } });
     const deleted = await engine.revalidatePath('/p', { regenerate: true, routeResolver });
@@ -356,6 +357,7 @@ describe('ISR engine: purges, and regeneration after one', () => {
       store,
       render: async (rm) => { rendered.push(rm.path); return { html: `<p>${rm.path} #${rendered.length}</p>`, tags: ['posts'] }; },
       logger: { warn() {}, error() {} },
+      origin: 'https://site.test',
     });
     return { engine, store, rendered };
   }

@@ -6,26 +6,50 @@ All notable changes to What Framework will be documented in this file.
 
 ### Added
 
-- `createKvStore({ namespace, prefix, deployment, maxTtl })` in what-isr: an
-  ISR store in a Cloudflare Workers KV namespace, so every isolate of a Worker
-  shares one cache. Keys are scoped to the deployment (`VURA_DEPLOYMENT_ID`,
-  else the build id), entries live at most `maxTtl` (a week), a purge writes
-  one timestamp key instead of listing the namespace, and KV failing never
-  fails a request.
+- `createKvStore({ namespace, prefix, deployment, maxTtl, retryDelayMs })` in
+  what-isr: an ISR store in a Cloudflare Workers KV namespace, so every isolate
+  of a Worker shares one cache. Entries are scoped to the deployment
+  (`VURA_DEPLOYMENT_ID`, else the build id) and live at most `maxTtl` (a week)
+  from when their render started. A purge writes one timestamp key instead of
+  listing the namespace. Every deployment reads it, so a rollback still hides
+  what a newer deployment purged, and a write KV refuses with 429 is retried
+  once. KV failing never fails a request.
+- `createRedisStore` and `createFilesystemStore` take `deployment` and
+  `maxTtl`. Their entries are scoped to the deployment (`VURA_DEPLOYMENT_ID`,
+  else `WHAT_BUILD_ID`, which a Node app can set to its git commit), so a new
+  deploy starts with an empty cache. A purge reaches every deployment's
+  entries, and an entry lives at most `maxTtl` (a week). The filesystem store
+  removes a deployment's directory once nothing has used it for `maxTtl`.
+- A persistent store with no deployment id does not cache a page with no
+  `revalidate`, and logs why once: it cannot tell this deploy's pages from the
+  last one's.
 - `buildVuraOutput` options `isrStore: 'kv'`, which asks Vura for a
   per-project, per-environment KV namespace bound as `WHAT_ISR_KV`, and
   `revalidate: [{ name, schedule, paths, tags }]`, which writes manifest
-  `jobs` for Vura's scheduler to call `POST /__what_revalidate` with the
-  project's secret. Both need a Vura release that supports them. The bundle
-  defines `process.env.WHAT_BUILD_ID`, and the result returns it as `buildId`.
+  `jobs` (at most 50) for Vura's scheduler to call `POST /__what_revalidate`
+  with the project's secret. Both need a Vura release that supports them. The
+  bundle defines `process.env.WHAT_BUILD_ID`, and the result returns it as
+  `buildId`.
 
 ### Fixed
 
 - The Redis and filesystem ISR stores read a page with no `revalidate` back
   as durable. JSON stores `expiresAt: Infinity` as `null`, so such a page was
   never fresh: every request rendered it again and rewrote the entry.
+- An ISR entry is stamped with the time its render started. A render that a
+  purge overlapped is no longer stored as fresh after the purge: KV compares
+  that time with its purge marks, and the engine does not store a render one
+  of its own purges overlapped.
+- `revalidatePath(path, { regenerate: true })` no longer renders a page for
+  `http://localhost` when no `origin` is set. It purges the path's default
+  entry, logs why, and on KV regenerates the origins visitors were served.
+  `revalidateTag` with `regenerate` on KV purges only, and logs that.
+- A page with `revalidate: 0` and no `swr` is no longer written to the store
+  on every request: no request could be served it.
 - A cache store that fails to read or write no longer fails the request. The
   engine logs it and renders the page uncached.
+- The what-isr README and types named `createRedisStore`'s key option
+  `prefix`. It is `namespace`.
 
 ## [0.16.1] - 2026-12-09
 

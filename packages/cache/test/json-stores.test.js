@@ -59,9 +59,9 @@ after(async () => { await rm(dir, { recursive: true, force: true }); });
 
 describe('JSON stores keep a page with no revalidate durable', () => {
   const cases = [
-    ['kv', () => { const ns = fakeKv(); return { store: createKvStore({ namespace: ns, deployment: '' }), writes: ns.writes }; }],
-    ['redis', () => { const client = fakeRedis(); return { store: createRedisStore({ client }), writes: client.writes }; }],
-    ['filesystem', () => ({ store: createFilesystemStore({ dir: join(dir, 'fs') }), writes: null })],
+    ['kv', () => { const ns = fakeKv(); return { store: createKvStore({ namespace: ns, deployment: 'd1' }), writes: ns.writes }; }],
+    ['redis', () => { const client = fakeRedis(); return { store: createRedisStore({ client, deployment: 'd1' }), writes: client.writes }; }],
+    ['filesystem', () => ({ store: createFilesystemStore({ dir: join(dir, 'fs'), deployment: 'd1' }), writes: null })],
   ];
   for (const [name, make] of cases) {
     it(`${name}: the second request is a HIT, rendered and written once`, async () => {

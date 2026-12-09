@@ -87,6 +87,8 @@ const MAX_ORIGINS = 16;
 // many paths, each with at most this many origins.
 const MAX_KNOWN_TARGETS = 1024;
 const MAX_KNOWN_ORIGINS = 4 * MAX_ORIGINS;
+// The most purges the engine remembers (purgedSince).
+const MAX_PURGES = 1024;
 
 // `routeMatch` with the GET request a regeneration with no request renders
 // it from: its path and query at `origin`, the path below the base path the
@@ -163,6 +165,18 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
     return results.length ? results[0].entry : null;
   }
 
+  // A purge's regeneration (`what`, for the log): regenerateAt, except for
+  // the default entry when no `origin` is set. Rendered at http://localhost,
+  // it would be served to every visitor whose origin has no entry, with
+  // localhost in its links, so it is only purged.
+  async function regenerateWhere(routeMatch, origins, what) {
+    const at = publicOrigin ? [...origins] : [...origins].filter((origin) => origin !== '');
+    if (at.length < [...origins].length) {
+      logger.warn?.(`[what-isr] ${what} purged ${normalizePath(routeMatch.path)}'s default entry without rendering it again: with no \`origin\` set it would render for http://localhost. Set \`origin\` (or \`origins\`) to the site's public origin; the next request renders it.`);
+    }
+    if (at.length) await regenerateAt(routeMatch, at);
+  }
+
   // What the engine knows of each path and query (targetOf) it served or
   // stored: the origins with an entry ('' the default entry), each with when
   // a request last read it (0: stored, not read since), and the last route
@@ -236,7 +250,7 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
   // request renders the page instead of failing.
   async function read(key) {
     try {
-      return await store.get(key);
+      return await store.get(key, now());
     } catch (e) {
       logger.error?.('[what-isr] cache read failed, rendering the page:', e);
       return null;
@@ -249,22 +263,54 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
   // with the entry and the render's full header list.
   async function renderEntry(key, routeMatch, renderOverride, signal) {
     const doRender = renderOverride || render;
+    // The entry is as old as the data its render read: it is stamped with
+    // the time the render started, so a purge during the render hides it
+    // (a KV store compares that time with its purge marks), and its freshness
+    // and expiry count from then. A render this engine started after one of
+    // its purges is stamped after that purge, even within its millisecond.
+    const purgesBefore = purgeCount;
+    const startedAt = Math.max(now(), lastPurgeAt + 1);
     const out = await doRender(canonicalMatch(routeMatch), { signal });
-    const entry = makeEntry({ ...out, path: routeMatch.path }, routeMatch.config || {}, now());
+    const config = routeMatch.config || {};
+    const entry = makeEntry({ ...out, path: routeMatch.path }, config, startedAt);
+    const at = now();
     // Only public 200 renders are cached. Storing a non-200 (soft-404, error
     // page) would serve it as a HIT until expiry (bad for correctness and
     // SEO), and storing a per-user render would serve one visitor's HTML to
     // everyone. The response is still returned to the caller with its real
     // status; any previously cached good entry is left in place.
-    if (isShareable(entry)) {
+    // Nor is an entry no request could be served (`revalidate: 0` with no
+    // `swr`), unless it is kept to serve if a later render fails; nor one a
+    // purge this engine made since the render started has already made stale.
+    const servable = isServableStale(entry, at) || config.onMiss === 'stale-if-error';
+    if (isShareable(entry) && servable && !purgedSince(entry, purgesBefore)) {
       try {
-        await store.set(key, entry);
+        await store.set(key, entry, at);
         note(routeMatch, keyOrigin(key), 0);
       } catch (e) {
         logger.error?.('[what-isr] cache write failed, the page is served uncached:', e);
       }
     }
     return { entry, headers: responseHeaderList(out.headers) };
+  }
+
+  // The purges this engine made, by tag and path, each with its number in
+  // order: a render that started before one does not store its entry. Only
+  // the most recent are kept; a render outlasting MAX_PURGES purges is rare.
+  /** @type {Map<string, number>} */
+  const purges = new Map();
+  let purgeCount = 0;
+  let lastPurgeAt = -Infinity;
+  function recordPurge(name, at) {
+    purgeCount++;
+    lastPurgeAt = Math.max(lastPurgeAt, at);
+    purges.delete(name);
+    purges.set(name, purgeCount);
+    if (purges.size > MAX_PURGES) purges.delete(/** @type {string} */ (purges.keys().next().value));
+  }
+  function purgedSince(entry, before) {
+    const names = [...(entry.tags || []).map((tag) => `tag:${tag}`), ...(entry.path ? [`path:${normalizePath(entry.path)}`] : [])];
+    return names.some((name) => (purges.get(name) ?? 0) > before);
   }
 
   // Wait for a regeneration on behalf of the request whose signal is
@@ -442,7 +488,9 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
       return [];
     }
     const norm = normalizePath(local);
-    const deleted = await store.deleteByPath(norm);
+    const at = now();
+    recordPurge(`path:${norm}`, at);
+    const deleted = await store.deleteByPath(norm, at);
     forget(deleted);
     // The CDN caches the page at its URL below the base, with and without
     // its trailing slash.
@@ -455,14 +503,18 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
         logger.warn?.(`[what-isr] revalidatePath(${JSON.stringify(norm)}, { regenerate: true }): no route to render it from (pass routeResolver); its entries were purged and the next request renders it.`);
         return deleted;
       }
-      // The origins it held (the named ones on a site that names them), or
-      // the default entry. keyFor() can throw (a route declaring `vary` with
-      // no headers), so it has to run inside the try: as an argument
-      // expression the .catch() never attached and the rejection escaped
-      // revalidatePath.
+      // The origins it held: the named ones on a site that names them, else
+      // the purged entries' origins, else (a store that returns no purged
+      // keys, KV) the ones the engine knows or the store lists. keyFor() can
+      // throw (a route declaring `vary` with no headers), so it has to run
+      // inside the try: as an argument expression the .catch() never
+      // attached and the rejection escaped revalidatePath.
       try {
         if (originOf(route)) await regenerate(keyFor(route), route, undefined, { background: true });
-        else await regenerateAt(route, served ?? (deleted.length ? new Set(deleted.map(keyOrigin).slice(-MAX_ORIGINS)) : new Set([''])));
+        else {
+          const origins = served ?? (deleted.length ? new Set(deleted.map(keyOrigin).slice(-MAX_ORIGINS)) : await storedOrigins(route));
+          await regenerateWhere(route, origins, `revalidatePath(${JSON.stringify(norm)}, { regenerate: true })`);
+        }
       } catch (e) {
         logger.error?.('[what-isr] regen after revalidatePath failed:', e);
       }
@@ -475,16 +527,23 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
    * @param {{ regenerate?: boolean, routeResolver?: (key: string) => any }} [options]
    */
   async function revalidateTag(tag, { regenerate: regen = false, routeResolver } = {}) {
-    const deleted = await store.deleteByTag(tag);
+    const at = now();
+    recordPurge(`tag:${tag}`, at);
+    const deleted = await store.deleteByTag(tag, at);
     forget(deleted);
     if (cdn && cdn.purgeTags) await cdn.purgeTags([tag]);
     if (regen) {
+      // A store that keeps no tag index (KV) cannot say which pages carried
+      // the tag, so nothing is regenerated: the next request for each renders it.
+      if (store.returnsPurgedKeys === false) {
+        logger.warn?.(`[what-isr] revalidateTag(${JSON.stringify(tag)}, { regenerate: true }) purged only: this store keeps no tag index, so it cannot say which pages carried the tag. The next request for each renders it; revalidatePath regenerates a page.`);
+      }
       for (const key of deleted) {
         const route = routeFor(key, routeResolver, keyTarget(key));
         if (!route) continue;
         try {
           if (originOf(route)) await regenerate(keyFor(route), route, undefined, { background: true });
-          else await regenerateAt(route, [keyOrigin(key)]);
+          else await regenerateWhere(route, [keyOrigin(key)], `revalidateTag(${JSON.stringify(tag)}, { regenerate: true })`);
         } catch { /* best effort: a purge must not fail because a regen did */ }
       }
     }
