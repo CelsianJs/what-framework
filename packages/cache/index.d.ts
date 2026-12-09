@@ -86,9 +86,20 @@ export function createRedisStore(options: { client: unknown; prefix?: string }):
  * A Cloudflare Workers KV store, shared by every isolate. Pass the namespace
  * binding, or a function that returns it, e.g.
  * `createKvStore({ namespace: () => env.WHAT_ISR_KV })` with `env` from
- * `cloudflare:workers`. KV is eventually consistent, for about a minute.
+ * `cloudflare:workers`. Keys are scoped to the deployment, a purge writes one
+ * timestamp key, and KV failing never fails a request. KV is eventually
+ * consistent, for about a minute.
  */
-export function createKvStore(options: { namespace: unknown | (() => unknown); prefix?: string }): CacheStore;
+export function createKvStore(options: {
+  namespace: unknown | (() => unknown);
+  /** Start of every key name. Default 'what'. */
+  prefix?: string;
+  /** Scopes the keys. Default VURA_DEPLOYMENT_ID, else the build id buildVuraOutput defines. */
+  deployment?: string | (() => string);
+  /** The longest an entry lives, in seconds. Default a week; at least 60. */
+  maxTtl?: number;
+  logger?: { warn?: (...args: unknown[]) => void; error?: (...args: unknown[]) => void };
+}): CacheStore;
 
 /** Fill an entry's time fields from a render result plus the route config. */
 export function makeEntry(

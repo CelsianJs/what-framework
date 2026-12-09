@@ -215,8 +215,14 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
     const target = targetOf(routeMatch);
     const k = knownFor(target);
     if (!k.seeded) {
-      k.seeded = true;
-      for (const key of await store.keys()) {
+      let stored = [];
+      try {
+        stored = await store.keys();
+        k.seeded = true;
+      } catch (e) {
+        logger.error?.('[what-isr] listing the cache failed, regenerating the default entry:', e);
+      }
+      for (const key of stored) {
         const { path, query } = keyTarget(key);
         const origin = keyOrigin(key);
         if (`${path}?${query}` === target && !k.origins.has(origin)) k.origins.set(origin, 0);
@@ -224,6 +230,17 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
     }
     const ordered = [...k.origins].reverse().sort((a, b) => b[1] - a[1]).slice(0, MAX_ORIGINS);
     return ordered.length ? new Set(ordered.map(([origin]) => origin)) : new Set(['']);
+  }
+
+  // A store that fails to read (a network store's outage) is a miss: the
+  // request renders the page instead of failing.
+  async function read(key) {
+    try {
+      return await store.get(key);
+    } catch (e) {
+      logger.error?.('[what-isr] cache read failed, rendering the page:', e);
+      return null;
+    }
   }
 
   // Render + store. `renderOverride` lets a caller (e.g. the deploy adapter)
@@ -240,8 +257,12 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
     // everyone. The response is still returned to the caller with its real
     // status; any previously cached good entry is left in place.
     if (isShareable(entry)) {
-      await store.set(key, entry);
-      note(routeMatch, keyOrigin(key), 0);
+      try {
+        await store.set(key, entry);
+        note(routeMatch, keyOrigin(key), 0);
+      } catch (e) {
+        logger.error?.('[what-isr] cache write failed, the page is served uncached:', e);
+      }
     }
     return { entry, headers: responseHeaderList(out.headers) };
   }
@@ -341,13 +362,13 @@ export function createCacheEngine({ store, render, cdn, now = Date.now, logger =
 
     const ownKey = cacheKey({ origin, path: routeMatch.path, query: routeMatch.query, vary });
     let key = ownKey;
-    let entry = await store.get(ownKey);
+    let entry = await read(ownKey);
     // No entry of its own origin: the path's default entry, which a stale
     // one refreshes as it was made, from no visitor's request. A site that
     // names its origins has none.
     let refresh = routeMatch;
     if (!entry && served === null && key !== defaultKeyFor(routeMatch)) {
-      const shared = await store.get(defaultKeyFor(routeMatch));
+      const shared = await read(defaultKeyFor(routeMatch));
       if (shared) {
         key = defaultKeyFor(routeMatch);
         entry = shared;

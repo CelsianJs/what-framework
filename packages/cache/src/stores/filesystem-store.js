@@ -6,6 +6,7 @@ import { mkdir, writeFile, readFile, rename, rm, readdir, stat } from 'node:fs/p
 import { join, dirname } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { hashKey, redactVary } from '../key.js';
+import { reviveEntry } from './store-interface.js';
 
 function safeName(s) {
   return createHash('sha256').update(String(s)).digest('hex');
@@ -131,7 +132,7 @@ export function createFilesystemStore({ dir }) {
   return {
     async get(key) {
       const rec = await readJson(entryFile(redactVary(key)));
-      return rec ? rec.entry : null;
+      return rec && rec.entry ? reviveEntry(rec.entry) : null;
     },
     async set(key, entry) {
       const rk = redactVary(key);

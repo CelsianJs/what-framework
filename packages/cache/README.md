@@ -121,8 +121,25 @@ share one async interface (`get`, `set`, `delete`, `deleteByTag`,
 `createKvStore` keeps the cache in a Cloudflare Workers KV namespace, so every
 isolate of a Worker shares it. Pass the binding, or a function that returns it
 (`namespace: () => env.WHAT_ISR_KV`, with `env` from `cloudflare:workers`).
-Entries expire after their stale window, and a key longer than KV's 512-byte
-limit is not cached. KV is eventually consistent, for about a minute. Build entries with
+
+- Keys are scoped to the deployment: `VURA_DEPLOYMENT_ID`, else the build id
+  `buildVuraOutput` defines, or the `deployment` option. A new deploy starts
+  empty, and a promoted or rolled-back deployment reads only its own entries.
+- An entry expires after its stale window, and any entry after `maxTtl`
+  seconds (default a week), so an old deployment's entries leave on their own.
+- A purge (`deleteByTag`, `deleteByPath`, `clear`) writes one key: the time of
+  the purge. A read drops an entry rendered at or before it. A purge never
+  lists the namespace, and it returns no keys, so `regenerate: true` renders
+  only a path's default entry; the next request renders the rest.
+- KV failing never fails a request. A failed read renders the page, a failed
+  write is logged, and with no binding the store logs once and caches nothing.
+- A key, tag or path longer than KV's 512-byte name limit, or an entry over
+  its 25 MiB value limit, is not cached.
+- KV is eventually consistent: a write or purge reaches every location within
+  about a minute.
+
+The Redis and filesystem stores, like KV, keep entries as JSON and read a
+page with no `revalidate` back as durable. Build entries with
 `makeEntry(out, config, now)`, which fills the time fields and decides
 `private` and the stored `headers` from `out.headers` by the rule above.
 

@@ -6,14 +6,26 @@ All notable changes to What Framework will be documented in this file.
 
 ### Added
 
-- `createKvStore({ namespace, prefix })` in what-isr: an ISR store in a
-  Cloudflare Workers KV namespace, so every isolate of a Worker shares one
-  cache. `namespace` is the binding or a function that returns it.
+- `createKvStore({ namespace, prefix, deployment, maxTtl })` in what-isr: an
+  ISR store in a Cloudflare Workers KV namespace, so every isolate of a Worker
+  shares one cache. Keys are scoped to the deployment (`VURA_DEPLOYMENT_ID`,
+  else the build id), entries live at most `maxTtl` (a week), a purge writes
+  one timestamp key instead of listing the namespace, and KV failing never
+  fails a request.
 - `buildVuraOutput` options `isrStore: 'kv'`, which asks Vura for a
   per-project, per-environment KV namespace bound as `WHAT_ISR_KV`, and
   `revalidate: [{ name, schedule, paths, tags }]`, which writes manifest
   `jobs` for Vura's scheduler to call `POST /__what_revalidate` with the
-  project's secret.
+  project's secret. Both need a Vura release that supports them. The bundle
+  defines `process.env.WHAT_BUILD_ID`, and the result returns it as `buildId`.
+
+### Fixed
+
+- The Redis and filesystem ISR stores read a page with no `revalidate` back
+  as durable. JSON stores `expiresAt: Infinity` as `null`, so such a page was
+  never fresh: every request rendered it again and rewrote the entry.
+- A cache store that fails to read or write no longer fails the request. The
+  engine logs it and renders the page uncached.
 
 ## [0.16.1] - 2026-12-09
 

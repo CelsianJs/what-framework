@@ -961,8 +961,13 @@ const cache = createCacheEngine({ store: createKvStore({ namespace: () => env.WH
 export default createVuraHandler({ routes, cache });
 ```
 
-KV is eventually consistent: a purge reaches every location within about a
-minute. Preview and production deployments get separate namespaces.
+Preview and production get separate namespaces, and the store scopes its keys
+to the deployment (`VURA_DEPLOYMENT_ID`, else the build id), so a promoted or
+rolled-back deployment serves its own pages. Entries live at most a week. A
+purge writes one timestamp per tag or path, and KV is eventually consistent:
+it reaches every location within about a minute. If KV fails, or the binding
+is missing, pages are served uncached instead of failing. The binding needs a
+Vura release that provisions it and a team Vura has turned KV on for.
 
 A cached page's loader gets `request.__env` and `request.__ctx`, as an
 uncached one does; neither is part of the cache key. A regeneration with no
@@ -983,8 +988,15 @@ await buildVuraOutput({
 });
 ```
 
+Running these jobs needs a Vura release with manifest jobs. Until it is live
+on your Vura, the deploy works and the jobs do not run: call the webhook
+from another cron.
+
 Each job needs a name (letters, digits, `_` and `-`, in segments joined by
-`.`), a five-field cron schedule and up to 100 paths and tags. When the
+`.`), a five-field cron schedule (numbers, `*`, ranges, steps and lists, no
+month or day names) and up to 100 paths and tags of at most 1024 characters.
+`buildVuraOutput` checks them by Vura's rules, so a bad job fails the build,
+not the deploy. When the
 project has no `WHAT_REVALIDATE_SECRET`, Vura creates a random one for the
 environment before it deploys, so the webhook below is mounted. A secret you
 set yourself is never replaced. Any other cron can make the same call:

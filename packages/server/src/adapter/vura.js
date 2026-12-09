@@ -163,7 +163,38 @@ function urlSegments(to, label) {
 /** The Worker binding Vura gives the project's ISR KV namespace. */
 const VURA_ISR_KV_BINDING = 'WHAT_ISR_KV';
 const JOB_NAME = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
-const CRON_FIVE_FIELDS = /^\S+(?:\s+\S+){4}$/;
+/** The longest path or tag Vura's job parser takes. */
+const MAX_JOB_ENTRY_LENGTH = 1024;
+/** @type {Array<[string, number, number]>} */
+const CRON_FIELDS = [['minute', 0, 59], ['hour', 0, 23], ['day-of-month', 1, 31], ['month', 1, 12], ['day-of-week', 0, 6]];
+
+/**
+ * Why Vura's scheduler would refuse a cron schedule, or null. The same rules
+ * as its parser: five fields of numbers, `*`, ranges, steps and lists, each
+ * naming at least one value in its field's range.
+ */
+function cronProblem(schedule) {
+  const fields = schedule.trim().split(/\s+/);
+  if (fields.length !== 5) return `expected 5 fields, got ${fields.length}`;
+  for (let i = 0; i < 5; i++) {
+    const [name, min, max] = CRON_FIELDS[i];
+    let values = 0;
+    for (const part of fields[i].split(',')) {
+      const [range, stepText] = part.split('/');
+      const step = stepText === undefined ? 1 : Number.parseInt(stepText, 10);
+      if (!Number.isInteger(step) || step <= 0) return `the ${name} field has the step "${part}"`;
+      let [start, end] = [min, max];
+      if (range !== '*') {
+        const [from, to = from] = range.split('-').map((n) => Number.parseInt(n, 10));
+        if (Number.isNaN(from) || Number.isNaN(to)) return `the ${name} field has the value "${part}"`;
+        [start, end] = [Math.max(from, min), Math.min(to, max)];
+      }
+      if (end >= start) values++;
+    }
+    if (values === 0) return `the ${name} field names no value from ${min} to ${max}`;
+  }
+  return null;
+}
 
 /**
  * Manifest `jobs` for scheduled revalidation. Vura's scheduler calls
@@ -183,11 +214,14 @@ function revalidateJobs(revalidate) {
     }
     if (seen.has(name)) throw fail(`two revalidate jobs are named "${name}"`);
     seen.add(name);
-    if (typeof schedule !== 'string' || !CRON_FIVE_FIELDS.test(schedule.trim())) {
-      throw fail(`${label}.schedule must be a five-field cron expression`);
+    if (typeof schedule !== 'string') throw fail(`${label}.schedule must be a five-field cron expression`);
+    const problem = cronProblem(schedule);
+    if (problem) throw fail(`${label}.schedule "${schedule}" is not a cron expression Vura runs: ${problem}`);
+    const isList = (value) => Array.isArray(value)
+      && value.every((item) => typeof item === 'string' && item.length > 0 && item.length <= MAX_JOB_ENTRY_LENGTH);
+    if (!isList(paths) || !isList(tags)) {
+      throw fail(`${label}.paths and .tags must be arrays of non-empty strings of at most ${MAX_JOB_ENTRY_LENGTH} characters`);
     }
-    const isList = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string' && item.length > 0);
-    if (!isList(paths) || !isList(tags)) throw fail(`${label}.paths and .tags must be arrays of non-empty strings`);
     if (paths.some((p) => !p.startsWith('/'))) throw fail(`${label}.paths must start with "/"`);
     if (paths.length + tags.length === 0) throw fail(`${label} needs at least one path or tag`);
     if (paths.length + tags.length > 100) throw fail(`${label} lists more than 100 paths and tags`);
@@ -393,6 +427,8 @@ export async function buildVuraOutput({
 
   const esbuild = await loadEsbuild(root);
   const { builtinModules } = await import('node:module');
+  const { randomBytes } = await import('node:crypto');
+  const buildId = randomBytes(8).toString('hex');
   const { gzipSync } = await import('node:zlib');
 
   // --- Bundle the Function (in memory) ---------------------------------------
@@ -422,7 +458,12 @@ export async function buildVuraOutput({
     // cannot turn into an import, needs a real `require` in an ESM bundle.
     banner: { js: "import { createRequire as __whatCreateRequire } from 'node:module'; const require = __whatCreateRequire(import.meta.url);" },
     logLevel: 'warning',
-    define: { 'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV === 'development' ? 'development' : 'production') },
+    define: {
+      'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV === 'development' ? 'development' : 'production'),
+      // what-isr's KV store scopes its keys to this build when the platform
+      // gives no VURA_DEPLOYMENT_ID, so a new build never serves an old one's pages.
+      'process.env.WHAT_BUILD_ID': JSON.stringify(buildId),
+    },
   });
   const gzipBytes = bundle.outputFiles.reduce((sum, file) => sum + gzipSync(file.contents).byteLength, 0);
   if (gzipBytes > WORKER_MAX_GZIP_BYTES) {
@@ -481,5 +522,5 @@ export async function buildVuraOutput({
   assertManifestShape(manifest);
   await writeFile(join(outAbs, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
-  return { outDir: outAbs, staticDir: staticRoot, functionFile, manifest, copied, skipped };
+  return { outDir: outAbs, staticDir: staticRoot, functionFile, manifest, copied, skipped, buildId };
 }

@@ -4,6 +4,7 @@
 // keeps zero deps.
 
 import { redactVary } from '../key.js';
+import { reviveEntry } from './store-interface.js';
 
 /**
  * @param {object} [options]
@@ -56,7 +57,7 @@ export function createRedisStore({ client, namespace = 'what' } = {}) {
   // tag reverse indexes (whose members are redacted keys) still resolve.
   async function readEntry(rk) {
     const v = await client.get(ck(rk));
-    return v ? JSON.parse(v) : null;
+    return v ? reviveEntry(JSON.parse(v)) : null;
   }
 
   async function deindex(key, entry) {
