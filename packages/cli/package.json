@@ -1,6 +1,6 @@
 {
   "name": "what-framework-cli",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "What Framework CLI - Dev server, build, and deployment tools",
   "type": "module",
   "bin": {
@@ -31,7 +31,7 @@
   "dependencies": {
     "@babel/parser": "^7.29.7",
     "parse5": "^8.1.1",
-    "what-framework": "^0.16.0"
+    "what-framework": "^0.16.1"
   },
   "repository": {
     "type": "git",
