@@ -80,6 +80,16 @@ export function makeEntry(out, config = {}, now = Date.now()) {
   };
 }
 
+/**
+ * An entry read back from JSON. JSON has no Infinity, so a durable entry's
+ * `expiresAt` comes back as null: read that as Infinity again, or a page with
+ * no `revalidate` would never be fresh and every request would re-render it.
+ */
+export function reviveEntry(entry) {
+  if (entry && typeof entry === 'object' && entry.expiresAt == null) return { ...entry, expiresAt: Infinity };
+  return entry;
+}
+
 /** Freshness check against a clock. */
 export function isFresh(entry, now = Date.now()) {
   return entry.expiresAt === Infinity || now < entry.expiresAt;

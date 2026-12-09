@@ -15,7 +15,7 @@ describe('request handler ISR in-flight privacy', () => {
         const calls = [];
         const page = { mode: 'hybrid', revalidate: 60, swr: 0 };
         let now = 0;
-        const cache = createCacheEngine({ store, now: () => now, render: async () => ({ html: 'old public' }) });
+        const cache = createCacheEngine({ store, now: () => now, origin: 'http://local.test', render: async () => ({ html: 'old public' }) });
         if (state === 'expired') {
           await cache.regenerate({ path: '/account', query: {}, config: page });
           now = 120_000;

@@ -92,6 +92,35 @@ export interface VuraOutputOptions {
   staticFiles?: VuraStaticFile[];
   /** Function memory, written to the manifest. Default '1gb'. Workers for Platforms does not read it: a Worker has Cloudflare's fixed memory limit. */
   memory?: '1gb' | '4gb' | '6gb' | '8gb' | '12gb';
+  /**
+   * 'kv' asks Vura for a Workers KV namespace for this project and
+   * environment, bound as WHAT_ISR_KV, for what-isr's createKvStore.
+   * Default 'memory': no binding. Needs a Vura release that binds it, and
+   * a team Vura has turned KV on for; without the binding the store serves
+   * pages uncached.
+   */
+  isrStore?: 'memory' | 'kv';
+  /**
+   * Scheduled revalidation: Vura calls POST /__what_revalidate on each
+   * five-field cron schedule. Needs a Vura release that runs manifest jobs.
+   */
+  revalidate?: VuraRevalidateJob[];
+}
+
+export interface VuraRevalidateJob {
+  /** Letters, digits, "_" and "-", in segments joined by ".". */
+  name: string;
+  schedule: string;
+  paths?: string[];
+  tags?: string[];
+}
+
+export interface VuraManifestJob {
+  name: string;
+  call: 'what-revalidate';
+  schedule: string;
+  paths?: string[];
+  tags?: string[];
 }
 
 export interface VuraApiRoute {
@@ -111,6 +140,10 @@ export interface VuraManifest {
   layouts: unknown[];
   /** Always true: the edge serves files in dist/static before the catch-all Function. */
   filesystemFirst: true;
+  /** Present with isrStore: 'kv'. */
+  kvNamespaces?: Array<{ binding: 'WHAT_ISR_KV' }>;
+  /** Present with revalidate. */
+  jobs?: VuraManifestJob[];
   timestamp: string;
 }
 
@@ -122,6 +155,8 @@ export interface VuraOutputResult {
   copied: Array<{ from: string; to: string }>;
   /** staticFiles sources that did not exist. */
   skipped: string[];
+  /** Defined in the bundle as process.env.WHAT_BUILD_ID: createKvStore's key scope when Vura gives no VURA_DEPLOYMENT_ID. */
+  buildId: string;
 }
 
 /** Write a Vura deploy directory: manifest.json, static/**, and functions/_/index.js bundled as one Cloudflare Worker (nodejs_compat). Needs esbuild in the project. */

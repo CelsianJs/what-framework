@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFilesystemStore } from '../src/stores/filesystem-store.js';
 
-const entry = (over = {}) => ({ html: '<p>x</p>', head: '', state: null, tags: [], path: '/p', ...over });
+// A timed entry: a store with no deployment id keeps it (deployment.js).
+const entry = (over = {}) => ({ html: '<p>x</p>', head: '', state: null, tags: [], path: '/p', expiresAt: Date.now() + 60_000, swrWindow: 0, ...over });
 
 let dir;
 before(async () => { dir = await mkdtemp(join(tmpdir(), 'whatcache-')); });

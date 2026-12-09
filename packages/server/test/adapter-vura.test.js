@@ -383,6 +383,100 @@ describe('buildVuraOutput', () => {
   });
 });
 
+describe('buildVuraOutput platform requests: KV store and scheduled revalidation', () => {
+  let root;
+  before(async () => { root = await makeProject(); });
+  after(() => rm(root, { recursive: true, force: true }));
+
+  it('declares nothing extra by default', async () => {
+    const out = await buildVuraOutput({ projectRoot: root, entry: 'function.js' });
+    assert.equal('kvNamespaces' in out.manifest, false);
+    assert.equal('jobs' in out.manifest, false);
+  });
+
+  it('asks for the project KV binding and writes revalidate jobs the contract accepts', async () => {
+    const out = await buildVuraOutput({
+      projectRoot: root,
+      entry: 'function.js',
+      isrStore: 'kv',
+      revalidate: [
+        { name: 'home', schedule: ' */10 * * * * ', paths: ['/', '/blog'] },
+        { name: 'posts.refresh', schedule: '0 * * * *', tags: ['posts'] },
+      ],
+    });
+    assert.deepEqual(out.manifest.kvNamespaces, [{ binding: 'WHAT_ISR_KV' }]);
+    assert.deepEqual(out.manifest.jobs, [
+      { name: 'home', call: 'what-revalidate', schedule: '*/10 * * * *', paths: ['/', '/blog'] },
+      { name: 'posts.refresh', call: 'what-revalidate', schedule: '0 * * * *', tags: ['posts'] },
+    ]);
+    const result = validateManifest(out.manifest);
+    assert.equal(result.success, true, JSON.stringify(result.issues, null, 2));
+    assert.deepEqual(JSON.parse(await readFile(join(root, 'dist', 'manifest.json'), 'utf8')), out.manifest);
+  });
+
+  it('takes 50 jobs, the most Vura runs for one app', async () => {
+    const revalidate = Array.from({ length: 50 }, (_, i) => ({ name: `job-${i}`, schedule: '0 * * * *', paths: ['/'] }));
+    const out = await buildVuraOutput({ projectRoot: root, entry: 'function.js', revalidate });
+    assert.equal(out.manifest.jobs.length, 50);
+  });
+
+  // Vura reads `jobs` with its own parser (vura-platform app-jobs.ts,
+  // parseJob). Pin the exact shape it reads: these keys, these types, and no
+  // empty list where a field has nothing.
+  it('writes each job exactly as Vura\'s job parser reads it', async () => {
+    const out = await buildVuraOutput({
+      projectRoot: root,
+      entry: 'function.js',
+      revalidate: [
+        { name: 'both', schedule: '15 3 * * 1-5', paths: ['/a'], tags: ['t'] },
+        { name: 'tags-only', schedule: '0 */6 * * *', paths: [], tags: ['news'] },
+      ],
+    });
+    assert.equal(JSON.stringify(out.manifest.jobs), JSON.stringify([
+      { name: 'both', call: 'what-revalidate', schedule: '15 3 * * 1-5', paths: ['/a'], tags: ['t'] },
+      { name: 'tags-only', call: 'what-revalidate', schedule: '0 */6 * * *', tags: ['news'] },
+    ]));
+    for (const job of out.manifest.jobs) {
+      for (const key of Object.keys(job)) assert.ok(['name', 'call', 'schedule', 'paths', 'tags'].includes(key), key);
+      assert.equal(typeof job.name, 'string');
+      assert.equal(job.call, 'what-revalidate');
+      assert.equal(typeof job.schedule, 'string');
+    }
+  });
+
+  it('accepts a schedule Vura clamps into range, as its parser does', async () => {
+    const out = await buildVuraOutput({ projectRoot: root, entry: 'function.js', revalidate: [{ name: 'a', schedule: '0-70 * * * *', paths: ['/'] }] });
+    assert.equal(out.manifest.jobs[0].schedule, '0-70 * * * *');
+  });
+
+  it('defines a fresh build id in the bundle for the KV store\'s key scope', async () => {
+    await writeFile(join(root, 'build-id.js'), 'export default { fetch() { return new Response(process.env.WHAT_BUILD_ID); } };\n');
+    const first = await buildVuraOutput({ projectRoot: root, entry: 'build-id.js' });
+    assert.match(first.buildId, /^[0-9a-f]{16}$/);
+    assert.ok((await readFile(first.functionFile, 'utf8')).includes(JSON.stringify(first.buildId)));
+    const second = await buildVuraOutput({ projectRoot: root, entry: 'build-id.js' });
+    assert.notEqual(second.buildId, first.buildId);
+  });
+
+  for (const [label, options, message] of [
+    ['an unknown store', { isrStore: 'redis' }, /isrStore must be "memory" or "kv"/],
+    ['a bad job name', { revalidate: [{ name: 'a/b', schedule: '0 * * * *', paths: ['/'] }] }, /name must use letters/],
+    ['a duplicate job name', { revalidate: [{ name: 'a', schedule: '0 * * * *', paths: ['/'] }, { name: 'a', schedule: '0 * * * *', paths: ['/'] }] }, /two revalidate jobs are named "a"/],
+    ['a bad schedule', { revalidate: [{ name: 'a', schedule: 'hourly', paths: ['/'] }] }, /not a cron expression Vura runs: expected 5 fields, got 1/],
+    ['a minute no clock has', { revalidate: [{ name: 'a', schedule: '75 * * * *', paths: ['/'] }] }, /the minute field names no value from 0 to 59/],
+    ['a zero step', { revalidate: [{ name: 'a', schedule: '*/0 * * * *', paths: ['/'] }] }, /the minute field has the step "\*\/0"/],
+    ['a named month', { revalidate: [{ name: 'a', schedule: '0 0 1 JAN *', paths: ['/'] }] }, /the month field has the value "JAN"/],
+    ['a path longer than Vura takes', { revalidate: [{ name: 'a', schedule: '0 * * * *', paths: [`/${'x'.repeat(1024)}`] }] }, /at most 1024 characters/],
+    ['a path without a slash', { revalidate: [{ name: 'a', schedule: '0 * * * *', paths: ['blog'] }] }, /paths must start with/],
+    ['nothing to revalidate', { revalidate: [{ name: 'a', schedule: '0 * * * *' }] }, /at least one path or tag/],
+    ['more jobs than Vura runs', { revalidate: Array.from({ length: 51 }, (_, i) => ({ name: `job-${i}`, schedule: '0 * * * *', paths: ['/'] })) }, /revalidate lists 51 jobs; Vura runs at most 50 per app/],
+  ]) {
+    it(`refuses ${label}`, async () => {
+      await assert.rejects(buildVuraOutput({ projectRoot: root, entry: 'function.js', ...options }), message);
+    });
+  }
+});
+
 describe('buildVuraOutput refuses a Function it cannot deploy, before touching dist/', () => {
   let root;
   before(async () => { root = await makeProject(); });

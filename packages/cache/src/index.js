@@ -11,6 +11,7 @@ export { createCacheEngine } from './isr.js';
 export { createMemoryStore } from './stores/memory-store.js';
 export { createFilesystemStore } from './stores/filesystem-store.js';
 export { createRedisStore } from './stores/redis-store.js';
+export { createKvStore } from './stores/kv-store.js';
 export { makeEntry, isFresh, isServableStale } from './stores/store-interface.js';
 
 // Keying + headers

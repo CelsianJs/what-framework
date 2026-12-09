@@ -75,7 +75,7 @@ describe('createRequestHandler basePath, with no base set on the router', () => 
 // render's base, which what-router routes below.
 describe('a cache engine\'s basePath, with no base set on the router', () => {
   it('renders a regeneration with no request below the base', async () => {
-    const cache = createCacheEngine({ store: createMemoryStore(), render: createRouteRenderer(), basePath: '/app' });
+    const cache = createCacheEngine({ store: createMemoryStore(), render: createRouteRenderer(), basePath: '/app', origin: 'https://shop.example' });
     const route = { path: '/about', component: App, page: { mode: 'static', revalidate: 60 } };
     const entry = await cache.regenerate({ path: '/about', query: {}, params: {}, config: route.page, route });
     assert.match(entry.html, /<h1[^>]*>about<\/h1>/);

@@ -22,7 +22,8 @@ function fakeRedis() {
   };
 }
 
-const entry = (over = {}) => ({ html: '<p>r</p>', tags: [], path: '/p', ...over });
+// A timed entry: a store with no deployment id keeps it (deployment.js).
+const entry = (over = {}) => ({ html: '<p>r</p>', tags: [], path: '/p', expiresAt: Date.now() + 60_000, swrWindow: 0, ...over });
 
 describe('redis store', () => {
   it('set/get round-trips via the injected client', async () => {
@@ -66,18 +67,21 @@ describe('redis store', () => {
     client.expire = async (k, ttl) => { expires.push([k, ttl]); };
     const s = createRedisStore({ client });
     await s.set('k', entry({ expiresAt: Date.now() + 60_000, swrWindow: 600 }));
-    assert.equal(expires.length, 1);
-    assert.equal(expires[0][0], 'what:cache:k');
-    assert.ok(expires[0][1] >= 600 && expires[0][1] <= 662, `unexpected ttl ${expires[0][1]}`);
+    const ttl = new Map(expires);
+    assert.ok(ttl.get('what:cache:k') >= 600 && ttl.get('what:cache:k') <= 662, `unexpected ttl ${ttl.get('what:cache:k')}`);
   });
 
-  it('does not expire entries with no expiry (durable static pages)', async () => {
+  it('expires a durable entry maxTtl after its render started, and its indexes no sooner', async () => {
     const client = fakeRedis();
     const expires = [];
-    client.expire = async (...a) => { expires.push(a); };
-    const s = createRedisStore({ client });
-    await s.set('k', entry({ expiresAt: Infinity }));
-    assert.deepEqual(expires, []);
+    client.expire = async (k, ttl) => { expires.push([k, ttl]); };
+    const s = createRedisStore({ client, deployment: 'd1', maxTtl: 3600 });
+    const at = Date.now();
+    await s.set('k', entry({ expiresAt: Infinity, renderedAt: at - 600_000, tags: ['t'] }), at);
+    const ttl = new Map(expires);
+    assert.equal(ttl.get('what:d1:cache:k'), 3000);
+    assert.equal(ttl.get('what:d1:tag:t'), 3600);
+    assert.equal(ttl.get('what:d1:path:/p'), 3600);
   });
 
   it('enumerates with SCAN rather than the blocking KEYS command', async () => {
