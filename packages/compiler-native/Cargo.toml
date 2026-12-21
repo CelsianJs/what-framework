@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 [dependencies]
 napi = { version = "3.17", default-features = false, features = ["napi8"] }
 napi-derive = "3.8"
-oxc_allocator = "0.162"
+oxc_allocator = "0.163"
 oxc_ast = "0.162"
 oxc_parser = "0.162"
 oxc_semantic = "0.162"
