@@ -16,6 +16,7 @@ dist/
 .claude/
 .cursor/
 .vercel
+.vura
 .playwright-mcp/
 
 # Internal dev docs (not public)

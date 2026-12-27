@@ -1,0 +1,62 @@
+name: Deploy sites
+# Builds whatfw.com and its three subdomains and uploads them to Vura.
+#
+# It runs when a site changes on main, and again after a release, because the
+# commit that bumps a site to a new what-* version lands before that version is
+# on npm. See scripts/deploy-sites.mjs.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs-site/**'
+      - 'sites/**'
+      - 'scripts/deploy-sites.mjs'
+      - '.github/workflows/deploy-sites.yml'
+  workflow_run:
+    workflows: ['Release And Deploy']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-sites
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Holds the secrets and only accepts jobs from main.
+    environment: vura-sites
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+
+      - name: Build
+        id: build
+        env:
+          WHAT_DOCS_SEARCH_KEY: ${{ vars.WHAT_DOCS_SEARCH_KEY }}
+          WHAT_DOCS_ADMIN_KEY: ${{ secrets.WHAT_DOCS_ADMIN_KEY }}
+          DOCS_SEARCH_SYNC: ${{ vars.DOCS_SEARCH_SYNC }}
+        run: node scripts/deploy-sites.mjs build
+
+      - name: Deploy
+        if: steps.build.outputs.sites != ''
+        env:
+          VURA_TOKEN: ${{ secrets.VURA_TOKEN }}
+          SITES: ${{ steps.build.outputs.sites }}
+        run: node scripts/deploy-sites.mjs deploy --sites "$SITES"

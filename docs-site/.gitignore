@@ -1,3 +1,5 @@
 .vercel
 node_modules
 dist
+# Written by scripts/deploy-sites.mjs from vercel.json
+vura.json

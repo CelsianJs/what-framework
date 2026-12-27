@@ -58,6 +58,30 @@ Each site dir has a committed `.vercel/project.json` with its `projectId` + `org
 
 ---
 
+## Moving the sites to Vura
+
+`.github/workflows/deploy-sites.yml` builds the four sites and uploads them to Vura. It runs
+when `docs-site/` or `sites/` changes on `main`, and again after `Release And Deploy` succeeds,
+because the version-bump commit lands before that version is on npm. Both hosts deploy until
+each domain's DNS points at Vura. Then the Vercel projects are disconnected.
+
+| Domain | Vura project | Before DNS moves |
+|---|---|---|
+| whatfw.com | `whatfw-site` | https://whatfw-site-fae244da.vura.app |
+| benchmarks.whatfw.com | `whatfw-benchmarks` | https://whatfw-benchmarks-fae244da.vura.app |
+| playground.whatfw.com | `whatfw-playground` | https://whatfw-playground-fae244da.vura.app |
+| react.whatfw.com | `whatfw-react` | https://whatfw-react-fae244da.vura.app |
+
+By hand: `node scripts/deploy-sites.mjs build`, then `node scripts/deploy-sites.mjs deploy`.
+Add `--sites docs-site` for one of them. The `docs-site` redirects still live in
+`docs-site/vercel.json`, where the release tooling keeps them. The script copies them into
+`vura.json`.
+
+The GitHub environment `vura-sites` accepts jobs from `main` only. It holds `VURA_TOKEN`, which
+can only deploy, and the docs search settings.
+
+---
+
 ## Deploying apps built WITH What (the adapters)
 
 This file covers the framework's own sites/packages. To deploy an **app built
