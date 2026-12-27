@@ -31,6 +31,17 @@ try {
 
   const goto = path => page.goto(origin + path);
   const focused = locator => locator.evaluate(el => el === document.activeElement);
+  // The browser returns focus as the dialog closes, and the page does it again
+  // on the close event a moment later. Wait for that, or it can take focus back
+  // from what the next step has focused.
+  async function closes(dialog, action) {
+    await dialog.evaluate(el => {
+      window.dialogClosed = new Promise(done => el.addEventListener('close', done, { once: true }));
+    });
+    await action();
+    await page.evaluate(() => window.dialogClosed.then(() => {}));
+    await dialog.waitFor({ state: 'hidden' });
+  }
   async function fits(width, label) {
     const [client, scroll] = await page.evaluate(() => [
       document.documentElement.clientWidth,
@@ -103,8 +114,7 @@ try {
     assert(await focused(last), 'the background is inert while search is open');
     await page.keyboard.press('Tab');
     assert(await focused(input), 'forward Tab wraps from the last result');
-    await page.keyboard.press('Escape');
-    await dialog.waitFor({ state: 'hidden' });
+    await closes(dialog, () => page.keyboard.press('Escape'));
     await page.waitForFunction(() => document.activeElement?.matches('.search-placeholder'));
     assert(await focused(search), 'Escape restores focus to the search button');
 
@@ -112,8 +122,7 @@ try {
     await logo.focus();
     await page.keyboard.press('/');
     assert(await focused(input), 'the slash shortcut still opens search');
-    await close.press('Enter');
-    await dialog.waitFor({ state: 'hidden' });
+    await closes(dialog, () => close.press('Enter'));
     await page.waitForFunction(() => document.activeElement?.matches('.logo'));
     assert(await focused(logo), 'the close button restores focus to the shortcut origin');
     console.log(`Mobile and keyboard contracts passed at ${width}px`);
