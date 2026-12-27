@@ -10,7 +10,9 @@ removed in favor of this file.
   manually triggered) or locally via `npm run release:*`.
 - **Websites** deploy via **native Vercel ↔ GitHub integration** — each site is a Vercel
   project connected to `CelsianJs/what-framework` with a Root Directory set. A push to
-  `main` auto-deploys every connected site. **No API tokens are used for site deploys.**
+  `main` auto-deploys every connected site. No API tokens are used for that path.
+- **The sites are moving to Vura.** A second workflow already deploys them there. See
+  [Moving the sites to Vura](#moving-the-sites-to-vura).
 
 ---
 
@@ -55,6 +57,49 @@ Each site dir has a committed `.vercel/project.json` with its `projectId` + `org
   `state: READY`, `target: production`, and `githubCommitSha` = your latest `main` SHA.
 - **Content check:** SPA sites (react-compat/playground) are client-rendered — `curl` of the HTML
   won't show hero text; grep the built `/assets/index-*.js` bundle or browser-render the page.
+
+---
+
+## Moving the sites to Vura
+
+`.github/workflows/deploy-sites.yml` builds the four sites and uploads them to Vura. It runs
+when a site changes on `main`, and again after every `Release And Deploy` run, because the
+version-bump commit lands before that version is on npm. Both hosts deploy until each domain's
+DNS points at Vura. Then the Vercel projects are disconnected.
+
+After a local release (`npm run release:*`), start it by hand:
+`gh workflow run deploy-sites.yml`.
+
+| Domain | Vura project | Before DNS moves |
+|---|---|---|
+| whatfw.com | `whatfw-site` | https://whatfw-site-fae244da.vura.app |
+| benchmarks.whatfw.com | `whatfw-benchmarks` | https://whatfw-benchmarks-fae244da.vura.app |
+| playground.whatfw.com | `whatfw-playground` | https://whatfw-playground-fae244da.vura.app |
+| react.whatfw.com | `whatfw-react` | https://whatfw-react-fae244da.vura.app |
+
+**Redirects and headers.** The script writes each site's `vura.json`. Redirects come from the
+site's `vercel.json`, where the release tooling keeps them.
+
+**From your own machine.** Sign in with `npx vura-platform login`, then run
+`node scripts/deploy-sites.mjs build` and `node scripts/deploy-sites.mjs deploy`. Add
+`--sites docs-site` for one site. Set `WHAT_DOCS_SEARCH_KEY` for the docs build. Without it the
+docs search only uses the local index. The public key is in https://whatfw.com/docs/search.js.
+
+**Roll back.** `npx vura-platform deployments <project-id>` lists the deployments, and
+`npx vura-platform deployment promote <deployment-id>` puts one back. The project IDs are in
+`scripts/deploy-sites.mjs`.
+
+**Secrets.** Two GitHub environments hold them. Both accept jobs from `main` only.
+
+| Environment | Name | Kind | What it is |
+|---|---|---|---|
+| `vura-sites` | `VURA_TOKEN` | secret | Team token with `deploy:write`. It can deploy, promote, roll back and remove deployments of the team's projects. Only the job that uploads gets it. Vura tokens last at most a year. |
+| `docs-search` | `WHAT_DOCS_ADMIN_KEY` | secret | Headband key that writes the docs search index. Only the docs build gets it. |
+| `docs-search` | `WHAT_DOCS_SEARCH_KEY` | variable | The public search key. |
+| `docs-search` | `DOCS_SEARCH_SYNC` | variable | `1` makes the docs build update the search index. It stays unset while Vercel does that. |
+
+To deploy again, start a new run. Do not re-run an old one: its builds are kept for a day, and it
+would upload those.
 
 ---
 

@@ -16,6 +16,7 @@ dist/
 .claude/
 .cursor/
 .vercel
+.vura
 .playwright-mcp/
 
 # Internal dev docs (not public)
@@ -73,3 +74,7 @@ packages/react-compat/test/fixtures/mixed/dist/
 packages/compiler-native/target/
 packages/compiler-native/*.node
 packages/compiler/native/*.node
+
+# Written by scripts/deploy-sites.mjs
+docs-site/vura.json
+sites/*/vura.json
