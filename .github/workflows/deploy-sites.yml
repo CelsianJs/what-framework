@@ -125,6 +125,13 @@ jobs:
     timeout-minutes: 15
     environment: vura-sites
     steps:
+      # One ID per build. A list would put each artifact's name in its path.
+      - name: Check the artifact IDs
+        env:
+          DOCS: ${{ needs.docs.outputs.artifact }}
+          OTHERS: ${{ needs.others.outputs.artifact }}
+        run: '[[ "$DOCS" =~ ^[0-9]*$ && "$OTHERS" =~ ^[0-9]*$ ]]'
+
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
