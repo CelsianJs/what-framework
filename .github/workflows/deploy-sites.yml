@@ -3,7 +3,9 @@ name: Deploy sites
 #
 # It runs when a site changes on main, and again after a release, because the
 # commit that bumps a site to a new what-* version lands before that version is
-# on npm. See scripts/deploy-sites.mjs.
+# on npm. A release can publish and still end red, so its result does not
+# matter here: scripts/deploy-sites.mjs asks npm. After a local release
+# (npm run release:*), start it by hand.
 on:
   push:
     branches: [main]
@@ -21,19 +23,30 @@ on:
 permissions:
   contents: read
 
+# One run at a time, so an older one cannot finish last. A run that will be
+# skipped gets a group of its own, or it would replace a waiting one.
 concurrency:
-  group: deploy-sites
+  group: >-
+    deploy-sites-${{ github.ref == 'refs/heads/main' &&
+    (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch')
+    && 'main' || github.run_id }}
   cancel-in-progress: false
 
+env:
+  NPM_WAIT_MINUTES: ${{ github.event_name == 'workflow_run' && '10' || '0' }}
+
 jobs:
-  deploy:
+  # The docs build also updates the docs search index, so it holds that key.
+  # The other sites build without any secret, on a machine of their own.
+  docs:
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Holds the secrets and only accepts jobs from main.
+    timeout-minutes: 30
     environment: vura-sites
+    outputs:
+      sites: ${{ steps.build.outputs.sites }}
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -52,11 +65,89 @@ jobs:
           WHAT_DOCS_SEARCH_KEY: ${{ vars.WHAT_DOCS_SEARCH_KEY }}
           WHAT_DOCS_ADMIN_KEY: ${{ secrets.WHAT_DOCS_ADMIN_KEY }}
           DOCS_SEARCH_SYNC: ${{ vars.DOCS_SEARCH_SYNC }}
-        run: node scripts/deploy-sites.mjs build
+        run: node scripts/deploy-sites.mjs build --sites docs-site
+
+      - name: Keep the build
+        if: steps.build.outputs.sites != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: docs-site
+          path: docs-site/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  others:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      sites: ${{ steps.build.outputs.sites }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+
+      - name: Build
+        id: build
+        run: node scripts/deploy-sites.mjs build --sites sites/benchmarks,sites/playground,sites/react-compat
+
+      # One site can fail while the others are built, so this also runs then.
+      - name: Keep the builds
+        if: ${{ !cancelled() && steps.build.outputs.sites != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: other-sites
+          path: sites/*/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job with the deploy token. It runs no code from the sites.
+  deploy:
+    needs: [docs, others]
+    if: ${{ !cancelled() && (needs.docs.outputs.sites != '' || needs.others.outputs.sites != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: vura-sites
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+
+      - name: Get the docs build
+        if: needs.docs.outputs.sites != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: docs-site
+          path: docs-site/dist
+
+      - name: Get the other builds
+        if: needs.others.outputs.sites != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: other-sites
+          path: sites
+
+      - name: Install the Vura CLI
+        run: npx --yes vura-platform@0.6.5 --version
 
       - name: Deploy
-        if: steps.build.outputs.sites != ''
         env:
           VURA_TOKEN: ${{ secrets.VURA_TOKEN }}
-          SITES: ${{ steps.build.outputs.sites }}
+          SITES: ${{ needs.docs.outputs.sites }},${{ needs.others.outputs.sites }}
         run: node scripts/deploy-sites.mjs deploy --sites "$SITES"

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { SITES, pinnedPackages, selectSites, vuraConfig } from '../../deploy-sites.mjs';
+import { CLI, SITES, eachSite, pinnedPackages, selectSites, vuraConfig } from '../../deploy-sites.mjs';
 
 const root = new URL('../../../', import.meta.url);
 const text = (path) => readFileSync(new URL(path, root), 'utf8');
@@ -43,19 +43,48 @@ test('the docs redirects fit what Vura accepts', () => {
   }
 });
 
-test('the playground modules stay readable from its sandboxed preview', () => {
-  const { headers } = json('sites/playground/vura.json');
-  assert.deepEqual(headers, [{ source: '/vendor/(.*)', headers: { 'Access-Control-Allow-Origin': '*' } }]);
+test('every site keeps the headers it had, so the sandboxed preview can load the playground modules', () => {
+  const [{ source, headers }] = vuraConfig({}).headers;
+  assert.equal(source, '/(.*)');
+  assert.equal(headers['Access-Control-Allow-Origin'], '*');
+  assert.match(headers['Strict-Transport-Security'], /^max-age=\d+$/);
 });
 
-test('only the upload step holds the deploy token, and only main can use it', () => {
-  const workflow = text('.github/workflows/deploy-sites.yml');
+test('a site that fails does not hold back the others', async () => {
+  const seen = [];
+  const result = await eachSite(['a', 'b', 'c', 'd'], async (name) => {
+    seen.push(name);
+    if (name === 'b') throw new Error('broken');
+    return name !== 'c';
+  });
+  assert.deepEqual(seen, ['a', 'b', 'c', 'd']);
+  assert.deepEqual(result, { done: ['a', 'd'], failed: ['b'] });
+});
+
+const workflow = text('.github/workflows/deploy-sites.yml');
+/** The text of one job. */
+const job = (name) => workflow.split(/\n {2}(?=[a-z]+:\n {4})/).find((part) => part.startsWith(`${name}:`));
+
+test('the deploy token is on a machine that runs no site code, and only for main', () => {
   assert.doesNotMatch(workflow, /pull_request/);
   assert.match(workflow, /permissions:\n {2}contents: read\n/);
-  assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(workflow, /environment: vura-sites/);
   assert.match(workflow, /cancel-in-progress: false/);
   assert.equal(workflow.match(/secrets\.VURA_TOKEN/g).length, 1);
-  assert.ok(workflow.indexOf('secrets.VURA_TOKEN') > workflow.indexOf('- name: Deploy\n'));
+  assert.match(job('deploy'), /secrets\.VURA_TOKEN/);
+  assert.match(job('deploy'), /environment: vura-sites/);
+  assert.doesNotMatch(job('deploy'), /deploy-sites\.mjs build/);
+  assert.doesNotMatch(job('others'), /secrets\.|environment:/);
+  for (const name of ['docs', 'others']) assert.match(job(name), /github\.ref == 'refs\/heads\/main'/);
   for (const [, sha] of workflow.matchAll(/uses: [\w/-]+@([^\s]+)/g)) assert.match(sha, /^[a-f0-9]{40}$/);
+});
+
+test('the workflow builds every site, with the CLI the script uses', () => {
+  const built = [...workflow.matchAll(/deploy-sites\.mjs build --sites (\S+)/g)].flatMap(([, sites]) => sites.split(','));
+  assert.deepEqual(built.sort(), Object.keys(SITES).sort());
+  assert.ok(workflow.includes(`npx --yes ${CLI} `));
+});
+
+test('it follows the release workflow by its real name', () => {
+  const [, name] = text('.github/workflows/release-and-deploy.yml').match(/^name: (.+)$/m);
+  assert.ok(workflow.includes(`workflows: ['${name}']`), name);
 });

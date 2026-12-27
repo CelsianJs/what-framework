@@ -4,21 +4,26 @@
 //   node scripts/deploy-sites.mjs build [--sites a,b]    install and build
 //   node scripts/deploy-sites.mjs deploy [--sites a,b]   upload what was built
 //
-// The two are separate so that a site's install and build scripts never see
-// the deploy token. `deploy` needs VURA_TOKEN or a signed-in vura-platform.
+// The workflow runs them on separate machines, so that a site's install and
+// build scripts never share one with the deploy token. `deploy` needs
+// VURA_TOKEN or a signed-in vura-platform.
 //
 // Three sites pin an exact what-framework version. The commit that bumps the
 // pin lands on main before that version is on npm, so `build` leaves such a
 // site out, and .github/workflows/deploy-sites.yml runs again after the
-// release has published.
+// release. NPM_WAIT_MINUTES makes that run wait for npm to serve the version.
+//
+// One site that fails does not hold back the others. The command still exits 1.
 
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+
+import { retryWithBackoff } from './lib/retry.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const CLI = 'vura-platform@0.6.5';
+export const CLI = 'vura-platform@0.6.5';
 
 export const SITES = {
   'docs-site': { domain: 'whatfw.com', project: '84640926-e776-4c80-8f7b-460eea96643b' },
@@ -47,9 +52,15 @@ export function pinnedPackages(pkg) {
     .map(([name, version]) => `${name}@${version}`);
 }
 
-/** The vura.json for a site whose redirects the release tooling keeps in vercel.json. */
+// Vercel sends these two with every file. Vura does not add them by itself.
+const HEADERS = {
+  'Strict-Transport-Security': 'max-age=63072000',
+  'Access-Control-Allow-Origin': '*',
+};
+
+/** A site's vura.json. Its redirects are in vercel.json, where the release tooling keeps them. */
 export function vuraConfig(vercel) {
-  return { redirects: vercel.redirects ?? [] };
+  return { headers: [{ source: '/(.*)', headers: HEADERS }], redirects: vercel.redirects ?? [] };
 }
 
 async function onNpm(spec) {
@@ -67,62 +78,93 @@ function run(command, args, cwd, env = process.env) {
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed in ${cwd}`);
 }
 
-async function build(names) {
-  // Only the docs-site build writes the search index, so nothing else gets its key.
-  const { WHAT_DOCS_ADMIN_KEY: _adminKey, ...withoutAdminKey } = process.env;
-  const built = [];
-  for (const name of names) {
-    const dir = join(REPO_ROOT, name);
-    const dist = join(dir, 'dist');
-    rmSync(dist, { recursive: true, force: true });
-    const { files } = SITES[name];
-    if (files) {
-      mkdirSync(dist);
-      for (const file of files) cpSync(join(dir, file), join(dist, file));
-      built.push(name);
-      continue;
-    }
-    const pins = pinnedPackages(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')));
-    const missing = [];
-    for (const pin of pins) if (!(await onNpm(pin))) missing.push(pin);
-    if (missing.length > 0) {
-      console.log(`::notice::${name} is not deployed yet: ${missing.join(', ')} is not on npm. The release deploys it after it publishes.`);
-      continue;
-    }
-    run('npm', ['install', '--no-audit', '--no-fund'], dir, withoutAdminKey);
-    run('npm', ['run', 'build'], dir, name === 'docs-site' ? process.env : withoutAdminKey);
-    built.push(name);
-  }
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `sites=${built.join(',')}\n`);
-  console.log(`[sites] built: ${built.join(', ') || 'none'}`);
+async function missingPins(dir) {
+  const pins = pinnedPackages(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')));
+  const missing = [];
+  for (const pin of pins) if (!(await onNpm(pin))) missing.push(pin);
+  return missing;
 }
 
-function deploy(names) {
+/** Installs and builds one site. False when its what-* version is not on npm. */
+async function buildSite(name) {
+  const dir = join(REPO_ROOT, name);
+  const dist = join(dir, 'dist');
+  rmSync(dist, { recursive: true, force: true });
+  const { files } = SITES[name];
+  if (files) {
+    mkdirSync(dist);
+    for (const file of files) cpSync(join(dir, file), join(dist, file));
+    return true;
+  }
+  // One try a minute. npm can serve what-framework minutes before what-core, so
+  // an install can still fail after the pins are found.
+  const waitMinutes = Number(process.env.NPM_WAIT_MINUTES) || 0;
+  let missing = [];
+  const ready = await retryWithBackoff(
+    async () => {
+      missing = [];
+      missing = await missingPins(dir);
+      if (missing.length > 0) {
+        if (waitMinutes === 0) return false;
+        throw new Error(`${missing.join(', ')} is not on npm`);
+      }
+      run('npm', ['install', '--no-audit', '--no-fund'], dir);
+      return true;
+    },
+    {
+      attempts: Math.max(waitMinutes, 3),
+      delaysMs: [60_000],
+      onRetry: ({ attempt, attempts, error }) => console.log(`[sites] ${name}: ${error.message}. Try ${attempt} of ${attempts}, next in 60 s.`),
+    },
+  ).catch((error) => {
+    if (missing.length > 0) return false;
+    throw error;
+  });
+  if (!ready) {
+    console.log(`::${waitMinutes > 0 ? 'warning' : 'notice'}::${name} is not deployed yet: ${missing.join(', ')} is not on npm. The release deploys it after it publishes.`);
+    return false;
+  }
+  run('npm', ['run', 'build'], dir);
+  return true;
+}
+
+function deploySite(name) {
+  const dir = join(REPO_ROOT, name);
+  if (!existsSync(join(dir, 'dist', 'index.html'))) throw new Error('there is no dist/index.html, build it first');
+  const vercelJson = join(dir, 'vercel.json');
+  const vercel = existsSync(vercelJson) ? JSON.parse(readFileSync(vercelJson, 'utf8')) : {};
+  writeFileSync(join(dir, 'vura.json'), `${JSON.stringify(vuraConfig(vercel), null, 2)}\n`);
+  console.log(`[sites] ${name} -> ${SITES[name].domain}`);
+  run('npx', ['--yes', CLI, 'deploy', '--cwd', dir, '--project', SITES[name].project, '--prod'], REPO_ROOT);
+  return true;
+}
+
+/** Runs `step` for each site and reports every failure, so one site cannot hold back the others. */
+export async function eachSite(names, step) {
+  const done = [];
   const failed = [];
   for (const name of names) {
-    const dir = join(REPO_ROOT, name);
-    if (!existsSync(join(dir, 'dist', 'index.html'))) throw new Error(`${name} has no dist/index.html. Build it first.`);
-    if (name === 'docs-site') {
-      const vercel = JSON.parse(readFileSync(join(dir, 'vercel.json'), 'utf8'));
-      writeFileSync(join(dir, 'vura.json'), `${JSON.stringify(vuraConfig(vercel), null, 2)}\n`);
+    try {
+      if (await step(name)) done.push(name);
+    } catch (error) {
+      console.error(`::error::${name}: ${error.message}`);
+      failed.push(name);
     }
-    console.log(`[sites] ${name} -> ${SITES[name].domain}`);
-    const args = ['--yes', CLI, 'deploy', '--cwd', dir, '--project', SITES[name].project, '--prod'];
-    if (spawnSync('npx', args, { cwd: REPO_ROOT, stdio: 'inherit' }).status !== 0) failed.push(name);
   }
-  if (failed.length > 0) throw new Error(`Not deployed: ${failed.join(', ')}`);
+  return { done, failed };
 }
 
 async function main([command, ...rest]) {
   if (!['build', 'deploy'].includes(command) || (rest.length > 0 && (rest[0] !== '--sites' || rest.length !== 2))) {
     throw new Error('Usage: node scripts/deploy-sites.mjs <build|deploy> [--sites a,b]');
   }
-  const names = selectSites(rest[1]);
-  if (command === 'build') await build(names);
-  else deploy(names);
+  const { done, failed } = await eachSite(selectSites(rest[1]), command === 'build' ? buildSite : deploySite);
+  if (command === 'build' && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `sites=${done.join(',')}\n`);
+  console.log(`[sites] ${command} finished: ${done.join(', ') || 'none'}`);
+  if (failed.length > 0) throw new Error(`${command} failed: ${failed.join(', ')}`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main(process.argv.slice(2)).catch((error) => {
     console.error(`[sites] ${error.message}`);
     process.exit(1);
