@@ -108,7 +108,8 @@ async function buildSite(name) {
         if (waitMinutes === 0) return false;
         throw new Error(`${missing.join(', ')} is not on npm`);
       }
-      run('npm', ['install', '--no-audit', '--no-fund'], dir);
+      // npm keeps a package's version list for 5 minutes, so a retry must ask again.
+      run('npm', ['install', '--prefer-online', '--no-audit', '--no-fund'], dir);
       return true;
     },
     {
@@ -121,7 +122,8 @@ async function buildSite(name) {
     throw error;
   });
   if (!ready) {
-    console.log(`::${waitMinutes > 0 ? 'warning' : 'notice'}::${name} is not deployed yet: ${missing.join(', ')} is not on npm. The release deploys it after it publishes.`);
+    const next = waitMinutes > 0 ? 'Start the Deploy sites workflow by hand once it is.' : 'The run after the release deploys it.';
+    console.log(`::${waitMinutes > 0 ? 'warning' : 'notice'}::${name} is not deployed yet: ${missing.join(', ')} is not on npm. ${next}`);
     return false;
   }
   run('npm', ['run', 'build'], dir);

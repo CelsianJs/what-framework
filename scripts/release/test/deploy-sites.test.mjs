@@ -74,6 +74,11 @@ test('the deploy token is on a machine that runs no site code, and only for main
   assert.match(job('deploy'), /environment: vura-sites/);
   assert.doesNotMatch(job('deploy'), /deploy-sites\.mjs build/);
   assert.doesNotMatch(job('others'), /secrets\.|environment:/);
+  assert.match(job('docs'), /environment: docs-search\n/);
+  // A build may only land in a dist folder. The CLI runs code it finds beside one.
+  const downloads = [...job('deploy').matchAll(/download-artifact@[^\n]+\n {8}with:\n {10}artifact-ids: [^\n]+\n {10}path: ([^\n]+)/g)];
+  assert.deepEqual(downloads.map(([, path]) => path), ['docs-site/dist', '${{ runner.temp }}/other-sites']);
+  assert.equal(workflow.match(/download-artifact@/g).length, downloads.length);
   for (const name of ['docs', 'others']) assert.match(job(name), /github\.ref == 'refs\/heads\/main'/);
   for (const [, sha] of workflow.matchAll(/uses: [\w/-]+@([^\s]+)/g)) assert.match(sha, /^[a-f0-9]{40}$/);
 });
@@ -81,6 +86,8 @@ test('the deploy token is on a machine that runs no site code, and only for main
 test('the workflow builds every site, with the CLI the script uses', () => {
   const built = [...workflow.matchAll(/deploy-sites\.mjs build --sites (\S+)/g)].flatMap(([, sites]) => sites.split(','));
   assert.deepEqual(built.sort(), Object.keys(SITES).sort());
+  const copied = job('deploy').match(/for site in (.+); do/)[1].split(' ').map((name) => `sites/${name}`);
+  assert.deepEqual([...copied, 'docs-site'].sort(), Object.keys(SITES).sort());
   assert.ok(workflow.includes(`npx --yes ${CLI} `));
 });
 

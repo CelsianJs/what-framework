@@ -89,14 +89,17 @@ docs search only uses the local index. The public key is in https://whatfw.com/d
 `npx vura-platform deployment promote <deployment-id>` puts one back. The project IDs are in
 `scripts/deploy-sites.mjs`.
 
-**Secrets.** The GitHub environment `vura-sites` accepts jobs from `main` only.
+**Secrets.** Two GitHub environments hold them. Both accept jobs from `main` only.
 
-| Name | Kind | What it is |
-|---|---|---|
-| `VURA_TOKEN` | secret | Team token with `deploy:write`. It can deploy, promote, roll back and remove deployments of the team's projects. Only the job that uploads gets it. Vura tokens last at most a year. |
-| `WHAT_DOCS_ADMIN_KEY` | secret | Headband key that writes the docs search index. Only the docs build gets it. |
-| `WHAT_DOCS_SEARCH_KEY` | variable | The public search key. |
-| `DOCS_SEARCH_SYNC` | variable | `1` makes the docs build update the search index. It stays unset while Vercel does that. |
+| Environment | Name | Kind | What it is |
+|---|---|---|---|
+| `vura-sites` | `VURA_TOKEN` | secret | Team token with `deploy:write`. It can deploy, promote, roll back and remove deployments of the team's projects. Only the job that uploads gets it. Vura tokens last at most a year. |
+| `docs-search` | `WHAT_DOCS_ADMIN_KEY` | secret | Headband key that writes the docs search index. Only the docs build gets it. |
+| `docs-search` | `WHAT_DOCS_SEARCH_KEY` | variable | The public search key. |
+| `docs-search` | `DOCS_SEARCH_SYNC` | variable | `1` makes the docs build update the search index. It stays unset while Vercel does that. |
+
+To deploy again, start a new run. Do not re-run an old one: its builds are kept for a day, and it
+would upload those.
 
 ---
 
