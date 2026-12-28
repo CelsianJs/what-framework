@@ -13,9 +13,9 @@
   <style>
     .game-preview {
       display: flex;
-      gap: 32px;
-      margin: 24px 0;
-      padding: 24px;
+      gap: var(--s-6);
+      margin: var(--s-5) 0;
+      padding: var(--s-5);
       background: var(--bg-raised);
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -23,14 +23,15 @@
     .board {
       display: grid;
       grid-template-columns: repeat(3, 60px);
-      gap: 4px;
+      gap: var(--s-1);
     }
     .square {
       width: 60px;
       height: 60px;
       background: var(--code-bg);
       border: 1px solid var(--border);
-      font-size: 24px;
+      font-size: var(--t-3);
+  line-height: var(--lh-3);
       font-weight: 700;
       cursor: default;
       pointer-events: none;
@@ -38,14 +39,14 @@
       align-items: center;
       justify-content: center;
     }
-    .game-info { font-size: 15px; }
-    .game-info h4 { margin-bottom: 8px; }
+    .game-info { font-size: var(--t-1);
+  line-height: var(--lh-1); }
+    .game-info h4 { margin-bottom: var(--s-2); }
     .preview-label {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       color: var(--text-muted);
-      margin-bottom: 4px;
+      margin-bottom: var(--s-1);
     }
   </style>
 </head>
