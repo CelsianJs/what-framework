@@ -68,7 +68,7 @@ jobs:
           # Keep the branch and artifact; never weaken that policy or push main.
           if ! gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BENCHMARK_BRANCH" \
             --title "chore(benchmark): refresh measured benchmark data" \
-            --body "Generated benchmark refresh. Required correctness checks must pass before merging. Native Vercel Git integration deploys after merge."; then
+            --body "Generated benchmark refresh. Required correctness checks must pass before merging. deploy-sites.yml deploys it after merge."; then
             echo "::error::Automatic PR creation was denied or failed. Branch retained; open $MANUAL_PR_URL"
             echo "Automatic PR creation failed. Maintainer action is required; no publication occurred." >> "$GITHUB_STEP_SUMMARY"
             exit 1

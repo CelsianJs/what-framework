@@ -217,14 +217,14 @@ function Sales() {
 
 | Surface | Domain | Source | How it deploys |
 |---|---|---|---|
-| Marketing + docs | [whatfw.com](https://whatfw.com) (`/docs`) | `docs-site/` | Native Vercel ↔ GitHub (push to `main`) |
-| Playground | [playground.whatfw.com](https://playground.whatfw.com) | `sites/playground/` | Native Vercel (Vite build) |
-| React-compat demo | [react.whatfw.com](https://react.whatfw.com) | `sites/react-compat/` | Native Vercel (Vite build) |
-| Benchmarks | [benchmarks.whatfw.com](https://benchmarks.whatfw.com) | `sites/benchmarks/` | Native Vercel (static) |
+| Marketing + docs | [whatfw.com](https://whatfw.com) (`/docs`) | `docs-site/` | `Deploy sites` workflow, to Vura (push to `main`) |
+| Playground | [playground.whatfw.com](https://playground.whatfw.com) | `sites/playground/` | `Deploy sites` workflow (Vite build) |
+| React-compat demo | [react.whatfw.com](https://react.whatfw.com) | `sites/react-compat/` | `Deploy sites` workflow (Vite build) |
+| Benchmarks | [benchmarks.whatfw.com](https://benchmarks.whatfw.com) | `sites/benchmarks/` | `Deploy sites` workflow (static) |
 | Maintained npm packages (×13) | [npmjs.com/~](https://www.npmjs.com/package/what-framework) | `packages/*` | `Release And Deploy` workflow / `npm run release:*` |
 
 `sites/showcase/` is local-only (not deployed). Full details — build commands, domains, the
-release workflow, tokens vs. native integration — are in **[DEPLOYMENTS.md](DEPLOYMENTS.md)**.
+release workflow, tokens and roll back — are in **[DEPLOYMENTS.md](DEPLOYMENTS.md)**.
 
 ## Docs
 
