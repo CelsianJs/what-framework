@@ -10,17 +10,17 @@
   --bg: #1a1a18;
   --bg-raised: #222220;
   --bg-surface: #2a2a28;
-  --bg-cream: #f5f0e8;
+  --bg-cream: #f4f4f3;
   --bg-cream-raised: #ffffff;
-  --bg-cream-surface: #ebe5db;
+  --bg-cream-surface: #e9e9e7;
   --text: #f0efe8;
   --text-secondary: #9d9d93;
   --text-muted: #6b6b63;
   --text-on-cream: #1a1a18;
-  --text-on-cream-secondary: #5c5c52;
+  --text-on-cream-secondary: #5c5c5a;
   --border: #2e2e2a;
   --border-light: #252522;
-  --border-cream: #d9d3c7;
+  --border-cream: #dcdcda;
   --accent: #3ecf8e;
   --accent-hover: #34b87d;
   --accent-dim: rgba(62, 207, 142, 0.12);
@@ -35,7 +35,7 @@
   --warning: #f59e0b;
   --error: #ef4444;
   --info: #60a5fa;
-  --nav-bg: rgba(17, 17, 16, 0.92);
+  --nav-bg: #111110;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.5);
@@ -43,21 +43,21 @@
 }
 
 [data-theme="light"] {
-  --bg-deep: #f5f0e8;
-  --bg: #ebe5db;
+  --bg-deep: #ffffff;
+  --bg: #f4f4f3;
   --bg-raised: #ffffff;
-  --bg-surface: #f5f0e8;
-  --bg-cream: #f5f0e8;
+  --bg-surface: #f4f4f3;
+  --bg-cream: #f4f4f3;
   --bg-cream-raised: #ffffff;
-  --bg-cream-surface: #ebe5db;
+  --bg-cream-surface: #e9e9e7;
   --text: #1a1a18;
-  --text-secondary: #5c5c52;
-  --text-muted: #9d9d93;
+  --text-secondary: #5c5c5a;
+  --text-muted: #8a8a86;
   --text-on-cream: #1a1a18;
-  --text-on-cream-secondary: #5c5c52;
-  --border: #d9d3c7;
-  --border-light: #e5dfd5;
-  --border-cream: #d9d3c7;
+  --text-on-cream-secondary: #5c5c5a;
+  --border: #dcdcda;
+  --border-light: #e8e8e6;
+  --border-cream: #dcdcda;
   --accent: #2ba86e;
   --accent-hover: #249b62;
   --accent-dim: rgba(43, 168, 110, 0.1);
@@ -72,16 +72,31 @@
   --warning: #d97706;
   --error: #dc2626;
   --info: #2563eb;
-  --nav-bg: rgba(245, 240, 232, 0.92);
+  --nav-bg: #ffffff;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
   --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.1);
   color-scheme: light;
 }
 
+/* --- Scale: one 4px spacing scale and five type sizes (with line heights) --- */
+:root {
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px;
+  --s-7: 40px; --s-8: 48px; --s-9: 64px; --s-10: 80px; --s-11: 96px;
+  --t-1: 14px; --lh-1: 20px;
+  --t-2: 16px; --lh-2: 24px;
+  --t-3: 20px; --lh-3: 28px;
+  --t-4: 32px; --lh-4: 40px;
+  --t-5: 48px; --lh-5: 56px;
+}
+@media (max-width: 640px) {
+  :root { --t-4: 24px; --lh-4: 32px; --t-5: 32px; --lh-5: 40px; }
+}
+
 /* --- Reset --- */
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-html { font-size: 16px; scroll-behavior: smooth; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+html { font-size: var(--t-2);
+  line-height: var(--lh-2); scroll-behavior: smooth; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -96,7 +111,15 @@ h1, h2, h3, h4, h5, h6 {
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.2;
+  text-wrap: balance;
+  overflow-wrap: break-word;
 }
+
+h3 { font-size: var(--t-3); line-height: var(--lh-3); }
+h4 { font-size: var(--t-2); line-height: var(--lh-2); }
+
+p, li, dd { text-wrap: pretty; overflow-wrap: break-word; }
+:not(pre) > code { overflow-wrap: anywhere; }
 
 a { color: inherit; text-decoration: none; }
 
@@ -150,7 +173,7 @@ code {
 .nav-brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s-2);
   flex-shrink: 0;
 }
 
@@ -164,11 +187,11 @@ code {
   list-style: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11px;
+  gap: var(--s-1);
+  font-size: var(--t-1);
   font-weight: 600;
-  line-height: 1.2;
-  padding: 3px 7px;
+  line-height: var(--lh-1);
+  padding: var(--s-1) var(--s-2);
   background: var(--accent);
   color: #fff;
   border-radius: 4px;
@@ -212,7 +235,7 @@ code {
   top: calc(100% + 6px);
   left: 0;
   min-width: 184px;
-  padding: 6px;
+  padding: var(--s-1);
   background: var(--bg-raised);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -229,10 +252,11 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 10px;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-2);
   border-radius: 6px;
-  font-size: 13px;
+  font-size: var(--t-1);
+  line-height: var(--lh-1);
   font-weight: 500;
   color: var(--text);
   text-decoration: none;
@@ -251,10 +275,10 @@ code {
 }
 
 .version-switcher-tag {
-  font-size: 10px;
+  font-size: var(--t-1);
+  line-height: var(--lh-1);
   font-weight: 600;
-  letter-spacing: 0.03em;
-  padding: 1px 5px;
+  padding: 1px var(--s-1);
   border-radius: 4px;
   background: var(--accent-dim);
   color: var(--accent);
@@ -272,17 +296,17 @@ code {
   left: 0;
   right: 0;
   min-height: var(--banner-height, 40px);
-  padding: 8px 16px;
+  padding: var(--s-2) var(--s-4);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--s-2);
   background: var(--bg-raised);
   border-bottom: 1px solid var(--accent-orange);
   color: var(--text);
-  font-size: 13px;
-  line-height: 1.4;
+  font-size: var(--t-1);
+  line-height: var(--lh-1);
   text-align: center;
   z-index: 95;
 }
@@ -301,12 +325,11 @@ code {
 /* --- Pill Badge --- */
 .pill {
   display: inline-block;
-  font-size: 11px;
+  font-size: var(--t-1);
+  line-height: var(--lh-1);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  padding: 4px 12px;
-  border-radius: 100px;
+  padding: var(--s-1) var(--s-3);
+  border-radius: 4px;
   border: 1px solid var(--border);
   color: var(--text-secondary);
   background: var(--bg-raised);

@@ -21,7 +21,7 @@
       left: 0;
       right: 0;
       height: 64px;
-      padding: 0 32px;
+      padding: 0 var(--s-6);
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -32,30 +32,33 @@
       z-index: 100;
     }
 
-    .nav-left, .nav-right { display: flex; align-items: center; gap: 24px; }
+    .nav-left, .nav-right { display: flex; align-items: center; gap: var(--s-5); }
 
     .logo {
       font-weight: 800;
-      font-size: 1.2rem;
+      font-size: var(--t-3);
+  line-height: var(--lh-3);
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: var(--s-2);
     }
 
     .logo-badge {
-      font-size: 11px;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       font-weight: 600;
-      padding: 2px 8px;
+      padding: 2px var(--s-2);
       background: var(--accent);
       color: #fff;
       border-radius: 4px;
     }
 
-    .nav-links { display: flex; gap: 24px; }
+    .nav-links { display: flex; gap: var(--s-5); }
 
     .nav-links a {
       color: var(--text-secondary);
-      font-size: 14px;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       font-weight: 500;
       transition: color 0.2s;
     }
@@ -65,8 +68,9 @@
     .nav-cta {
       display: inline-flex;
       align-items: center;
-      padding: 8px 16px;
-      font-size: 13px;
+      padding: var(--s-2) var(--s-4);
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       font-weight: 600;
       background: var(--accent);
       color: #fff;
@@ -79,9 +83,10 @@
     .github-link {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: var(--s-1);
       color: var(--text-secondary);
-      font-size: 14px;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       font-weight: 500;
       transition: color 0.2s;
     }
@@ -91,48 +96,48 @@
 
     /* --- Hero (Dark, Split Layout) --- */
     .hero {
-      padding: 140px 32px 100px;
+      padding: 140px var(--s-6) 100px;
       background: var(--bg-deep);
     }
 
     .hero-inner {
-      max-width: 1200px;
+      max-width: 1320px;
       margin: 0 auto;
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 64px;
+      gap: var(--s-9);
       align-items: center;
     }
 
     .hero-text h1 {
-      font-size: clamp(2.5rem, 5vw, 3.5rem);
+      font-size: var(--t-5);
       font-weight: 800;
       letter-spacing: -0.03em;
-      line-height: 1.1;
-      margin-bottom: 20px;
+      line-height: var(--lh-5);
+      margin-bottom: var(--s-4);
       color: var(--text);
     }
 
     .hero-text .subtitle {
-      font-size: 1.1rem;
+      font-size: var(--t-3);
       color: var(--text-secondary);
-      line-height: 1.7;
-      margin-bottom: 32px;
-      max-width: 480px;
+      line-height: var(--lh-3);
+      margin-bottom: var(--s-6);
     }
 
     .hero-buttons {
       display: flex;
-      gap: 12px;
-      margin-bottom: 32px;
+      gap: var(--s-3);
+      margin-bottom: var(--s-6);
     }
 
     .btn {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 12px 24px;
-      font-size: 15px;
+      gap: var(--s-2);
+      padding: var(--s-3) var(--s-5);
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       font-weight: 600;
       border-radius: 8px;
       transition: all 0.2s;
@@ -164,13 +169,14 @@
     .command-block {
       display: inline-flex;
       align-items: center;
-      gap: 12px;
-      padding: 12px 18px;
+      gap: var(--s-3);
+      padding: var(--s-3) var(--s-4);
       background: var(--bg-raised);
       border: 1px solid var(--border);
       border-radius: 8px;
       font-family: 'JetBrains Mono', monospace;
-      font-size: 0.9rem;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       cursor: pointer;
       transition: all 0.2s;
     }
@@ -181,10 +187,11 @@
     .command-block .cmd { color: var(--text); }
 
     .command-block .copy-hint {
-      font-size: 11px;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       color: var(--text-muted);
       font-family: 'Inter', sans-serif;
-      margin-left: 4px;
+      margin-left: var(--s-1);
     }
 
     /* Hero Code Block */
@@ -202,11 +209,11 @@
     }
 
     .code-header {
-      padding: 12px 16px;
+      padding: var(--s-3) var(--s-4);
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: var(--s-2);
     }
 
     .code-dot {
@@ -220,20 +227,21 @@
     .code-dot:nth-child(3) { background: #22c55e; }
 
     .code-filename {
-      margin-left: 12px;
+      margin-left: var(--s-3);
       font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       color: var(--text-muted);
     }
 
     .code-body {
-      padding: 20px;
+      padding: var(--s-4);
     }
 
     .code-body pre {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 13px;
-      line-height: 1.7;
+      font-size: var(--t-1);
+      line-height: var(--lh-1);
       overflow-x: auto;
     }
 
@@ -264,33 +272,29 @@
 
     .side-panel .code-body pre {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 12.5px;
-      line-height: 1.7;
+      font-size: var(--t-1);
+      line-height: var(--lh-1);
     }
 
     /* --- Sections --- */
     .section-dark {
       background: var(--bg-deep);
-      padding: 100px 32px;
+      padding: 100px var(--s-6);
     }
 
     .section-cream {
       background: var(--bg-cream);
-      padding: 100px 32px;
+      padding: 100px var(--s-6);
       color: var(--text-on-cream);
     }
 
     .section-inner {
-      max-width: 1200px;
+      max-width: 1320px;
       margin: 0 auto;
     }
 
     .section-header {
-      margin-bottom: 56px;
-    }
-
-    .section-header .pill {
-      margin-bottom: 16px;
+      margin-bottom: var(--s-8);
     }
 
     .section-cream .pill {
@@ -300,11 +304,11 @@
     }
 
     .section-header h2 {
-      font-size: clamp(2rem, 4vw, 2.75rem);
+      font-size: var(--t-5);
       font-weight: 800;
       letter-spacing: -0.03em;
-      line-height: 1.15;
-      margin-bottom: 16px;
+      line-height: var(--lh-5);
+      margin-bottom: var(--s-4);
     }
 
     .section-cream .section-header h2 {
@@ -312,10 +316,9 @@
     }
 
     .section-header p {
-      font-size: 1.1rem;
+      font-size: var(--t-3);
       color: var(--text-secondary);
-      max-width: 560px;
-      line-height: 1.7;
+      line-height: var(--lh-3);
     }
 
     .section-cream .section-header p {
@@ -326,45 +329,46 @@
     .problem-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 24px;
+      gap: var(--s-5);
     }
 
     .problem-card {
-      padding: 28px;
+      padding: var(--s-5);
       background: var(--bg-raised);
       border: 1px solid var(--border);
       border-radius: 12px;
     }
 
     .problem-card h3 {
-      font-size: 1rem;
+      font-size: var(--t-2);
+  line-height: var(--lh-2);
       font-weight: 700;
-      margin-bottom: 8px;
+      margin-bottom: var(--s-2);
       color: var(--error);
     }
 
     .problem-card p {
       color: var(--text-secondary);
-      font-size: 0.9rem;
-      line-height: 1.6;
+      font-size: var(--t-1);
+      line-height: var(--lh-1);
     }
 
     /* --- Features (Cream Section) --- */
     .features-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 24px;
+      gap: var(--s-5);
     }
 
     .features-grid-2col {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 24px;
-      margin-top: 24px;
+      gap: var(--s-5);
+      margin-top: var(--s-5);
     }
 
     .feature-card {
-      padding: 32px;
+      padding: var(--s-6);
       min-width: 0;
       background: var(--bg-cream-raised);
       border: 1px solid var(--border-cream);
@@ -384,7 +388,7 @@
       align-items: center;
       justify-content: center;
       border-radius: 10px;
-      margin-bottom: 20px;
+      margin-bottom: var(--s-4);
       background: var(--accent-dim);
     }
 
@@ -394,21 +398,22 @@
     .feature-icon-orange svg { color: var(--accent-orange); }
 
     .feature-card h3 {
-      font-size: 1.1rem;
+      font-size: var(--t-3);
+  line-height: var(--lh-3);
       font-weight: 700;
-      margin-bottom: 8px;
+      margin-bottom: var(--s-2);
       color: var(--text-on-cream);
     }
 
     .feature-card p {
       color: var(--text-on-cream-secondary);
-      font-size: 0.9rem;
-      line-height: 1.6;
-      margin-bottom: 16px;
+      font-size: var(--t-1);
+      line-height: var(--lh-1);
+      margin-bottom: var(--s-4);
     }
 
     .feature-code {
-      padding: 12px 16px;
+      padding: var(--s-3) var(--s-4);
       background: var(--code-bg);
       border: 1px solid var(--code-border);
       border-radius: 8px;
@@ -417,8 +422,8 @@
 
     .feature-code pre {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 12.5px;
-      line-height: 1.6;
+      font-size: var(--t-1);
+      line-height: var(--lh-1);
       /* --code-fg, not --text. The code surface is --code-bg, which is dark in
          BOTH themes, while --text flips with the theme. In light mode --text
          resolved to #1a1a18, the exact value of --code-bg, so five of the seven
@@ -435,8 +440,9 @@
     }
 
     .code-tab {
-      padding: 12px 20px;
-      font-size: 13px;
+      padding: var(--s-3) var(--s-4);
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       font-weight: 600;
       color: var(--text-muted);
       cursor: pointer;
@@ -463,22 +469,23 @@
 
     .code-panel {
       display: none;
-      padding: 24px;
+      padding: var(--s-5);
     }
 
     .code-panel.active { display: block; }
 
     .code-panel pre {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 13.5px;
-      line-height: 1.7;
+      font-size: var(--t-1);
+      line-height: var(--lh-1);
     }
 
     /* --- Comparison Table --- */
     .comparison-table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.9rem;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       background: var(--bg-cream-raised);
       border: 1px solid var(--border-cream);
       border-radius: 12px;
@@ -486,10 +493,11 @@
     }
 
     .comparison-table thead th {
-      padding: 16px 20px;
+      padding: var(--s-4) var(--s-4);
       text-align: left;
       font-weight: 700;
-      font-size: 0.85rem;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       color: var(--text-on-cream);
       border-bottom: 2px solid var(--border-cream);
       background: var(--bg-cream-surface);
@@ -500,7 +508,7 @@
     }
 
     .comparison-table tbody td {
-      padding: 14px 20px;
+      padding: var(--s-3) var(--s-4);
       border-bottom: 1px solid var(--border-cream);
       color: var(--text-on-cream-secondary);
     }
@@ -523,11 +531,11 @@
     .setup-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 24px;
+      gap: var(--s-5);
     }
 
     .setup-card {
-      padding: 32px;
+      padding: var(--s-6);
       min-width: 0;
       background: var(--bg-raised);
       border: 1px solid var(--border);
@@ -535,19 +543,20 @@
     }
 
     .setup-card h3 {
-      font-size: 1.05rem;
+      font-size: var(--t-2);
+  line-height: var(--lh-2);
       font-weight: 700;
-      margin-bottom: 6px;
+      margin-bottom: var(--s-1);
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: var(--s-2);
     }
 
     .setup-card .setup-desc {
-      font-size: 0.85rem;
+      font-size: var(--t-1);
       color: var(--text-secondary);
-      margin-bottom: 16px;
-      line-height: 1.5;
+      margin-bottom: var(--s-4);
+      line-height: var(--lh-1);
     }
 
     .setup-card .feature-code {
@@ -567,11 +576,11 @@
     .ecosystem-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
+      gap: var(--s-4);
     }
 
     .eco-card {
-      padding: 24px;
+      padding: var(--s-5);
       background: var(--bg-cream-raised);
       border: 1px solid var(--border-cream);
       border-radius: 10px;
@@ -585,19 +594,21 @@
     }
 
     .eco-card-name {
-      font-size: 1rem;
+      font-size: var(--t-2);
+  line-height: var(--lh-2);
       font-weight: 700;
-      margin-bottom: 4px;
+      margin-bottom: var(--s-1);
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: var(--s-2);
       color: var(--text-on-cream);
     }
 
     .eco-tag {
-      font-size: 10px;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       font-weight: 600;
-      padding: 2px 6px;
+      padding: 2px var(--s-1);
       border-radius: 4px;
       background: var(--accent-dim);
       color: var(--accent);
@@ -605,44 +616,46 @@
 
     .eco-card p {
       color: var(--text-on-cream-secondary);
-      font-size: 0.85rem;
-      line-height: 1.5;
+      font-size: var(--t-1);
+      line-height: var(--lh-1);
     }
 
     /* --- Stats (Dark Section) --- */
     .stats-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 24px;
+      gap: var(--s-5);
     }
 
     .stat {
       text-align: center;
-      padding: 32px 24px;
+      padding: var(--s-6) var(--s-5);
       background: var(--bg-raised);
       border: 1px solid var(--border);
       border-radius: 12px;
     }
 
     .stat-value {
-      font-size: 2.5rem;
+      font-size: var(--t-4);
+  line-height: var(--lh-4);
       font-weight: 800;
       letter-spacing: -0.03em;
-      margin-bottom: 4px;
+      margin-bottom: var(--s-1);
       color: var(--accent);
     }
 
     .stat-value-orange { color: var(--accent-orange); }
 
     .stat-label {
-      font-size: 0.85rem;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       color: var(--text-secondary);
     }
 
     /* --- CTA (Dark Section) --- */
     .cta-section {
       text-align: center;
-      padding: 120px 32px;
+      padding: 120px var(--s-6);
       background: var(--bg);
       position: relative;
       overflow: hidden;
@@ -659,78 +672,79 @@
     }
 
     .cta-section h2 {
-      font-size: clamp(2rem, 4vw, 2.75rem);
+      font-size: var(--t-5);
+  line-height: var(--lh-5);
       font-weight: 800;
       letter-spacing: -0.03em;
-      margin-bottom: 16px;
+      margin-bottom: var(--s-4);
     }
 
     .cta-section .cta-desc {
       color: var(--text-secondary);
-      font-size: 1.1rem;
-      margin-bottom: 40px;
-      max-width: 500px;
+      font-size: var(--t-3);
+      margin-bottom: var(--s-7);
       margin-left: auto;
       margin-right: auto;
-      line-height: 1.7;
+      line-height: var(--lh-3);
     }
 
     .cta-buttons {
       display: flex;
-      gap: 12px;
+      gap: var(--s-3);
       justify-content: center;
-      margin-bottom: 24px;
+      margin-bottom: var(--s-5);
     }
 
     /* --- Footer --- */
     .footer {
       border-top: 1px solid var(--border);
-      padding: 64px 32px 48px;
+      padding: var(--s-9) var(--s-6) var(--s-8);
       background: var(--bg-deep);
     }
 
     .footer-inner {
-      max-width: 1200px;
+      max-width: 1320px;
       margin: 0 auto;
       display: grid;
       grid-template-columns: 2fr 1fr 1fr 1fr;
-      gap: 48px;
+      gap: var(--s-8);
     }
 
     .footer-brand .footer-logo {
       font-weight: 800;
-      font-size: 1.1rem;
+      font-size: var(--t-3);
+  line-height: var(--lh-3);
       color: var(--text);
-      margin-bottom: 8px;
+      margin-bottom: var(--s-2);
     }
 
     .footer-brand .footer-desc {
-      font-size: 0.85rem;
+      font-size: var(--t-1);
       color: var(--text-secondary);
-      line-height: 1.6;
-      max-width: 280px;
-      margin-bottom: 16px;
+      line-height: var(--lh-1);
+      margin-bottom: var(--s-4);
     }
 
     .footer-brand .footer-meta {
-      font-size: 0.8rem;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       color: var(--text-muted);
     }
 
     .footer-col h4 {
-      font-size: 12px;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.1em;
       color: var(--text-muted);
-      margin-bottom: 16px;
+      margin-bottom: var(--s-4);
     }
 
     .footer-col a {
       display: block;
       color: var(--text-secondary);
-      font-size: 14px;
-      margin-bottom: 10px;
+      font-size: var(--t-1);
+  line-height: var(--lh-1);
+      margin-bottom: var(--s-2);
       transition: color 0.2s;
     }
 
@@ -744,8 +758,7 @@
 
     /* --- Responsive --- */
     @media (max-width: 1024px) {
-      .hero-inner { grid-template-columns: 1fr; gap: 48px; }
-      .hero-code { max-width: 560px; }
+      .hero-inner { grid-template-columns: 1fr; gap: var(--s-8); }
       .features-grid { grid-template-columns: 1fr 1fr; }
       .features-grid-2col { grid-template-columns: 1fr; }
       .ecosystem-grid { grid-template-columns: 1fr 1fr; }
@@ -755,31 +768,37 @@
       .side-panel:first-child { border-right: none; border-bottom: 1px solid var(--border); }
       .problem-grid { grid-template-columns: 1fr; }
       .setup-grid { grid-template-columns: 1fr; }
-      .comparison-table { font-size: 0.8rem; }
+      .comparison-table { font-size: var(--t-1);
+  line-height: var(--lh-1); }
       .comparison-table thead th,
-      .comparison-table tbody td { padding: 10px 12px; }
+      .comparison-table tbody td { padding: var(--s-2) var(--s-3); }
     }
 
     @media (max-width: 768px) {
-      .nav { padding: 0 16px; }
+      .nav { padding: 0 var(--s-4); }
       .nav-links { display: none; }
       .nav-cta { display: none; }
       .github-link span { display: none; }
-      .hero { padding: 100px 16px 60px; }
-      .hero-text h1 { font-size: 2rem; }
-      .hero-text .subtitle { font-size: 0.95rem; }
+      .hero { padding: 100px var(--s-4) var(--s-9); }
+      .hero-text h1 { font-size: var(--t-4);
+  line-height: var(--lh-4); }
+      .hero-text .subtitle { font-size: var(--t-2);
+  line-height: var(--lh-2); }
       .hero-buttons { flex-direction: column; align-items: flex-start; }
       .features-grid { grid-template-columns: 1fr; }
       .ecosystem-grid { grid-template-columns: 1fr; }
       .stats-grid { grid-template-columns: 1fr 1fr; }
-      .section-dark, .section-cream { padding: 64px 16px; }
-      .cta-section { padding: 80px 16px; }
-      .command-block { font-size: 0.8rem; }
+      .section-dark, .section-cream { padding: var(--s-9) var(--s-4); }
+      .cta-section { padding: var(--s-10) var(--s-4); }
+      .command-block { font-size: var(--t-1);
+  line-height: var(--lh-1); }
       .command-block .copy-hint { display: none; }
-      .footer { padding: 48px 16px 32px; }
-      .footer-inner { grid-template-columns: 1fr; gap: 32px; }
-      .code-body pre { font-size: 12px; }
-      .feature-code pre { font-size: 11.5px; }
+      .footer { padding: var(--s-8) var(--s-4) var(--s-6); }
+      .footer-inner { grid-template-columns: 1fr; gap: var(--s-6); }
+      .code-body pre { font-size: var(--t-1);
+  line-height: var(--lh-1); }
+      .feature-code pre { font-size: var(--t-1);
+  line-height: var(--lh-1); }
       .comparison-table { display: block; overflow-x: auto; }
     }
 
@@ -871,7 +890,6 @@
   <section class="section-dark" id="problem">
     <div class="section-inner">
       <div class="section-header animate-in">
-        <span class="pill">The Problem</span>
         <h2>Every framework was designed<br>before AI wrote code.</h2>
         <p>AI agents generate more frontend code every month. But existing frameworks give them nothing to work with.</p>
       </div>
@@ -901,7 +919,6 @@
   <section class="section-cream" id="features">
     <div class="section-inner">
       <div class="section-header animate-in">
-        <span class="pill">The Solution</span>
         <h2>Built for AI agents<br>from the ground up.</h2>
         <p>Every layer of What Framework gives AI agents the context they need to write correct code, catch errors, and ship faster.</p>
       </div>
@@ -999,7 +1016,6 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
   <section class="section-dark" id="mcp-demo">
     <div class="section-inner">
       <div class="section-header animate-in">
-        <span class="pill">MCP in Action</span>
         <h2>Your component code.<br>What your agent sees.</h2>
         <p>The left panel is what you write. The right is what an AI agent can query via MCP DevTools at runtime.</p>
       </div>
@@ -1077,7 +1093,6 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
   <section class="section-cream" id="mcp-setup">
     <div class="section-inner">
       <div class="section-header animate-in">
-        <span class="pill">Getting Started</span>
         <h2>Set up MCP in two minutes.</h2>
         <p>Connect your AI agent to a running What app. Works with Claude Code, Cursor, and any MCP-compatible client. <code>create-what</code> writes both files below for you and installs the browser bridge. On an existing project add it yourself: <code>npm i -D what-devtools what-devtools-mcp</code>, then put <code>whatDevTools()</code> from <code>what-devtools-mcp/vite-plugin</code> in your Vite plugins. Without that bridge only the five offline tools answer (<code>what_connection_status</code>, <code>what_lint</code>, <code>what_scaffold</code>, <code>what_docs</code>, <code>what_fix</code>); the other 21 need a live page.</p>
       </div>
@@ -1122,7 +1137,6 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
   <section class="section-dark" id="compare">
     <div class="section-inner">
       <div class="section-header animate-in">
-        <span class="pill">Comparison</span>
         <h2>How What compares.</h2>
         <p>A factual look at AI-agent capabilities across frameworks.</p>
       </div>
@@ -1198,7 +1212,7 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
           </tbody>
         </table>
       </div>
-      <p class="animate-in delay-2" style="margin-top: 1rem; font-size: 0.8rem; opacity: 0.6;"><sup>*</sup> Gzipped JS from a Vite production build of the same minimal counter app, What 0.16.0 5.36KB (5,486 B, the create-what counter compiled by what-compiler/vite, <code>npm run check:size</code>, 2026-12-08; full signal, rendering, and SSR numbers at <a href="https://benchmarks.whatfw.com" style="color: inherit; text-decoration: underline;">benchmarks.whatfw.com</a>); measured 2026-08-11: React 19.2 + react-dom 60.7KB, Solid 1.9 3.6KB, Svelte 5.56 11.7KB. Real-world app bundles vary by features used and differ between frameworks at app scale, so these figures don't imply byte-for-byte parity. Solid ships the smallest runtime here; What is not the smallest.</p>
+      <p class="animate-in delay-2" style="margin-top: var(--s-4); font-size: var(--t-1); line-height: var(--lh-1); color: var(--text-secondary);"><sup>*</sup> Gzipped JS from a Vite production build of the same minimal counter app, What 0.16.0 5.36KB (5,486 B, the create-what counter compiled by what-compiler/vite, <code>npm run check:size</code>, 2026-12-08; full signal, rendering, and SSR numbers at <a href="https://benchmarks.whatfw.com" style="color: inherit; text-decoration: underline;">benchmarks.whatfw.com</a>); measured 2026-08-11: React 19.2 + react-dom 60.7KB, Solid 1.9 3.6KB, Svelte 5.56 11.7KB. Real-world app bundles vary by features used and differ between frameworks at app scale, so these figures don't imply byte-for-byte parity. Solid ships the smallest runtime here; What is not the smallest.</p>
     </div>
   </section>
 
@@ -1206,7 +1220,6 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
   <section class="section-cream" id="ecosystem">
     <div class="section-inner">
       <div class="section-header animate-in">
-        <span class="pill">Ecosystem</span>
         <h2>Batteries included.<br>Modular by design.</h2>
         <p>Every package works standalone. Grab what you need.</p>
       </div>
@@ -1244,8 +1257,7 @@ h(<span class="string">'p'</span>, {}, () <span class="operator">=&gt;</span> co
   <section class="section-dark" id="stats">
     <div class="section-inner">
       <div class="section-header animate-in" style="text-align: center; margin-bottom: 48px;">
-        <span class="pill">By the Numbers</span>
-        <h2 style="max-width: 600px; margin: 0 auto;">Small framework.<br>Big capabilities.</h2>
+        <h2>Small framework.<br>Big capabilities.</h2>
       </div>
 
       <div class="stats-grid">

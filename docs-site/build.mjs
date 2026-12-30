@@ -738,13 +738,12 @@ try {
 // 404
 // ---------------------------------------------------------------------------
 const NOT_FOUND_BODY = `
-    <main class="content" style="max-width:44rem;margin:0 auto;padding:6rem 1.5rem">
-      <p style="font-family:var(--font-mono,monospace);font-size:.875rem;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin:0 0 .75rem">404</p>
-      <h1 style="margin:0 0 1rem">This page does not exist</h1>
-      <p style="font-size:1.0625rem;line-height:1.7;opacity:.8">
+    <main class="content" style="max-width:calc(1320px + 48px);margin:0 auto;padding:var(--s-11) var(--s-5)">
+      <h1 style="margin:0 0 var(--s-4);font-size:var(--t-5);line-height:var(--lh-5)">Page Not Found</h1>
+      <p style="font-size:var(--t-2);line-height:var(--lh-2);color:var(--text-secondary)">
         The link may be out of date, or the page may have moved. Search above, or start from one of these:
       </p>
-      <ul style="line-height:2.2;padding-left:1.25rem">
+      <ul style="margin-top:var(--s-4);padding-left:var(--s-5);line-height:var(--lh-2);display:grid;gap:var(--s-2)">
         <li><a href="/docs/learn/">Learn</a>, the guides, start to finish</li>
         <li><a href="/docs/tutorial/">Tutorial</a>, build a real app step by step</li>
         <li><a href="/docs/reference/">Reference</a>, every API</li>
